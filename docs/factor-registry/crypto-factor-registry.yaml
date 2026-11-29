@@ -1404,7 +1404,7 @@ factors:
   - docs/research/walk-forward-2026-11-29/README.md
   status: 4
   status_label: validated
-  gap: 'research strategy only, i.i.d. resampling (no block bootstrap for clustered trades); report shows the limit breached (best fixed variant P(DD > 25%) = 59%); grid bots not covered'
+  gap: 'research strategy only, i.i.d. resampling (no block bootstrap for clustered trades); report shows the limit breached (best fixed variant P(DD > 25%) = 55%); grid bots not covered'
 - id: CR-11-08
   domain: 11 Backtesting
   factor: Cost Simulation

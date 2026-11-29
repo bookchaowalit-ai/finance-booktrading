@@ -223,8 +223,9 @@ def _result_row(result) -> dict:
 
 
 def _bootstrap(rows: list[dict], wf: WalkForwardConfig, gate: RiskGateConfig):
+    # Non-overlapping windows only, like significance and VaR.
     return trade_bootstrap(
-        trade_returns(rows, wf.initial_equity),
+        trade_returns(rows[:: independent_stride(wf)], wf.initial_equity),
         dd_limit_pct=gate.max_drawdown_pct,
         ruin_floor_pct=RUIN_FLOOR_PCT,
     )
@@ -247,8 +248,15 @@ def trade_returns(rows: list[dict], initial_equity: float) -> list[float]:
     window's starting equity, in time order (Monte Carlo input, CR-11-07)."""
     out = []
     for r in rows:
+        equity = initial_equity  # each window starts fresh
         for t in r["trades"]:
-            out.append((t.pnl - t.fees - t.funding_paid) / initial_equity)
+            net = t.pnl - t.fees - t.funding_paid
+            # Positions are sized on the equity before entry, so that is
+            # the denominator (100 -> +100 -> -100 is +100% then -50%).
+            out.append(net / equity if equity > 0.0 else -1.0)
+            equity += net
+            if equity <= 0.0:
+                break
     return out
 
 
@@ -321,9 +329,11 @@ def _significance_reasons(report_row: dict, gate: RiskGateConfig) -> list[str]:
     if not sig.get("valid", False):
         return ["significance unavailable (non-finite returns)"]
     reasons = []
-    if sig.get("n", 0) < MIN_GATE_SAMPLES:
+    n_eff = sig.get("effective_n")
+    n_eff = sig.get("n", 0) if n_eff is None else n_eff
+    if n_eff < MIN_GATE_SAMPLES:
         reasons.append(
-            f"too few independent windows for a significance gate: {sig.get('n', 0)} < {MIN_GATE_SAMPLES}"
+            f"too few independent windows for a significance gate: effective {n_eff:.1f} < {MIN_GATE_SAMPLES}"
         )
     if gate.max_p_value is not None:
         p = sig.get("p_value")
@@ -403,7 +413,12 @@ def run_walk_forward(
     baseline_rows = []
     for _, _, ts, te in windows:
         trades, curve, metrics = buy_and_hold(bars[ts:te], wf)
-        baseline_rows.append({"metrics": metrics, "trades": trades, "daily": daily_returns(curve)})
+        # The curve marks the last bar before the sale; daily returns use the
+        # equity after exit slippage and fee, like the strategy rows.
+        t = trades[0]
+        after_sale = wf.initial_equity + t.pnl - t.fees
+        daily_curve = [*curve[:-1], (curve[-1][0], after_sale)]
+        baseline_rows.append({"metrics": metrics, "trades": trades, "daily": daily_returns(daily_curve)})
     stride = independent_stride(wf)
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
     # Stress scenarios (CR-12-04) run on the most recent OOS test slice.
@@ -432,7 +447,9 @@ def run_walk_forward(
         trial_sharpes = list(distinct.values())
         num_trials = len(trial_sharpes)
         for row, rets in pending:
-            row["deflated_sharpe"] = deflated_sharpe(rets, trial_sharpes)
+            row["deflated_sharpe"] = deflated_sharpe(
+                rets, trial_sharpes, effective_n=row["significance"].get("effective_n")
+            )
             row["gate"] = evaluate_gate(row, baseline, gate)
             variants_out.append(row)
     else:  # select
@@ -454,7 +471,9 @@ def run_walk_forward(
         # the deflated Sharpe equals the probabilistic Sharpe vs 0.
         rets = independent_returns(rows, stride)
         num_trials = 1
-        row["deflated_sharpe"] = deflated_sharpe(rets, [per_period_sharpe(rets)])
+        row["deflated_sharpe"] = deflated_sharpe(
+            rets, [per_period_sharpe(rets)], effective_n=row["significance"].get("effective_n")
+        )
         row["gate"] = evaluate_gate(row, baseline, gate)
         variants_out.append(row)
 

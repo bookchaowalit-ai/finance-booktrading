@@ -85,12 +85,12 @@ Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals 
    update. Still open: run it on real data and commit the report (item 6); grid bots are not covered.
 2. ~~`CR-11-07`~~ done 2026-11-29: `strategy/research/monte_carlo.py` bootstraps closed-trade returns
    in every walk-forward row. On real BTCUSDT data the best fixed variant breaches the 25% drawdown limit in
-   59% of paths (p95 45.4%); the train-selected rule in 100%. Still open: block bootstrap for clustered
+   55% of paths (p95 43.7%); the train-selected rule in 100%. Still open: block bootstrap for clustered
    trades, and the grid bots.
 3. ~~`CR-12-01` / `CR-12-02` / `CR-12-04` / `CR-12-09`~~ done 2026-11-29 for the research strategy:
    `strategy/research/risk_metrics.py` (daily VaR/CVaR, crash/flash/pump shocks while in a position) and
    risk of ruin in `monte_carlo.py`. Real data: every 5x variant is liquidated in all crash scenarios; the
-   train-selected rule has a 90.9% risk of ruin. Still open: historical regime stress (replaying 2020/2022
+   train-selected rule has an 86% risk of ruin. Still open: historical regime stress (replaying 2020/2022
    crashes), VaR on live or paper positions, and the grid bots.
 4. `CR-01-10`: extend RealGrid's ATR volatility regime to trend/crash labels, test it, and report metrics per regime.
 5. `CR-15-06` / `CR-15-10`: expectancy in R and P&L attribution by strategy, signal and cost.

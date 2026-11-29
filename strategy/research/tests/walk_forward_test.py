@@ -321,6 +321,38 @@ class SignificanceInReportTest(unittest.TestCase):
                 if mc is not None:
                     self.assertIn("prob_ruin", mc)
 
+    def test_trade_returns_use_equity_before_each_trade(self):
+        from futures_backtest import Trade
+        from walk_forward import trade_returns
+
+        def tr(pnl):
+            return Trade(0, 1, "long", 1.0, 1.0, 1.0, pnl, 0.0, 0.0, "signal_exit")
+
+        rows = [{"trades": [tr(100.0), tr(-100.0)]}]
+        rets = trade_returns(rows, 100.0)
+        self.assertAlmostEqual(rets[0], 1.0)
+        self.assertAlmostEqual(rets[1], -0.5)
+
+    def test_monte_carlo_ignores_overlapping_windows(self):
+        wf_dense = WalkForwardConfig(train_bars=400, test_bars=200, step_bars=20)
+        dense = run_walk_forward(self.bars, wf_dense, RiskGateConfig(), mode="fixed", grid=small_grid(wf_dense))
+        sparse = run_walk_forward(self.bars, self.wf, RiskGateConfig(), mode="fixed", grid=small_grid(self.wf))
+        for d, sp in zip(dense["variants"], sparse["variants"], strict=True):
+            if d["monte_carlo"] and sp["monte_carlo"]:
+                self.assertEqual(d["monte_carlo"]["num_trades"], sp["monte_carlo"]["num_trades"])
+
+    def test_dsr_gate_uses_effective_sample_size(self):
+        from significance import deflated_sharpe
+
+        regimes = [0.02, 0.015, 0.03, 0.01, 0.025]
+        rets = [r + 1e-6 * i for r in regimes for i in range(8)]
+        row = self._row(rets)
+        row["deflated_sharpe"] = deflated_sharpe(rets, [0.5], effective_n=row["significance"]["effective_n"])
+        baseline = self._row([0.0] * 12)
+        verdict = evaluate_gate(row, baseline, self._gate(max_p_value=None, min_deflated_sharpe_prob=0.95))
+        self.assertEqual(verdict["verdict"], "FAIL")
+        self.assertIn("too few", "; ".join(verdict["reasons"]))
+
     def test_json_report_is_strict_json(self):
         import json
 

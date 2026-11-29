@@ -171,7 +171,7 @@ def bootstrap_mean_pvalue(returns: Sequence[float], n_boot: int = 2000, seed: in
 # ---------------------------------------------------------------------------
 
 
-def _sharpe_se(sr: float, n: int, skew: float, kurtosis: float) -> float:
+def _sharpe_se(sr: float, n: float, skew: float, kurtosis: float) -> float:
     inner = 1.0 - skew * sr + (kurtosis - 1.0) / 4.0 * sr * sr
     return math.sqrt(max(inner, 0.0) / (n - 1))
 
@@ -212,7 +212,7 @@ def wilson_interval(wins: int, n: int, confidence: float = 0.95) -> tuple[float,
 # ---------------------------------------------------------------------------
 
 
-def probabilistic_sharpe(sr: float, sr_benchmark: float, n: int, skew: float, kurtosis: float) -> float:
+def probabilistic_sharpe(sr: float, sr_benchmark: float, n: float, skew: float, kurtosis: float) -> float:
     """P(true Sharpe > benchmark) given an observed per-period Sharpe."""
     if n < 2:
         return 0.5
@@ -236,22 +236,26 @@ def expected_max_sharpe(trial_sharpes: Sequence[float]) -> float:
     return math.sqrt(var) * ((1.0 - EULER_GAMMA) * q1 + EULER_GAMMA * q2)
 
 
-def deflated_sharpe(returns: Sequence[float], trial_sharpes: Sequence[float]) -> dict:
+def deflated_sharpe(returns: Sequence[float], trial_sharpes: Sequence[float], effective_n: float | None = None) -> dict:
     """Deflated Sharpe ratio of ``returns`` given every trial's per-period Sharpe.
 
     ``trial_sharpes`` must include the selected strategy itself; one trial
-    means no deflation (the benchmark is 0).
+    means no deflation (the benchmark is 0). ``effective_n`` (from the
+    autocorrelation correction) replaces the raw count in the Sharpe
+    standard error when given, so correlated windows widen the uncertainty.
     """
     n = len(returns)
     sr = _per_period_sharpe(returns) if n >= 2 else 0.0
     skew, kurt = _skew_kurtosis(returns) if n >= 2 else (0.0, 3.0)
     sr0 = expected_max_sharpe(trial_sharpes)
+    n_eff = n if effective_n is None else max(2.0, min(float(n), effective_n))
     return {
         "sharpe_per_period": sr,
         "benchmark_per_period": sr0,
         "num_trials": len(trial_sharpes),
-        "psr_vs_zero": probabilistic_sharpe(sr, 0.0, n, skew, kurt),
-        "probability": probabilistic_sharpe(sr, sr0, n, skew, kurt),
+        "effective_n": n_eff,
+        "psr_vs_zero": probabilistic_sharpe(sr, 0.0, n_eff, skew, kurt),
+        "probability": probabilistic_sharpe(sr, sr0, n_eff, skew, kurt),
     }
 
 

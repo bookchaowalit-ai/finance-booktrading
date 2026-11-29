@@ -27,7 +27,7 @@ p (t) is corrected for lag-1 autocorrelation between windows; p (iid) is not.
 
 | Variant | Trades | Observed DD | DD p50 | DD p95 | DD p99 | P(DD > limit) | Final return p5..p95 |
 |---|---|---|---|---|---|---|---|
-| select-best-on-train | 398 | 96.27% | 95.69% | 99.68% | 99.90% | 100.0% (limit 25%) | -99.41%..282.04% |
+| select-best-on-train | 398 | 93.39% | 93.13% | 99.37% | 99.81% | 100.0% (limit 25%) | -98.69%..547.52% |
 
 Risk of ruin: share of paths whose equity falls below 50% of the start.
 
@@ -35,8 +35,8 @@ Risk of ruin: share of paths whose equity falls below 50% of the start.
 
 | Variant | Days | VaR 95% | CVaR 95% | VaR 99% | CVaR 99% | Worst day | P(ruin) |
 |---|---|---|---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 957 | 3.60% | 5.13% | 6.08% | 7.77% | 14.05% | - |
-| select-best-on-train | 957 | 9.35% | 14.23% | 16.21% | 21.00% | 26.14% | 90.9% |
+| spot-buy-and-hold-after-costs | 957 | 3.60% | 5.14% | 6.08% | 7.84% | 14.05% | - |
+| select-best-on-train | 957 | 9.35% | 14.24% | 16.21% | 21.19% | 26.14% | 86.0% |
 
 ## Stress scenarios (last OOS window; shock at the bar nearest the middle where the strategy holds a position)
 

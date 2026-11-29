@@ -73,6 +73,13 @@ class VarTest(unittest.TestCase):
         self.assertEqual(out["var_95"], 0.0)
         self.assertEqual(out["cvar_95"], 0.0)
 
+    def test_cvar_averages_only_the_tail_fraction(self):
+        # 99 flat days and one -50% day: the worst 5% average is 10%.
+        rets = [0.0] * 99 + [-0.5]
+        self.assertAlmostEqual(var_cvar(rets)["cvar_95"], 0.10, places=9)
+        # 99%: tail of exactly one day.
+        self.assertAlmostEqual(var_cvar(rets)["cvar_99"], 0.50, places=9)
+
     def test_too_few_or_bad_samples(self):
         self.assertIsNone(var_cvar([0.01] * 19))
         self.assertIsNone(var_cvar([0.01] * 30 + [float("nan")]))
@@ -91,7 +98,7 @@ class ShockTest(unittest.TestCase):
         self.assertAlmostEqual(out[9].close, 80.0)
 
     def test_flash_crash_recovers(self):
-        out = apply_shock(self.bars, at=4, pct=-0.3, recover_after=2)
+        out = apply_shock(self.bars, at=4, pct=-0.3, recover_after_ms=2 * HOUR)
         self.assertAlmostEqual(out[5].close, 70.0)
         self.assertAlmostEqual(out[6].close, 100.0)
         self.assertAlmostEqual(out[9].close, 100.0)
@@ -100,6 +107,13 @@ class ShockTest(unittest.TestCase):
         out = apply_shock(self.bars, at=4, pct=0.3)
         self.assertAlmostEqual(out[4].high, max(self.bars[4].high * 1.3, 130.0))
         self.assertAlmostEqual(out[4].close, 130.0)
+
+    def test_recovery_is_measured_in_time_not_bars(self):
+        quarter = [Bar(i * 900_000, 100.0, 100.1, 99.9, 100.0, 1.0) for i in range(200)]
+        out = apply_shock(quarter, at=4, pct=-0.3, recover_after_ms=24 * HOUR)
+        # 24 h of 15-minute bars = 96 bars shocked (4..99), back at 100.
+        self.assertAlmostEqual(out[99].close, 70.0)
+        self.assertAlmostEqual(out[100].close, 100.0)
 
     def test_input_is_not_mutated(self):
         before = list(self.bars)
@@ -166,6 +180,12 @@ class StressTest(unittest.TestCase):
         out = stress_test(flat, cfg, funding=None)
         self.assertFalse(out["in_position"])
         self.assertEqual(out["scenarios"], [])
+
+    def test_trade_closing_at_last_bar_close_counts_as_held(self):
+        # Rise then end of data: the only position is open on the last bars.
+        bars = [bar(i, 100.0) for i in range(30)] + [bar(30 + i, 100.0 * 1.01 ** (i + 1)) for i in range(6)]
+        out = stress_test(bars, self._cfg("spot", 1), funding=None, at_fraction=1.0)
+        self.assertTrue(out["in_position"])
 
     def test_too_short_window(self):
         self.assertIsNone(stress_test(self._trend_bars(3), self._cfg(), None))

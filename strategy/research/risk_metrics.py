@@ -71,9 +71,17 @@ def historical_var(returns: Sequence[float], level: float = 0.95) -> float:
 
 
 def _cvar(sorted_returns: Sequence[float], level: float) -> float:
-    q = _lower_quantile(sorted_returns, 1.0 - level)
-    tail = [r for r in sorted_returns if r <= q]
-    return max(0.0, -sum(tail) / len(tail)) if tail else 0.0
+    """Mean of the worst (1 - level) fraction of days; a partial last day
+    is weighted, so ties at the cutoff cannot dilute the tail."""
+    tail = (1.0 - level) * len(sorted_returns)
+    if tail <= 0.0:
+        return 0.0
+    whole = math.floor(tail)
+    total = sum(sorted_returns[:whole])
+    frac = tail - whole
+    if frac > 0.0 and whole < len(sorted_returns):
+        total += frac * sorted_returns[whole]
+    return max(0.0, -total / tail)
 
 
 def var_cvar(returns: Sequence[float]) -> dict | None:
@@ -100,23 +108,33 @@ def var_cvar(returns: Sequence[float]) -> dict | None:
 class Scenario:
     name: str
     pct: float  # price move, -0.2 = -20%
-    recover_after: int | None = None  # bars until prices return; None = permanent
+    recover_after_ms: int | None = None  # time until prices return; None = permanent
 
 
 DEFAULT_SCENARIOS = (
     Scenario("crash_-20pct", -0.20),
     Scenario("crash_-35pct", -0.35),
-    Scenario("flash_-30pct_24h", -0.30, recover_after=24),
+    Scenario("flash_-30pct_24h", -0.30, recover_after_ms=24 * 3_600_000),
     Scenario("pump_+30pct", 0.30),
 )
 
 
-def apply_shock(bars: Sequence[Bar], at: int, pct: float, recover_after: int | None = None) -> list[Bar]:
-    """Return a copy of ``bars`` with a price shock starting inside bar ``at``."""
+def apply_shock(bars: Sequence[Bar], at: int, pct: float, recover_after_ms: int | None = None) -> list[Bar]:
+    """Return a copy of ``bars`` with a price shock starting inside bar ``at``.
+
+    The shock bar closes at the shocked level. The backtest engine checks
+    liquidation on the bar close, so these scenarios (which close at the
+    shocked price) are seen; an intrabar wick that recovers before the
+    close is not modelled.
+    """
     if not 0 <= at < len(bars):
         raise ValueError(f"shock index {at} outside 0..{len(bars) - 1}")
     m = 1.0 + pct
-    end = len(bars) if recover_after is None else min(len(bars), at + recover_after)
+    if recover_after_ms is None:
+        end = len(bars)
+    else:
+        until = bars[at].open_time_ms + recover_after_ms
+        end = next((i for i in range(at, len(bars)) if bars[i].open_time_ms >= until), len(bars))
     out = list(bars[:at])
     b = bars[at]
     if pct < 0:
@@ -148,11 +166,15 @@ def stress_test(
         return None
     base = run_backtest(list(bars), cfg, funding)
     target = min(len(bars) - 1, max(1, int(len(bars) * at_fraction)))
-    held = [
-        i
-        for i, b in enumerate(bars)
-        if i >= 1 and any(t.entry_time_ms <= b.open_time_ms < t.exit_time_ms for t in base.trades)
-    ]
+
+    # end_of_data and liquidated exits happen at the bar close, so that bar
+    # is still held; signal exits fill at the bar open, so it is not.
+    def _holds(t, ms):
+        if t.reason in ("end_of_data", "liquidated"):
+            return t.entry_time_ms <= ms <= t.exit_time_ms
+        return t.entry_time_ms <= ms < t.exit_time_ms
+
+    held = [i for i, b in enumerate(bars) if i >= 1 and any(_holds(t, b.open_time_ms) for t in base.trades)]
     if not held:
         return {
             "in_position": False,
@@ -165,7 +187,7 @@ def stress_test(
     at = min(held, key=lambda i: (abs(i - target), i))
     out = []
     for sc in scenarios:
-        res = run_backtest(apply_shock(bars, at, sc.pct, sc.recover_after), cfg, funding)
+        res = run_backtest(apply_shock(bars, at, sc.pct, sc.recover_after_ms), cfg, funding)
         out.append(
             {
                 "scenario": sc.name,
