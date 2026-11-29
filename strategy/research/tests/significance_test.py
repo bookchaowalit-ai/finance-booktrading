@@ -70,7 +70,7 @@ class TTestMeanTest(unittest.TestCase):
 
 class BootstrapTest(unittest.TestCase):
     def test_deterministic_with_seed(self):
-        rets = [0.01, -0.02, 0.03, 0.005, -0.001, 0.02]
+        rets = [0.01, -0.02, 0.03, 0.005, -0.001, 0.02] * 2
         a = bootstrap_mean_pvalue(rets, n_boot=500, seed=1)
         b = bootstrap_mean_pvalue(rets, n_boot=500, seed=1)
         self.assertEqual(a, b)
@@ -80,8 +80,11 @@ class BootstrapTest(unittest.TestCase):
         rets = [0.01 + rng.gauss(0.0, 0.002) for _ in range(40)]
         self.assertLess(bootstrap_mean_pvalue(rets, n_boot=1000, seed=2), 0.01)
 
-    def test_too_few_samples(self):
-        self.assertEqual(bootstrap_mean_pvalue([0.1], n_boot=100, seed=0), 1.0)
+    def test_too_few_samples_is_not_reported(self):
+        # Two same-sign returns would always look significant; refuse instead.
+        self.assertIsNone(bootstrap_mean_pvalue([0.1], n_boot=100, seed=0))
+        self.assertIsNone(bootstrap_mean_pvalue([0.01, 0.02], n_boot=100, seed=0))
+        self.assertIsNone(bootstrap_mean_pvalue([0.01] * 9, n_boot=100, seed=0))
 
 
 class SharpeCITest(unittest.TestCase):
@@ -176,6 +179,7 @@ class SummarizeTest(unittest.TestCase):
             self.assertIn(key, out)
         self.assertEqual(out["n"], 6)
         self.assertAlmostEqual(out["win_rate"], 3 / 6)
+        self.assertIsNone(out["bootstrap_p_value"])
 
 
 if __name__ == "__main__":

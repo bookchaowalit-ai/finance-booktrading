@@ -21,6 +21,7 @@ from walk_forward import (  # noqa: E402
     make_windows,
     run_walk_forward,
     select_variant,
+    write_reports,
 )
 
 TRADING = Path(__file__).resolve().parents[1]
@@ -200,17 +201,54 @@ class SignificanceInReportTest(unittest.TestCase):
             report = run_walk_forward(
                 self.bars, self.wf, RiskGateConfig(), mode=mode, grid=small_grid(self.wf)
             )
-            self.assertEqual(report["num_trials"], len(small_grid(self.wf)))
+            expected_trials = len(small_grid(self.wf)) if mode == "fixed" else 1
+            self.assertEqual(report["num_trials"], expected_trials)
             self.assertIn("significance", report["baseline"])
             for v in report["variants"]:
                 sig = v["significance"]
-                self.assertEqual(sig["n"], report["num_windows"])
+                self.assertEqual(sig["n"], report["num_windows"])  # step == test
                 self.assertGreaterEqual(sig["p_value"], 0.0)
                 self.assertLessEqual(sig["p_value"], 1.0)
                 dsr = v["deflated_sharpe"]
                 self.assertEqual(dsr["num_trials"], report["num_trials"])
                 # Deflating for several trials never raises the probability.
                 self.assertLessEqual(dsr["probability"], dsr["psr_vs_zero"] + 1e-12)
+
+    def test_overlapping_windows_are_not_counted_as_independent(self):
+        # step < test: windows share bars; significance must use only
+        # non-overlapping windows, so a smaller step cannot shrink p.
+        wf_dense = WalkForwardConfig(train_bars=400, test_bars=200, step_bars=20)
+        dense = run_walk_forward(
+            self.bars, wf_dense, RiskGateConfig(), mode="fixed", grid=small_grid(wf_dense)
+        )
+        sparse = run_walk_forward(
+            self.bars, self.wf, RiskGateConfig(), mode="fixed", grid=small_grid(self.wf)
+        )
+        self.assertGreater(dense["num_windows"], sparse["num_windows"])
+        for d, sp in zip(dense["variants"], sparse["variants"], strict=True):
+            self.assertEqual(d["significance"]["n"], sp["significance"]["n"])
+            self.assertEqual(d["significance_window_stride"], 10)
+            self.assertAlmostEqual(d["significance"]["p_value"], sp["significance"]["p_value"])
+
+    def test_json_report_is_strict_json(self):
+        import json
+
+        report = run_walk_forward(
+            self.bars, self.wf, RiskGateConfig(), mode="fixed", grid=small_grid(self.wf)
+        )
+        report["variants"][0]["significance"]["t_stat"] = float("inf")
+        report["variants"][0]["significance"]["p_value"] = float("nan")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "r.json"
+            write_reports(report, json_path=path)
+            text = path.read_text()
+
+        def refuse(token):
+            raise ValueError(token)
+
+        loaded = json.loads(text, parse_constant=refuse)
+        self.assertEqual(loaded["variants"][0]["significance"]["t_stat"], "Infinity")
+        self.assertIsNone(loaded["variants"][0]["significance"]["p_value"])
 
     def test_significance_checks_are_off_by_default(self):
         default = run_walk_forward(

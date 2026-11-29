@@ -30,6 +30,9 @@ from collections.abc import Sequence
 from statistics import NormalDist
 
 EULER_GAMMA = 0.5772156649015329
+# Below this many samples the bootstrap null is too coarse to calibrate
+# (e.g. two same-sign returns always give p ~ 0), so it is not reported.
+MIN_BOOTSTRAP_N = 10
 _NORMAL = NormalDist()
 
 
@@ -141,11 +144,14 @@ def t_test_mean(returns: Sequence[float]) -> dict:
     return {"t_stat": t, "df": df, "p_value": student_t_two_sided_p(t, df)}
 
 
-def bootstrap_mean_pvalue(returns: Sequence[float], n_boot: int = 2000, seed: int = 0) -> float:
-    """Two-sided bootstrap p-value of mean = 0 (resample de-meaned returns)."""
+def bootstrap_mean_pvalue(returns: Sequence[float], n_boot: int = 2000, seed: int = 0) -> float | None:
+    """Two-sided bootstrap p-value of mean = 0 (resample de-meaned returns).
+
+    None below ``MIN_BOOTSTRAP_N`` samples: use the t-test p-value instead.
+    """
     n = len(returns)
-    if n < 2 or n_boot < 1:
-        return 1.0
+    if n < MIN_BOOTSTRAP_N or n_boot < 1:
+        return None
     mean = sum(returns) / n
     centered = [r - mean for r in returns]
     rng = random.Random(seed)

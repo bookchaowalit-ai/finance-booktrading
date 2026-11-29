@@ -1208,7 +1208,7 @@ factors:
   - strategy/research/tests/walk_forward_test.py
   status: 3
   status_label: tested
-  gap: 'walk-forward OOS window returns only (EMA/ADX research strategy, spot and futures variants); grid bots and paper results not tested; no committed report yet (CR-11-05)'
+  gap: 'walk-forward OOS window returns only, non-overlapping windows as samples (EMA/ADX research strategy, spot and futures variants); bootstrap p not reported below 10 windows; grid bots and paper results not tested; no committed report yet (CR-11-05)'
 - id: CR-10-04
   domain: 10 Statistical Validation
   factor: Confidence Interval
@@ -1277,7 +1277,7 @@ factors:
 - id: CR-10-09
   domain: 10 Statistical Validation
   factor: Multiple Testing
-  definition: deflated Sharpe (Bailey & Lopez de Prado) over every grid variant evaluated OOS
+  definition: 'deflated Sharpe (Bailey & Lopez de Prado): fixed mode deflates for every grid variant compared OOS; select mode reports the single train-selected rule (PSR vs 0)'
   data_source: backtest/paper results
   markets: *id001
   threshold: 'target: deflated Sharpe probability >= 0.95 (walk_forward --gate-min-dsr; off by default)'
@@ -1342,7 +1342,7 @@ factors:
   - strategy/research/walk_forward.py
   status: 2
   status_label: implemented
-  gap: no deflated Sharpe
+  gap: 'deflated Sharpe now in walk-forward fixed mode (see CR-10-09); no committed report on real data yet'
 - id: CR-11-04
   domain: 11 Backtesting
   factor: Data Leakage

@@ -209,10 +209,26 @@ def window_returns(rows: list[dict]) -> list[float]:
     return [r["metrics"]["total_return_pct"] / 100.0 for r in rows]
 
 
+def independent_stride(cfg: WalkForwardConfig) -> int:
+    """Window stride that leaves OOS test slices non-overlapping."""
+    if cfg.step_bars >= cfg.test_bars:
+        return 1
+    return math.ceil(cfg.test_bars / cfg.step_bars)
+
+
+def independent_returns(rows: list[dict], stride: int) -> list[float]:
+    """Window returns of non-overlapping windows only (significance samples)."""
+    return window_returns(rows[::stride])
+
+
 def aggregate_window_rows(
-    rows: list[dict], test_bars: int, bar_interval_ms: float
+    rows: list[dict], test_bars: int, bar_interval_ms: float, stride: int = 1
 ) -> dict:
-    """Summarize per-window OOS results into one report row."""
+    """Summarize per-window OOS results into one report row.
+
+    ``stride`` > 1 means the windows overlap (step < test); significance then
+    uses every ``stride``-th window so no bar is counted twice.
+    """
     rets = [r["metrics"]["total_return_pct"] for r in rows]
     all_pnls = [t.pnl for r in rows for t in r["trades"]]
     windows_per_year = (MS_PER_YEAR / bar_interval_ms) / test_bars
@@ -229,9 +245,10 @@ def aggregate_window_rows(
         "sharpe": stitched,
         "profit_factor": profit_factor(all_pnls),
         "pct_profitable_windows": (profitable / n * 100.0) if n else 0.0,
-        # Window returns are the samples: with few windows, p-values and
-        # intervals are wide by design (CR-10-03 / CR-10-04).
-        "significance": summarize(window_returns(rows), windows_per_year),
+        # Non-overlapping window returns are the samples: with few windows,
+        # p-values and intervals are wide by design (CR-10-03 / CR-10-04).
+        "significance_window_stride": stride,
+        "significance": summarize(independent_returns(rows, stride), windows_per_year),
     }
 
 
@@ -328,20 +345,21 @@ def run_walk_forward(
     for _, _, ts, te in windows:
         trades, _, metrics = buy_and_hold(bars[ts:te], wf)
         baseline_rows.append({"metrics": metrics, "trades": trades})
-    baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval)
+    stride = independent_stride(wf)
+    baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
     baseline["name"] = "spot-buy-and-hold-after-costs"
-
-    # Every grid variant evaluated OOS: these are the trials that the
-    # deflated Sharpe (CR-10-09) corrects for in both modes.
-    trial_rows = [_window_metrics(bars, windows, v, funding) for v in grid]
-    trial_sharpes = [per_period_sharpe(window_returns(r)) for r in trial_rows]
 
     variants_out = []
     if mode == "fixed":
+        # Fixed mode compares every grid variant OOS, so the deflated Sharpe
+        # (CR-10-09) corrects for all of them.
+        trial_rows = [_window_metrics(bars, windows, v, funding) for v in grid]
+        trial_sharpes = [per_period_sharpe(independent_returns(r, stride)) for r in trial_rows]
+        num_trials = len(grid)
         for variant, rows in zip(grid, trial_rows, strict=True):
-            row = aggregate_window_rows(rows, wf.test_bars, interval)
+            row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
             row["name"] = variant.name
-            row["deflated_sharpe"] = deflated_sharpe(window_returns(rows), trial_sharpes)
+            row["deflated_sharpe"] = deflated_sharpe(independent_returns(rows, stride), trial_sharpes)
             row["gate"] = evaluate_gate(row, baseline, gate)
             variants_out.append(row)
     else:  # select
@@ -352,10 +370,15 @@ def run_walk_forward(
             selections.append(chosen.name)
             result = run_backtest(bars[ts:te], chosen.cfg, funding)
             rows.append({"metrics": result.metrics, "trades": result.trades})
-        row = aggregate_window_rows(rows, wf.test_bars, interval)
+        row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
-        row["deflated_sharpe"] = deflated_sharpe(window_returns(rows), trial_sharpes)
+        # Select mode reports ONE rule (pick on train, freeze, test OOS); no
+        # OOS result is compared across variants, so there is one trial and
+        # the deflated Sharpe equals the probabilistic Sharpe vs 0.
+        rets = independent_returns(rows, stride)
+        num_trials = 1
+        row["deflated_sharpe"] = deflated_sharpe(rets, [per_period_sharpe(rets)])
         row["gate"] = evaluate_gate(row, baseline, gate)
         variants_out.append(row)
 
@@ -381,7 +404,8 @@ def run_walk_forward(
             "min_deflated_sharpe_prob": gate.min_deflated_sharpe_prob,
         },
         "num_windows": len(windows),
-        "num_trials": len(grid),
+        "num_trials": num_trials,
+        "grid_size": len(grid),
         "baseline": baseline,
         "variants": variants_out,
     }
@@ -449,7 +473,12 @@ def render_markdown(report: dict) -> str:
         "",
         "## Significance (window returns as samples)",
         "",
-        f"Deflated Sharpe corrects for {report['num_trials']} trials. "
+        f"Deflated Sharpe corrects for {report['num_trials']} OOS-compared trial(s) "
+        f"(grid of {report.get('grid_size', report['num_trials'])}). "
+        f"Samples: every {report['baseline'].get('significance_window_stride', 1)}. window "
+        "(non-overlapping). "
+        f"Significance gate: max p {_gate_txt(report['gate'].get('max_p_value'))}, "
+        f"min deflated Sharpe P {_gate_txt(report['gate'].get('min_deflated_sharpe_prob'))}. "
         "Few windows give wide intervals; treat a non-significant result as unproven, not as zero edge.",
         "",
         "| Variant | t | p (t) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |",
@@ -464,7 +493,7 @@ def render_markdown(report: dict) -> str:
         dsr_txt = f"{dsr['probability']:.3f}" if dsr else "-"
         lines.append(
             f"| {v['name']} | {sig['t_stat']:.2f} | {sig['p_value']:.3f} "
-            f"| {sig['bootstrap_p_value']:.3f} | {ci_txt} "
+            f"| {_fmt_p(sig['bootstrap_p_value'])} | {ci_txt} "
             f"| {wr[0] * 100:.0f}%..{wr[1] * 100:.0f}% | {dsr_txt} |"
         )
     lines.append("")
@@ -493,6 +522,30 @@ def render_markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def _gate_txt(x):
+    return "off" if x is None else f"{x:g}"
+
+
+def _fmt_p(x):
+    return "n/a" if x is None else f"{x:.3f}"
+
+
+def _strict_json(obj):
+    """Replace non-finite floats so the JSON report is strict JSON.
+
+    +/-inf become the strings "Infinity" / "-Infinity"; NaN becomes null.
+    """
+    if isinstance(obj, float) and not math.isfinite(obj):
+        if math.isnan(obj):
+            return None
+        return "Infinity" if obj > 0 else "-Infinity"
+    if isinstance(obj, dict):
+        return {k: _strict_json(v) for k, v in obj.items()}
+    if isinstance(obj, list | tuple):
+        return [_strict_json(v) for v in obj]
+    return obj
+
+
 def _jsonable(obj):
     if isinstance(obj, float) and not math.isfinite(obj):
         return "Infinity" if obj > 0 else "-Infinity"
@@ -505,7 +558,9 @@ def write_reports(report: dict, md_path=None, json_path=None) -> None:
         Path(md_path).write_text(render_markdown(report))
     if json_path:
         Path(json_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(json_path).write_text(json.dumps(report, indent=2, default=_jsonable))
+        Path(json_path).write_text(
+            json.dumps(_strict_json(report), indent=2, default=_jsonable, allow_nan=False)
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -586,6 +641,9 @@ def main(argv=None) -> int:
         help="fail variants whose deflated Sharpe probability is below this (off by default)",
     )
     args = ap.parse_args(argv)
+    for flag, value in (("--gate-max-p-value", args.gate_max_p_value), ("--gate-min-dsr", args.gate_min_dsr)):
+        if value is not None and not (math.isfinite(value) and 0.0 <= value <= 1.0):
+            ap.error(f"{flag} must be a probability between 0 and 1, got {value}")
 
     from data import load_csv, load_funding_csv
 
