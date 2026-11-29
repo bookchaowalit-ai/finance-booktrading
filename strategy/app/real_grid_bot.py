@@ -284,11 +284,28 @@ GRID_MAX_PORTFOLIO_NOTIONAL_THB = float(
 )
 
 # Regime detection thresholds (ATR percentile)
+MAX_GRID_LEVELS = 10
+SPACING_FIELDS = ("grid_spacing_pct", "min_spacing_pct", "max_spacing_pct", "stale_threshold_pct")
+
+
 def _whole_grid_levels(value) -> int:
-    """grid_levels as an int >= 1; ValueError for anything else (2.0 -> 2)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not float(value).is_integer() or value < 1:
-        raise ValueError(f"grid_levels must be a whole number >= 1, got {value!r}")
+    """grid_levels as an int in 1..MAX_GRID_LEVELS; ValueError otherwise (2.0 -> 2)."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or not float(value).is_integer()
+        or not 1 <= value <= MAX_GRID_LEVELS
+    ):
+        raise ValueError(f"grid_levels must be a whole number in 1..{MAX_GRID_LEVELS}, got {value!r}")
     return int(value)
+
+
+def _positive_pct(field: str, value) -> float:
+    """A spacing / threshold percentage: a finite number > 0."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{field} must be a finite number > 0, got {value!r}")
+    return float(value)
 
 
 # Config fields the regime adjustment changes; each regime derives them from
@@ -345,9 +362,15 @@ class RealGridBot:
         # tick until the cancel is confirmed or the order is gone).
         self._pending_regrid: Dict[str, Set[str]] = {}
         # Distance (%) from the price each open grid order was placed at, by
-        # symbol and side: the stale check never treats a level that was
+        # symbol and order id: the stale check never treats a level that was
         # placed deep on purpose as price drift.
-        self._order_extent_pct: Dict[str, Dict[str, Dict[float, float]]] = {}
+        self._order_extent_pct: Dict[str, Dict[str, float]] = {}
+        # Order ids RealGrid placed itself (sync also imports manual / other
+        # bots' orders); only these are re-gridden.
+        self._grid_owned: Dict[str, Set[str]] = {}
+        # BUYs whose cancel was sent but not confirmed (timeout, error): the
+        # exchange may have cancelled them, so sync must not assume a fill.
+        self._uncertain_buy_cancels: Dict[str, Set[str]] = {}
         self._running = False
         self._http: Optional[httpx.AsyncClient] = None
         self._enabled = True  # master kill switch
@@ -391,6 +414,7 @@ class RealGridBot:
         state = self.states.get(symbol)
         if not state:
             return
+        self._prune_order_meta(symbol, state)
         try:
             data = {
                 "active_buys": {str(k): v for k, v in state.active_buys.items()},
@@ -437,10 +461,12 @@ class RealGridBot:
                 # Regime re-grid still owed, and the distance each open order
                 # was placed at: both must survive a restart.
                 "pending_regrid": sorted(self._pending_regrid.get(symbol, set())),
-                "order_extent_pct": {
-                    side: {str(k): v for k, v in ext.items()}
-                    for side, ext in self._order_extent_pct.get(symbol, {}).items()
-                },
+                "order_extent_pct": dict(self._order_extent_pct.get(symbol, {})),
+                "grid_owned": sorted(self._grid_owned.get(symbol, set())),
+                "uncertain_buy_cancels": sorted(self._uncertain_buy_cancels.get(symbol, set())),
+                # The regime the grid was last placed for: a restart must see
+                # a switch that happened while it was down.
+                "regime": state.regime,
             }
             await self._redis.set(f"real_grid:{symbol}:state", json.dumps(data))
         except Exception as e:
@@ -494,10 +520,15 @@ class RealGridBot:
             for oid, side, price, stop_lot in data.get("unresolved_cancels", []):
                 self._unresolved_cancels.setdefault((symbol, str(oid)), (side, price, stop_lot))
             self._pending_regrid[symbol] = set(data.get("pending_regrid", []))
+            raw_ext = data.get("order_extent_pct", {})
+            # Older saves keyed distances by side and price: drop them (the
+            # stale threshold then applies until orders are re-placed).
             self._order_extent_pct[symbol] = {
-                side: {float(k): float(v) for k, v in ext.items()}
-                for side, ext in data.get("order_extent_pct", {}).items()
+                str(k): float(v) for k, v in raw_ext.items() if isinstance(v, (int, float))
             }
+            self._grid_owned[symbol] = set(data.get("grid_owned", []))
+            self._uncertain_buy_cancels[symbol] = set(data.get("uncertain_buy_cancels", []))
+            state.regime = data.get("regime", state.regime)
             for u in data.get("uncertain_submissions", []):
                 if u not in self._uncertain_submissions:
                     self._uncertain_submissions.append(dict(u))
@@ -1356,11 +1387,23 @@ class RealGridBot:
         Raises:
             ValueError: grid_levels is not a whole number >= 1 (nothing is changed)
         """
+        # Validate before writing anything: a rejected call changes nothing.
+        kwargs = dict(kwargs)
         if "grid_levels" in kwargs:
-            # Validate before writing anything: a rejected call changes nothing.
-            kwargs = {**kwargs, "grid_levels": _whole_grid_levels(kwargs["grid_levels"])}
+            kwargs["grid_levels"] = _whole_grid_levels(kwargs["grid_levels"])
+        for field_name in SPACING_FIELDS:
+            if field_name in kwargs:
+                kwargs[field_name] = _positive_pct(field_name, kwargs[field_name])
         for cfg in self.configs:
             if cfg.symbol == symbol:
+                state = self.states.get(symbol)
+                if state and "grid_levels" in kwargs and kwargs["grid_levels"] < len(state.active_buys):
+                    # Fewer levels: re-grid RealGrid's own BUYs on the next tick
+                    # so the extra ones do not linger.
+                    owned = self._owned(symbol)
+                    self._pending_regrid.setdefault(symbol, set()).update(
+                        oid for oid in state.active_buys.values() if oid in owned
+                    )
                 for key, value in kwargs.items():
                     if hasattr(cfg, key):
                         setattr(cfg, key, value)
@@ -1602,7 +1645,9 @@ class RealGridBot:
             # grid_levels, so buys never stack beyond the configured levels.
             if buy_price not in state.active_buys and len(state.active_buys) < cfg.grid_levels:
                 if await self._place_grid_order(cfg, state, "BUY", buy_price):
-                    self._extents(cfg.symbol, "BUY")[buy_price] = (price - buy_price) / price * 100.0
+                    oid = state.active_buys.get(buy_price)
+                    if oid:
+                        self._order_extents(cfg.symbol)[oid] = (price - buy_price) / price * 100.0
 
             # Place LIMIT sell only if NOT in buy-only (dip catcher) mode
             if not cfg.buy_only:
@@ -1616,23 +1661,44 @@ class RealGridBot:
                 sell_price = float(f"{sell_price:.10g}")
                 if sell_price not in state.active_sells:
                     if await self._place_grid_order(cfg, state, "SELL", sell_price):
-                        self._extents(cfg.symbol, "SELL")[sell_price] = (sell_price - price) / price * 100.0
+                        oid = state.active_sells.get(sell_price)
+                        if oid:
+                            self._order_extents(cfg.symbol)[oid] = (sell_price - price) / price * 100.0
 
     async def _cancel_and_book_buy(self, cfg: RealGridConfig, state: RealGridState, price: float, order_id: str) -> bool:
         """Cancel a BUY and book any partial fill as a lot. True when the
         cancel was confirmed; the order stays tracked when its final fill is
         not known yet (sync books it later)."""
         if not await self._cancel_order(cfg.symbol, order_id, close_journal=False):
+            # Outcome unknown (timeout / error): the exchange may still have
+            # cancelled it, so sync must wait for the real status.
+            self._uncertain(cfg.symbol).add(order_id)
             return False
+        self._uncertain(cfg.symbol).discard(order_id)
         if not await self._book_cancelled_buy(cfg.symbol, state, price, order_id):
             # Cancelled, but the final fill is unknown: record it so the next
             # sync waits for the real outcome instead of assuming a full fill.
             self._unresolved_cancels[(cfg.symbol, order_id)] = ("BUY", price, None)
-        self._extents(cfg.symbol, "BUY").pop(price, None)
+        self._order_extents(cfg.symbol).pop(order_id, None)
         return True
 
-    def _extents(self, symbol: str, side: str) -> Dict[float, float]:
-        return self._order_extent_pct.setdefault(symbol, {}).setdefault(side, {})
+    def _order_extents(self, symbol: str) -> Dict[str, float]:
+        return self._order_extent_pct.setdefault(symbol, {})
+
+    def _owned(self, symbol: str) -> Set[str]:
+        return self._grid_owned.setdefault(symbol, set())
+
+    def _uncertain(self, symbol: str) -> Set[str]:
+        return self._uncertain_buy_cancels.setdefault(symbol, set())
+
+    def _prune_order_meta(self, symbol: str, state: RealGridState):
+        """Keep per-order metadata only for orders still tracked."""
+        tracked = set(state.active_buys.values()) | set(state.active_sells.values())
+        ext = self._order_extents(symbol)
+        for oid in [o for o in ext if o not in tracked]:
+            del ext[oid]
+        self._owned(symbol).intersection_update(tracked)
+        self._uncertain(symbol).intersection_update(tracked)
 
     async def _reprice_on_regime_switch(
         self, cfg: RealGridConfig, state: RealGridState, prev: str, regime: str
@@ -1652,7 +1718,8 @@ class RealGridBot:
             return
         pending = self._pending_regrid.setdefault(cfg.symbol, set())
         if prev != regime and regime != "extreme":
-            pending.update(state.active_buys.values())
+            owned = self._owned(cfg.symbol)
+            pending.update(oid for oid in state.active_buys.values() if oid in owned)
         for price, order_id in list(state.active_buys.items()):
             if order_id not in pending or state.active_buys.get(price) != order_id:
                 continue
@@ -1773,6 +1840,10 @@ class RealGridBot:
                             # so it doesn't get immediately cancelled on next tick.
                             state.order_times[order_id] = time.time()
 
+            # A BUY whose cancel was unconfirmed but is still on the book was
+            # not cancelled: it is an ordinary open order again.
+            self._uncertain(cfg.symbol).difference_update(actual_order_ids)
+
             # ── Detect fills: orders that disappeared from exchange = FILLED ──
             # (This runs BEFORE _cancel_stale_orders, so missing orders were filled, not cancelled)
 
@@ -1794,7 +1865,7 @@ class RealGridBot:
                     await self._book_cancelled_buy(cfg.symbol, state, buy_price, oid)
                     continue
                 if verdict == "unknown":
-                    if (cfg.symbol, oid) in self._unresolved_cancels:
+                    if (cfg.symbol, oid) in self._unresolved_cancels or oid in self._uncertain(cfg.symbol):
                         # A kill cancelled it and awaits its real outcome: no
                         # assumed fill, keep it tracked for the retry.
                         continue
@@ -1993,11 +2064,11 @@ class RealGridBot:
         """
         now = time.time()
 
-        def drifted(side: str, price: float) -> bool:
+        def drifted(side: str, price: float, order_id: str) -> bool:
             # Never narrower than the distance the order was placed at (x1.25),
             # so a deeper level is not cancelled as drift on the next tick.
             # Float bounds: int() cut sub-baht pairs by up to a whole baht.
-            placed = self._extents(cfg.symbol, side).get(price, 0.0)
+            placed = self._order_extents(cfg.symbol).get(order_id, 0.0)
             pct = max(cfg.stale_threshold_pct, placed * 1.25) / 100.0
             return price < current_price * (1 - pct) if side == "BUY" else price > current_price * (1 + pct)
 
@@ -2008,7 +2079,7 @@ class RealGridBot:
             for price, order_id in list(book.items()):
                 if book.get(price) != order_id:
                     continue  # removed earlier in this pass (superseded stop)
-                drift = drifted(side, price)
+                drift = drifted(side, price, order_id)
                 if not drift and not aged(order_id):
                     continue
                 if side == "BUY":
@@ -2027,7 +2098,7 @@ class RealGridBot:
                     state.order_times.pop(order_id, None)
                     del book[price]
                     await self._after_confirmed_sell_cancel(cfg.symbol, state, price, order_id)
-                    self._extents(cfg.symbol, "SELL").pop(price, None)
+                    self._order_extents(cfg.symbol).pop(order_id, None)
                 logger.info(
                     "[RealGrid %s] Cancelled stale %s @ %s (%s)",
                     cfg.symbol, side, price, "price drift" if drift else "time stale",
@@ -2475,8 +2546,9 @@ class RealGridBot:
                     cfg.symbol, len(state.active_buys)
                 )
                 for price_key, order_id in list(state.active_buys.items()):
-                    await self._cancel_order(cfg.symbol, order_id)
-                    del state.active_buys[price_key]
+                    # Confirmed cancels only, partial fills booked as lots; an
+                    # unconfirmed one stays tracked for sync to resolve.
+                    await self._cancel_and_book_buy(cfg, state, price_key, order_id)
             
             # Prevent new buy orders
             if not state.trend_paused:
@@ -3024,6 +3096,7 @@ class RealGridBot:
                     state.active_buys[price] = order_id
                 else:
                     state.active_sells[price] = order_id
+                self._owned(cfg.symbol).add(str(order_id))
 
                 # Track order placement time for time-based stale cancellation
                 state.order_times[order_id] = time.time()

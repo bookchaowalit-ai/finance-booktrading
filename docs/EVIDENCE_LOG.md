@@ -41,12 +41,14 @@ Notes: [what changed, why, what to watch]
   - a cancelled BUY whose final fill is unknown is recorded in `_unresolved_cancels`, so sync waits for the real outcome instead of assuming a full fill
   - the stale check uses the distance each open order was placed at (x1.25), not the latest computed spacing, so a shrinking ATR spacing does not cancel a deep open order; pending re-grids and these distances are saved with the Redis state
 - LIMIT orders with a non-positive or non-finite price are refused before reaching the Go backend (which would treat price <= 0 as MARKET)
-- **Open before starting RealGrid from main (review rounds 8-9, 2026-11-29, escalated to owner):** nine review rounds each found new interactions between the regime re-grid and order reconciliation. Still open:
-  - [P1] a re-grid cancel whose response times out but did cancel is not recorded as unresolved, so sync can later assume a full fill
-  - [P1] `_handle_bear_market` drops a tracked BUY whose final fill is still unknown, so a partial fill can miss its lot
-  - [P1] (round 9) the re-grid cancels every tracked BUY, including ones imported by sync that RealGrid did not place; it should cancel only its own grid orders
-  - [P2] (round 9) `grid_levels` has no upper limit at the API, and lowering it does not cancel the BUYs above the new count
-  - [P2] `state.regime` is not saved to Redis, so a restart in high_vol forgets the switch; order distances are keyed by price, not order id, and are not pruned on fills or the daily rebalance; `min_spacing_pct` / `grid_spacing_pct` from the API are not validated before they become the regime base
+- Reconciliation pass (owner: keep fixing here, 2026-11-29), closing the round 8-9 items; every BUY cancel path (regime re-grid, stale order, bear market) now goes through one helper:
+  - a cancel that is not confirmed (timeout, error) marks the BUY uncertain; sync then waits for the real status instead of assuming a full fill, and clears the mark once it sees the order still open
+  - a confirmed cancel books any partial fill (`_book_cancelled_buy`); an unknown final fill goes to `_unresolved_cancels`
+  - the bear-market path no longer deletes BUYs unconfirmed and unbooked (pre-existing bug)
+  - re-grid cancels only BUYs RealGrid placed itself (ownership recorded at placement); manual or other bots' orders imported by sync are left alone
+  - order distances are keyed by order id and pruned to tracked orders on every save; `state.regime`, ownership and uncertain cancels are saved with the Redis state
+  - `grid_spacing_pct`, `min_spacing_pct`, `max_spacing_pct`, `stale_threshold_pct` must be finite numbers > 0 and `grid_levels` a whole number in 1..10, all validated before anything is written (HTTP 422 otherwise); lowering `grid_levels` below the open BUY count re-grids RealGrid's BUYs on the next tick
+  - tests: `strategy/tests/test_real_grid_regime_orders.py`; full strategy suite 934 passed
 - Decision: **WAIT** — nothing to deploy: the owner confirmed on 2026-11-29 that RealGrid is not running anywhere. The change takes effect the next time the bot is started from main
 - Deploy path not usable yet: the repository has no `PRODUCTION_HOST` / `PRODUCTION_USER` / `SSH_PRIVATE_KEY` secrets and `deploy_production` has never run; its script ends with `docker system prune -af --volumes`, which deletes every unused Docker volume on the host — review that before the first real deploy
 

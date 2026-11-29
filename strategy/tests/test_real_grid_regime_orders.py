@@ -32,11 +32,12 @@ def _cfg_for(symbol, **over):
     return RealGridConfig(symbol=symbol, **kw)
 
 
-def _bot(cfg):
+def _bot(cfg, owned=("b1", "b2", "old-buy")):
     bot = RealGridBot(configs=[cfg])
     state = RealGridState(symbol=cfg.symbol)
     bot.states[cfg.symbol] = state
     bot._place_grid_order = AsyncMock()
+    bot._owned(cfg.symbol).update(owned)  # orders RealGrid placed itself
     return bot, state
 
 
@@ -220,6 +221,7 @@ async def test_every_fresh_grid_level_survives_the_next_tick(symbol, regime):
         book = state_.active_buys if side == "BUY" else state_.active_sells
         book[p] = f"{side}-{p}"
         state_.order_times[f"{side}-{p}"] = real_grid_bot.time.time()
+        bot._owned(cfg_.symbol).add(f"{side}-{p}")
         return True
 
     bot._place_grid_order = AsyncMock(side_effect=accept)
@@ -281,14 +283,20 @@ async def test_pending_regrid_and_extents_survive_a_restart():
     redis.get = AsyncMock(side_effect=lambda k: store.get(k))
     bot._redis = redis
     bot._pending_regrid[cfg.symbol] = {"b1"}
-    bot._extents(cfg.symbol, "BUY")[9_800.0] = 2.0
+    bot._order_extents(cfg.symbol)["b1"] = 2.0
+    bot._owned(cfg.symbol).add("b1")
+    bot._uncertain(cfg.symbol).add("b1")
     state.active_buys = {9_800.0: "b1"}
+    state.regime = "high_vol"
     await bot._save_state(cfg.symbol)
     fresh, _ = _bot(cfg)
     fresh._redis = redis
     assert await fresh._load_state(cfg.symbol)
     assert fresh._pending_regrid[cfg.symbol] == {"b1"}
-    assert fresh._extents(cfg.symbol, "BUY") == {9_800.0: 2.0}
+    assert fresh._order_extents(cfg.symbol) == {"b1": 2.0}
+    assert fresh._owned(cfg.symbol) == {"b1"}
+    assert fresh._uncertain(cfg.symbol) == {"b1"}
+    assert fresh.states[cfg.symbol].regime == "high_vol"
 
 
 def test_stale_base_comes_from_the_constructed_config():
@@ -321,3 +329,151 @@ async def test_non_positive_limit_price_is_never_sent(price):
     bot._http.post = AsyncMock()
     assert await bot._place_grid_order(cfg, state, "BUY", price) is False
     bot._http.post.assert_not_awaited()
+
+
+# ── reconciliation (owner: keep fixing here, 2026-11-29) ────────────────────
+
+
+def _journal(bot):
+    bot._journal = MagicMock()
+    bot._journal.record_exit = AsyncMock()
+
+
+@pytest.mark.asyncio
+async def test_regrid_leaves_buys_it_did_not_place():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg, owned=("b1",))
+    state.active_buys = {9_800.0: "b1", 9_700.0: "manual"}
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._reprice_on_regime_switch(cfg, state, "normal", "high_vol")
+    bot._cancel_order.assert_awaited_once_with(cfg.symbol, "b1", close_journal=False)
+    assert state.active_buys == {9_700.0: "manual"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["regrid", "stale", "bear"])
+async def test_unconfirmed_cancel_is_never_assumed_filled_by_sync(path):
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_000.0: "b1"}
+    state.order_times = {"b1": 0.0}
+    bot._cancel_order = AsyncMock(return_value=False)  # timed out: outcome unknown
+    if path == "regrid":
+        await bot._reprice_on_regime_switch(cfg, state, "normal", "high_vol")
+    elif path == "stale":
+        await bot._cancel_stale_orders(cfg, state, 10_000.0)
+    else:
+        bot._detect_trend = AsyncMock(return_value="bearish")
+        await bot._handle_bear_market(cfg, state, 10_000.0)
+    assert state.active_buys == {9_000.0: "b1"}  # still tracked
+    assert "b1" in bot._uncertain(cfg.symbol)
+    # Next sync: the order is gone and its status cannot be read.
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {"orders": []}
+    bot._http = MagicMock()
+    bot._http.get = AsyncMock(return_value=resp)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+    bot._book_buy_fill = MagicMock()
+    await bot._sync_open_orders_pass(cfg, state, set())
+    bot._book_buy_fill.assert_not_called()
+    assert state.active_buys == {9_000.0: "b1"}
+
+
+@pytest.mark.asyncio
+async def test_uncertain_cancel_clears_when_the_order_is_seen_open():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_000.0: "b1"}
+    bot._uncertain(cfg.symbol).add("b1")
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {"orders": [{"orderId": "b1", "status": "NEW", "price": "9000", "side": "BUY"}]}
+    bot._http = MagicMock()
+    bot._http.get = AsyncMock(return_value=resp)
+    await bot._sync_open_orders_pass(cfg, state, set())
+    assert "b1" not in bot._uncertain(cfg.symbol)
+
+
+@pytest.mark.asyncio
+async def test_bear_market_books_partial_fills():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_000.0: "b1"}
+    bot._detect_trend = AsyncMock(return_value="bearish")
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.003)
+    bot._book_buy_fill = MagicMock()
+    _journal(bot)
+    assert await bot._handle_bear_market(cfg, state, 10_000.0) is True
+    bot._book_buy_fill.assert_called_once_with(state, 9_000.0, "b1", 0.003)
+    assert state.active_buys == {}
+
+
+@pytest.mark.asyncio
+async def test_order_distance_is_keyed_by_order_id():
+    """A new order imported at an old order's price must not inherit its distance."""
+    cfg = _cfg_for("BNBTHB", stale_threshold_pct=2.5)
+    bot, state = _bot(cfg)
+    bot._order_extents(cfg.symbol)["old"] = 10.0  # old deep order, now gone
+    state.active_buys = {9_000.0: "new"}  # 10% below 10,000
+    state.order_times = {"new": real_grid_bot.time.time()}
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._cancel_stale_orders(cfg, state, 10_000.0)
+    bot._cancel_order.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_order_meta_is_pruned_to_tracked_orders():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    bot._order_extents(cfg.symbol).update({"gone": 3.0, "b1": 2.0})
+    bot._uncertain(cfg.symbol).update({"gone", "b1"})
+    state.active_buys = {9_800.0: "b1"}
+    bot._prune_order_meta(cfg.symbol, state)
+    assert bot._order_extents(cfg.symbol) == {"b1": 2.0}
+    assert bot._uncertain(cfg.symbol) == {"b1"}
+    assert "gone" not in bot._owned(cfg.symbol)
+
+
+@pytest.mark.parametrize(
+    "field,bad",
+    [
+        ("grid_spacing_pct", None),
+        ("min_spacing_pct", "1.0"),
+        ("stale_threshold_pct", 0),
+        ("max_spacing_pct", float("nan")),
+    ],
+)
+def test_spacing_fields_are_validated_before_anything_is_written(field, bad):
+    cfg = _cfg_for("BNBTHB")
+    bot, _ = _bot(cfg)
+    before = cfg.grid_levels
+    with pytest.raises(ValueError):
+        bot.update_config("BNBTHB", grid_levels=before + 1, **{field: bad})
+    assert cfg.grid_levels == before
+
+
+def test_grid_levels_has_an_upper_limit():
+    cfg = _cfg_for("BNBTHB")
+    bot, _ = _bot(cfg)
+    with pytest.raises(ValueError):
+        bot.update_config("BNBTHB", grid_levels=real_grid_bot.MAX_GRID_LEVELS + 1)
+    assert bot.update_config("BNBTHB", grid_levels=real_grid_bot.MAX_GRID_LEVELS)
+
+
+@pytest.mark.asyncio
+async def test_lowering_grid_levels_regrids_the_extra_buys():
+    cfg = _cfg_for("BNBTHB", grid_levels=3)
+    bot, state = _bot(cfg, owned=("b1", "b2", "b3"))
+    state.active_buys = {9_800.0: "b1", 9_600.0: "b2", 9_400.0: "b3"}
+    assert bot.update_config("BNBTHB", grid_levels=1)
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._reprice_on_regime_switch(cfg, state, "normal", "normal")
+    assert len(state.active_buys) <= 1
