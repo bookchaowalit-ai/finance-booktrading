@@ -23,18 +23,18 @@ fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of 
 | `status` | 0 none · 1 designed/documented · 2 implemented · 3 tested · 4 validated with recorded evidence · 5 live and monitored |
 | `gap` | what is missing |
 
-## Snapshot 2026-11-29 (origin/main `db17545`, review rounds 4–5 applied)
+## Snapshot 2026-11-29 (origin/main `db17545`, review rounds 4–6 applied)
 
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 341 / 1275 (27%)** over 255 scored factors (2 more are marked `n/a` and not scored).
-48 factors are tested or better and 86 have nothing. No factor is at 5: nothing here is evidenced as
+**Score 342 / 1275 (27%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+49 factors are tested or better and 86 have nothing. No factor is at 5: nothing here is evidenced as
 monitored on a live run. The latest recorded Polymarket paper-bot state is halted by its kill switch (`docs/EVIDENCE_LOG.md`, 2026-08-11, a local Redis reconstruction, not a check of a deployment); the current live state
 of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
 `status` is the lowest status across the factor's `markets`; `n/a` factors are left out of the score. Where markets differ, `status_by_market`
-gives each one; for example the kill switch is validated (4) on the Polymarket paper bot only.
+gives each one; for example the kill switch is tested (3) on the Polymarket paper bot but only implemented (2) on grid and futures.
 
 | Domain | Factors | Avg status (0–5) | Tested+ | None |
 |---|---|---|---|---|
@@ -49,7 +49,7 @@ gives each one; for example the kill switch is validated (4) on the Polymarket p
 | 09 Strategy Design | 10 | 2.3 | 5 | 0 |
 | 10 Statistical Validation | 10 | 0.7 | 1 | 7 |
 | 11 Backtesting | 10 | 2.1 | 5 | 2 |
-| 12 Risk Management | 10 | 1.0 | 1 | 4 |
+| 12 Risk Management | 10 | 1.1 | 2 | 4 |
 | 13 Money Management | 10 | 1.9 | 2 | 0 |
 | 14 Portfolio Management | 10 | 0.6 | 0 | 6 |
 | 15 Performance Analytics | 10 | 1.5 | 2 | 3 |
@@ -66,8 +66,9 @@ gives each one; for example the kill switch is validated (4) on the Polymarket p
 | CX Crypto-specific | 6 | 1.8 | 0 | 0 |
 
 Strongest: trading engineering, data engineering, execution and backtesting. The kill-switch
-halt (`CR-25-06`) and drawdown limit (`CR-12-03`) reach 4 only on the Polymarket paper bot, where the
-kill switch fired at a 15.84% drawdown; on grid and futures they are at most tested.
+halt (`CR-25-06`) and drawdown limit (`CR-12-03`) are tested on the Polymarket paper bot only. The
+15.84% halted state in `docs/EVIDENCE_LOG.md` is a reconstruction, not a logged trigger, so neither
+factor is validated (4) yet.
 Weakest: statistical validation, portfolio, macro, quant factors and ML.
 
 ## Research gaps, in order
@@ -75,7 +76,8 @@ Weakest: statistical validation, portfolio, macro, quant factors and ML.
 These gaps come from the framework's research gate (F-G3, out-of-sample and robustness validation).
 They are not the project's own gates: money moves only by the evidence in
 [`docs/READINESS_CHECKLIST.md`](../READINESS_CHECKLIST.md) (its Gate 3 micro-live evidence is written for the
-Polymarket bot; the spot grid and perpetuals have no equivalent gate yet). Closing a research gap never replaces that evidence.
+Polymarket bot; `docs/BTCTHB_GRID_RESEARCH.md` makes the spot grid wait for 7+ days of paper, a dry run and
+Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals have none). Closing a research gap never replaces that evidence.
 
 1. `CR-10-03` / `CR-10-04` / `CR-10-09`: test whether returns are significant, put confidence
    intervals on Sharpe and correct for the parameter sweep (deflated Sharpe).
@@ -114,6 +116,16 @@ instead of in further rewrite rounds:
     bid–ask spread.
   - P3: `CR-CX-04` funding signal feeds the spot paper grid, not the perp bot; `CR-13-06` misses the
     30 THB reserve that RealGrid already enforces.
+
+- Review round 6 (2026-11-29): `CR-25-06`, `CR-12-03` (Polymarket 4 → 3), `CR-12-06` (Go cap added) and
+  the Gate 3 note are fixed. Still open, not yet reflected in the rows:
+  - `CR-13-01`, `CR-20-03`: futures sizing and order checks use `FuturesBot._calculate_quantity`, not the
+    grid's `check_order_allowed`; the rows treat them as one rule.
+  - `CR-10-03`, `CR-11-07`, `CR-11-09`, `CR-15-06`: research criteria are written without the `target:` prefix.
+  - `CR-16-04`, `CR-16-06`, `CR-20-08`: execution credit comes from the on-chain paper gateway, not CEX bot tests.
+  - `CR-09-04`, `CR-09-05`: futures stop-loss / take-profit are credited from spot or backtest code.
+  - `CR-18-01`, `CR-18-05`, `CR-18-09`: kline evidence points at on-chain (Solana) tests.
+  - `CR-20-07`: Redis state recovery is tested for Polymarket only; RealGrid save/load has its own test.
 
 ## Keeping it current
 

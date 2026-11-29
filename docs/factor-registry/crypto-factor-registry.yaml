@@ -1470,10 +1470,9 @@ factors:
   - docs/EVIDENCE_LOG.md
   status: 2
   status_label: implemented
-  gap: validated (4) only on Polymarket paper (15.84% halt); grid 5% runtime halt not tested (test_real_grid_kill
-    presets halted); perp drawdown only in backtests
+  gap: 'Polymarket drawdown halt is tested; the 15.84% halted state in EVIDENCE_LOG is a reconstruction, not a logged trigger; grid 5% runtime halt not tested (test_real_grid_kill presets halted); perp drawdown only in backtests'
   status_by_market:
-    polymarket: 4
+    polymarket: 3
     crypto_spot: 2
     crypto_perp: 2
 - id: CR-12-04
@@ -1512,7 +1511,7 @@ factors:
 - id: CR-12-06
   domain: 12 Risk Management
   factor: Exposure
-  definition: 'grid: open-order notional cap (GRID_MAX_PORTFOLIO_NOTIONAL_THB); futures: position notional cap'
+  definition: 'Python RealGrid: open-order notional cap (GRID_MAX_PORTFOLIO_NOTIONAL_THB); Go live grid: gridBook held position + new BUY notional vs grid.investment; futures: position notional cap'
   data_source: positions, equity
   markets:
   - crypto_spot
@@ -1523,11 +1522,13 @@ factors:
   - strategy/app/real_grid_bot.py
   - strategy/tests/test_real_grid_multi_symbol.py
   - strategy/tests/test_futures_safety.py
-  status: 2
-  status_label: implemented
-  gap: grid cap is in the Python RealGrid only (the Go live grid path does not apply it) and counts open orders only, not filled holdings without a sell order; net exposure not measured
+  - backend/internal/domain/service/implementation.go
+  - backend/internal/domain/service/grid_position_test.go
+  status: 3
+  status_label: tested
+  gap: 'two separate spot caps: the Python cap counts open orders only, not filled holdings without a sell order; the Go cap applies only when grid.investment is set; no portfolio-wide net exposure across bots'
   status_by_market:
-    crypto_spot: 2
+    crypto_spot: 3
     crypto_perp: 3
 - id: CR-12-07
   domain: 12 Risk Management
@@ -3220,10 +3221,9 @@ factors:
   - docs/EVIDENCE_LOG.md
   status: 2
   status_label: implemented
-  gap: trigger proven only on Polymarket paper; grid and futures tests check behaviour after a halt, not the limit
-    trigger
+  gap: 'Polymarket trigger is tested; EVIDENCE_LOG records only a reconstructed halted state (2026-08-11) and an earlier halt caused by a 429 storm, not a logged drawdown trigger; grid and futures tests check behaviour after a halt, not the limit trigger'
   status_by_market:
-    polymarket: 4
+    polymarket: 3
     crypto_spot: 2
     crypto_perp: 2
 - id: CR-25-07
