@@ -86,8 +86,9 @@ def test_high_vol_adjustment_does_not_compound_across_ticks():
     base_levels = defaults.get("grid_levels", 2)
     for _ in range(5):  # regime detection runs every tick
         bot._apply_regime_adjustment(cfg, state, "high_vol")
-    assert cfg.min_spacing_pct == pytest.approx(base_min * 1.5)
-    assert cfg.grid_spacing_pct == pytest.approx(base_spacing)
+    floor = max(real_grid_bot.MIN_PROFITABLE_SPACING_PCT, base_min)
+    assert cfg.min_spacing_pct == pytest.approx(floor * 1.5)
+    assert cfg.grid_spacing_pct == pytest.approx(base_spacing * 1.5)
     assert cfg.grid_levels == max(base_levels - 1, 1)
     assert not state.halted
 
@@ -99,7 +100,27 @@ def test_high_vol_after_low_vol_drops_the_tightening():
     defaults = real_grid_bot.SYMBOL_DEFAULTS.get("ETHTHB", {})
     bot._apply_regime_adjustment(cfg, state, "low_vol")
     bot._apply_regime_adjustment(cfg, state, "high_vol")
-    assert cfg.grid_spacing_pct == pytest.approx(defaults.get("grid_spacing_pct", 1.5))
-    assert cfg.min_spacing_pct == pytest.approx(defaults.get("min_spacing_pct", 1.0) * 1.5)
+    assert cfg.grid_spacing_pct == pytest.approx(defaults.get("grid_spacing_pct", 1.5) * 1.5)
+    floor = max(real_grid_bot.MIN_PROFITABLE_SPACING_PCT, defaults.get("min_spacing_pct", 1.0))
+    assert cfg.min_spacing_pct == pytest.approx(floor * 1.5)
     bot._apply_regime_adjustment(cfg, state, "normal")
     assert cfg.min_spacing_pct == pytest.approx(defaults.get("min_spacing_pct", 1.0))
+
+
+@pytest.mark.parametrize("symbol", ["BNBTHB", "ETHTHB"])
+def test_high_vol_widens_the_spacing_used_for_orders(symbol):
+    """Fixed-spacing pairs place orders at grid_spacing_pct; ATR pairs are
+    floored at min_spacing_pct. high_vol must widen both, by 1.5x default."""
+    defaults = real_grid_bot.SYMBOL_DEFAULTS[symbol]
+    cfg = RealGridConfig(symbol=symbol, **{k: v for k, v in defaults.items() if hasattr(RealGridConfig, k)})
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol=symbol)
+
+    bot._apply_regime_adjustment(cfg, state, "normal")
+    normal_fixed = bot._apply_fee_floor(cfg, cfg.grid_spacing_pct)
+    normal_floor = bot._apply_fee_floor(cfg, 0.0)
+
+    for _ in range(3):
+        bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert bot._apply_fee_floor(cfg, cfg.grid_spacing_pct) == pytest.approx(normal_fixed * 1.5)
+    assert bot._apply_fee_floor(cfg, 0.0) >= normal_floor * 1.5 - 1e-9

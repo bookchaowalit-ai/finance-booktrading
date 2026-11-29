@@ -62,12 +62,13 @@
     "range"
   ],
   "grid_size": 90,
+  "excluded_trials": 0,
   "baseline": {
     "num_windows": 33,
-    "median_window_return_pct": 1.6604368027943295,
-    "worst_window_return_pct": -27.985557161860097,
+    "median_window_return_pct": 1.5892496680760315,
+    "worst_window_return_pct": -28.03599506540251,
     "max_drawdown_pct": 32.60826527806158,
-    "sharpe": 0.6697172958168026,
+    "sharpe": 0.6535593651745728,
     "profit_factor": 1.7548962776674892,
     "pct_profitable_windows": 57.57575757575758,
     "var_cvar": {
@@ -82,18 +83,18 @@
     "significance": {
       "n": 33,
       "valid": true,
-      "mean": 0.029044434893703862,
-      "t_stat": 1.10296740938825,
-      "p_value": 0.27826736370505045,
-      "p_value_iid": 0.27826736370505045,
-      "lag1_autocorr": -0.0053411173937511335,
+      "mean": 0.02832385674372178,
+      "t_stat": 1.0763566722714797,
+      "p_value": 0.28981603622273955,
+      "p_value_iid": 0.28981603622273955,
+      "lag1_autocorr": -0.005341117393750817,
       "effective_n": 33.0,
-      "bootstrap_p_value": 0.23888055972013994,
+      "bootstrap_p_value": 0.2518740629685157,
       "sharpe_ci": {
-        "sharpe": 0.6697172958168026,
-        "se": 0.5645997383316697,
-        "low": -0.4368778569940082,
-        "high": 1.7763124486276134,
+        "sharpe": 0.6535593651745728,
+        "se": 0.5656167804810173,
+        "low": -0.4550291536197187,
+        "high": 1.7621478839688645,
         "confidence": 0.95
       },
       "bootstrap_assumes_iid": false,
@@ -106,30 +107,30 @@
     "by_regime": {
       "bull": {
         "windows": 7,
-        "mean_return_pct": 19.98123724343332,
-        "median_return_pct": 14.493981653749444,
-        "worst_return_pct": 0.6104483483640344,
+        "mean_return_pct": 19.89722738048664,
+        "median_return_pct": 14.413812320989994,
+        "worst_return_pct": 0.5399961005650322,
         "pct_profitable": 100.0
       },
       "range": {
         "windows": 23,
-        "mean_return_pct": -0.12201417838638129,
-        "median_return_pct": 0.4245896510000513,
-        "worst_return_pct": -17.230515344338958,
+        "mean_return_pct": -0.19195377566292593,
+        "median_return_pct": 0.3542674857033301,
+        "worst_return_pct": -17.288480701649455,
         "pct_profitable": 52.17391304347826
       },
       "bear": {
         "windows": 2,
-        "mean_return_pct": -6.615071145031809,
-        "median_return_pct": -6.615071145031809,
-        "worst_return_pct": -9.435574568085837,
+        "mean_return_pct": -6.680466251737399,
+        "median_return_pct": -6.680466251737399,
+        "worst_return_pct": -9.498995604445625,
         "pct_profitable": 0.0
       },
       "crash": {
         "windows": 1,
-        "mean_return_pct": -27.985557161860097,
-        "median_return_pct": -27.985557161860097,
-        "worst_return_pct": -27.985557161860097,
+        "mean_return_pct": -28.03599506540251,
+        "median_return_pct": -28.03599506540251,
+        "worst_return_pct": -28.03599506540251,
         "pct_profitable": 0.0
       }
     },
@@ -308,7 +309,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.78% does not beat spot baseline 1.66%",
+          "median OOS return -1.78% does not beat spot baseline 1.59%",
           "max drawdown 55.08% exceeds limit 25.00%"
         ]
       }

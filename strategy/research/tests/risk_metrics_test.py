@@ -30,24 +30,36 @@ def bar(i, price):
     return Bar(i * HOUR, price, price * 1.001, price * 0.999, price, 1.0)
 
 
-class DailyReturnsTest(unittest.TestCase):
-    def test_last_equity_of_each_utc_day(self):
-        curve = [(0, 100.0), (HOUR, 105.0), (DAY + HOUR, 110.0), (DAY + 2 * HOUR, 99.0), (2 * DAY, 120.0)]
-        rets = daily_returns(curve)
-        self.assertEqual(len(rets), 2)
-        self.assertAlmostEqual(rets[0], 99.0 / 105.0 - 1.0)
-        self.assertAlmostEqual(rets[1], 120.0 / 99.0 - 1.0)
+def hourly_curve(equities_by_day, start_day=0, hours=24):
+    """Hourly equity points; each day's values ramp to the listed close."""
+    out = []
+    for k, close in enumerate(equities_by_day):
+        d = start_day + k
+        for h in range(hours):
+            out.append(((d * 24 + h) * HOUR, close))
+    return out
 
-    def test_first_day_uses_start_equity(self):
-        curve = [(0, 90.0), (HOUR, 95.0), (DAY + HOUR, 99.0)]
-        rets = daily_returns(curve, start_equity=100.0)
-        self.assertAlmostEqual(rets[0], 95.0 / 100.0 - 1.0)
+
+class DailyReturnsTest(unittest.TestCase):
+    def test_close_to_close_over_full_days(self):
+        rets = daily_returns(hourly_curve([100.0, 110.0, 99.0]))
         self.assertEqual(len(rets), 2)
+        self.assertAlmostEqual(rets[0], 0.1)
+        self.assertAlmostEqual(rets[1], 99.0 / 110.0 - 1.0)
+
+    def test_first_full_day_uses_start_equity(self):
+        rets = daily_returns(hourly_curve([95.0, 99.0]), start_equity=100.0)
+        self.assertEqual(len(rets), 2)
+        self.assertAlmostEqual(rets[0], -0.05)
+
+    def test_partial_days_are_not_daily_samples(self):
+        # Window starts at 06:00 and ends at 12:00 the next day: no full day.
+        curve = [((6 + h) * HOUR, 100.0 + h) for h in range(30)]
+        self.assertEqual(daily_returns(curve, start_equity=100.0, bar_ms=HOUR), [])
 
     def test_gaps_are_not_counted_as_one_day(self):
-        curve = [(0, 100.0), (DAY, 110.0), (3 * DAY, 90.0), (4 * DAY, 99.0)]
+        curve = hourly_curve([100.0, 110.0]) + hourly_curve([90.0, 99.0], start_day=3)
         rets = daily_returns(curve)
-        # day 1 -> day 3 skips day 2, so only 0->1 and 3->4 count.
         self.assertEqual(len(rets), 2)
         self.assertAlmostEqual(rets[0], 0.1)
         self.assertAlmostEqual(rets[1], 0.1)
@@ -55,8 +67,7 @@ class DailyReturnsTest(unittest.TestCase):
     def test_short_or_zero_curves(self):
         self.assertEqual(daily_returns([]), [])
         self.assertEqual(daily_returns([(0, 100.0)]), [])
-        # Equity at zero (ruin) cannot produce a next return.
-        self.assertEqual(daily_returns([(0, 0.0), (DAY, 0.0)]), [])
+        self.assertEqual(daily_returns(hourly_curve([0.0, 0.0])), [])
 
 
 class VarTest(unittest.TestCase):

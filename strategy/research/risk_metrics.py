@@ -41,26 +41,48 @@ MIN_STRESS_BARS = 10
 # ---------------------------------------------------------------------------
 
 
-def daily_returns(equity_curve: Sequence, start_equity: float | None = None) -> list[float]:
-    """Close-to-close daily returns from ``[(time_ms, equity), ...]``.
+def daily_returns(equity_curve: Sequence, start_equity: float | None = None, bar_ms: int | None = None) -> list[float]:
+    """Close-to-close returns of full UTC days from ``[(open_time_ms, equity), ...]``.
 
-    ``start_equity`` is the equity before the first bar: the first day's
-    return is measured from it. Only consecutive UTC days count; a return
-    across a missing day is not a daily return and is skipped.
+    Each point is the equity at the close of the bar opening at that time.
+    A day counts only when its bars cover it from 00:00 to 24:00 UTC and
+    the equity at the end of the previous day is known (the previous full
+    day's close, or ``start_equity`` when the first bar opens at 00:00).
+    Partial days at a window's edges and returns across missing days are
+    not daily samples. ``bar_ms`` defaults to the smallest bar spacing.
     """
-    last_by_day: dict[int, float] = {}
-    for t, eq in equity_curve:
-        last_by_day[int(t) // DAY_MS] = float(eq)
-    days = sorted(last_by_day)
-    points = [(d, last_by_day[d]) for d in days]
-    if start_equity is not None and points:
-        points.insert(0, (days[0] - 1, float(start_equity)))
+    # Stable sort by time only: the engine appends a final point with the
+    # same timestamp after closing out, and that later point must win.
+    points = sorted(((int(t), float(eq)) for t, eq in equity_curve), key=lambda p: p[0])
+    if not points:
+        return []
+    if bar_ms is None:
+        gaps = [b[0] - a[0] for a, b in pairwise(points) if b[0] > a[0]]
+        if not gaps:
+            return []
+        bar_ms = min(gaps)
+    days: dict[int, list[tuple[int, float]]] = {}
+    for t, eq in points:
+        days.setdefault(t // DAY_MS, []).append((t, eq))
+
+    def full(d: int) -> bool:
+        pts = days.get(d)
+        return bool(pts) and pts[0][0] == d * DAY_MS and pts[-1][0] + bar_ms >= (d + 1) * DAY_MS
+
     out = []
-    for (d0, prev), (d1, cur) in pairwise(points):
-        if prev <= 0.0:
+    first_day = min(days)
+    for d in sorted(days):
+        if not full(d):
+            continue
+        if d - 1 in days and full(d - 1):
+            ref = days[d - 1][-1][1]
+        elif d == first_day and start_equity is not None:
+            ref = float(start_equity)
+        else:
+            continue
+        if ref <= 0.0:
             break  # ruined: no further returns
-        if d1 - d0 == 1:
-            out.append(cur / prev - 1.0)
+        out.append(days[d][-1][1] / ref - 1.0)
     return out
 
 

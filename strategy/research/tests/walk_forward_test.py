@@ -381,6 +381,19 @@ class SignificanceInReportTest(unittest.TestCase):
                 self.assertEqual(total, report["num_windows"])
                 self.assertTrue(set(v["by_regime"]) <= {"bull", "bear", "range", "crash", "unlabelled"})
 
+    def test_baseline_window_return_is_after_the_exit_cost(self):
+        from walk_forward import buy_and_hold
+
+        flat = [Bar(i * 3_600_000, 100.0, 100.0, 100.0, 100.0, 1.0) for i in range(48)]
+        trades, curve, metrics = buy_and_hold(flat, self.wf)
+        t = trades[0]
+        self.assertAlmostEqual(curve[-1][1], self.wf.initial_equity + t.pnl - t.fees)
+        self.assertLess(metrics["total_return_pct"], 0.0)
+
+    def test_invalid_trials_are_excluded_from_the_dsr_benchmark(self):
+        report = run_walk_forward(self.bars, self.wf, RiskGateConfig(), mode="fixed", grid=small_grid(self.wf))
+        self.assertEqual(report["excluded_trials"], 0)
+
     def test_json_report_is_strict_json(self):
         import json
 

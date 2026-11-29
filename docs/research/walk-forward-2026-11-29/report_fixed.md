@@ -9,7 +9,7 @@
 
 | Variant | Median OOS | Worst OOS | Max DD | Sharpe | PF | Win windows | Gate |
 |---|---|---|---|---|---|---|---|
-| **spot-buy-and-hold-after-costs** | 1.66% | -27.99% | 32.61% | 0.670 | 1.755 | 57.58% | baseline |
+| **spot-buy-and-hold-after-costs** | 1.59% | -28.04% | 32.61% | 0.654 | 1.755 | 57.58% | baseline |
 | ema9/21-adx20-long_only-spot | -2.27% | -11.21% | 15.71% | 0.157 | 1.209 | 45.45% | **FAIL** |
 | ema9/21-adx20-long_only-futuresx1 | -2.62% | -11.23% | 15.72% | 0.059 | 1.209 | 45.45% | **FAIL** |
 | ema9/21-adx20-long_only-futuresx2 | -5.38% | -22.04% | 29.59% | 0.011 | 1.196 | 45.45% | **FAIL** |
@@ -109,7 +109,7 @@ p (t) and the Sharpe CI are corrected for lag-1 autocorrelation between windows;
 
 | Variant | t | p (t) | p (iid) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |
 |---|---|---|---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 1.10 | 0.278 | 0.278 | 0.239 | -0.44 .. 1.78 | 41%..73% | - |
+| spot-buy-and-hold-after-costs | 1.08 | 0.290 | 0.290 | 0.252 | -0.46 .. 1.76 | 41%..73% | - |
 | ema9/21-adx20-long_only-spot | 0.26 | 0.798 | 0.798 | 0.814 | -1.03 .. 1.35 | 30%..62% | 0.043 |
 | ema9/21-adx20-long_only-futuresx1 | 0.10 | 0.923 | 0.923 | 0.925 | -1.14 .. 1.26 | 30%..62% | 0.031 |
 | ema9/21-adx20-long_only-futuresx2 | 0.02 | 0.986 | 0.986 | 0.984 | -1.20 .. 1.22 | 30%..62% | 0.027 |
@@ -495,7 +495,7 @@ Causal label per bar over 720 bars: crash = 20% below the lookback high; bull / 
 
 | Variant | bull: mean / worst / win% | range: mean / worst / win% | bear: mean / worst / win% | crash: mean / worst / win% |
 |---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 19.98% / 0.61% / 100% | -0.12% / -17.23% / 52% | -6.62% / -9.44% / 0% | -27.99% / -27.99% / 0% |
+| spot-buy-and-hold-after-costs | 19.90% / 0.54% / 100% | -0.19% / -17.29% / 52% | -6.68% / -9.50% / 0% | -28.04% / -28.04% / 0% |
 | ema20/50-adx20-long_only-spot | 9.76% / -2.86% / 71% | -0.02% / -8.32% / 43% | 4.50% / -1.10% / 50% | -8.43% / -8.43% / 0% |
 | ema20/50-adx20-long_short-spot | 9.76% / -2.86% / 71% | -0.02% / -8.32% / 43% | 4.50% / -1.10% / 50% | -8.43% / -8.43% / 0% |
 | ema20/50-adx20-long_only-futuresx1 | 9.24% / -2.99% / 71% | -0.16% / -8.36% / 35% | 4.45% / -1.17% / 50% | -8.43% / -8.43% / 0% |
@@ -504,96 +504,96 @@ Causal label per bar over 720 bars: crash = 20% below the lookback high; bull / 
 
 ## Gate failure reasons
 
-- `ema9/21-adx20-long_only-spot`: median OOS return -2.27% does not beat spot baseline 1.66%
-- `ema9/21-adx20-long_only-futuresx1`: median OOS return -2.62% does not beat spot baseline 1.66%
-- `ema9/21-adx20-long_only-futuresx2`: median OOS return -5.38% does not beat spot baseline 1.66%; max drawdown 29.59% exceeds limit 25.00%
-- `ema9/21-adx20-long_only-futuresx3`: median OOS return -8.26% does not beat spot baseline 1.66%; max drawdown 41.69% exceeds limit 25.00%; sharpe -0.039 below minimum 0.000
-- `ema9/21-adx20-long_only-futuresx5`: median OOS return -14.28% does not beat spot baseline 1.66%; max drawdown 61.07% exceeds limit 25.00%; sharpe -0.143 below minimum 0.000
-- `ema9/21-adx20-long_short-spot`: median OOS return -2.27% does not beat spot baseline 1.66%
-- `ema9/21-adx20-long_short-futuresx1`: median OOS return -3.10% does not beat spot baseline 1.66%; max drawdown 25.11% exceeds limit 25.00%; sharpe -0.939 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema9/21-adx20-long_short-futuresx2`: median OOS return -7.11% does not beat spot baseline 1.66%; max drawdown 44.27% exceeds limit 25.00%; sharpe -1.013 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema9/21-adx20-long_short-futuresx3`: median OOS return -11.88% does not beat spot baseline 1.66%; max drawdown 58.82% exceeds limit 25.00%; sharpe -1.079 below minimum 0.000; profitable windows 30.3% below minimum 40.0%
-- `ema9/21-adx20-long_short-futuresx5`: median OOS return -23.09% does not beat spot baseline 1.66%; max drawdown 78.06% exceeds limit 25.00%; sharpe -1.198 below minimum 0.000; profitable windows 27.3% below minimum 40.0%
-- `ema9/21-adx25-long_only-spot`: median OOS return -2.80% does not beat spot baseline 1.66%; sharpe -0.375 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema9/21-adx25-long_only-futuresx1`: median OOS return -2.82% does not beat spot baseline 1.66%; sharpe -0.455 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema9/21-adx25-long_only-futuresx2`: median OOS return -5.73% does not beat spot baseline 1.66%; max drawdown 37.72% exceeds limit 25.00%; sharpe -0.484 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema9/21-adx25-long_only-futuresx3`: median OOS return -8.73% does not beat spot baseline 1.66%; max drawdown 51.38% exceeds limit 25.00%; sharpe -0.516 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema9/21-adx25-long_only-futuresx5`: median OOS return -14.92% does not beat spot baseline 1.66%; max drawdown 71.07% exceeds limit 25.00%; sharpe -0.591 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema9/21-adx25-long_short-spot`: median OOS return -2.80% does not beat spot baseline 1.66%; sharpe -0.375 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema9/21-adx25-long_short-futuresx1`: median OOS return -4.00% does not beat spot baseline 1.66%; max drawdown 29.03% exceeds limit 25.00%; sharpe -0.950 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema9/21-adx25-long_short-futuresx2`: median OOS return -8.07% does not beat spot baseline 1.66%; max drawdown 48.92% exceeds limit 25.00%; sharpe -1.041 below minimum 0.000; profitable windows 30.3% below minimum 40.0%
-- `ema9/21-adx25-long_short-futuresx3`: median OOS return -12.30% does not beat spot baseline 1.66%; max drawdown 62.98% exceeds limit 25.00%; sharpe -1.129 below minimum 0.000; profitable windows 30.3% below minimum 40.0%
-- `ema9/21-adx25-long_short-futuresx5`: median OOS return -21.43% does not beat spot baseline 1.66%; max drawdown 80.48% exceeds limit 25.00%; sharpe -1.295 below minimum 0.000; profitable windows 24.2% below minimum 40.0%
-- `ema9/21-adx30-long_only-spot`: median OOS return -1.30% does not beat spot baseline 1.66%; profitable windows 39.4% below minimum 40.0%
-- `ema9/21-adx30-long_only-futuresx1`: median OOS return -1.30% does not beat spot baseline 1.66%; profitable windows 39.4% below minimum 40.0%
-- `ema9/21-adx30-long_only-futuresx2`: median OOS return -2.69% does not beat spot baseline 1.66%; profitable windows 39.4% below minimum 40.0%
-- `ema9/21-adx30-long_only-futuresx3`: median OOS return -4.16% does not beat spot baseline 1.66%; max drawdown 34.45% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
-- `ema9/21-adx30-long_only-futuresx5`: median OOS return -7.34% does not beat spot baseline 1.66%; max drawdown 51.50% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
-- `ema9/21-adx30-long_short-spot`: median OOS return -1.30% does not beat spot baseline 1.66%; profitable windows 39.4% below minimum 40.0%
-- `ema9/21-adx30-long_short-futuresx1`: median OOS return -2.07% does not beat spot baseline 1.66%; sharpe -0.287 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
-- `ema9/21-adx30-long_short-futuresx2`: median OOS return -4.24% does not beat spot baseline 1.66%; max drawdown 35.07% exceeds limit 25.00%; sharpe -0.355 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema9/21-adx30-long_short-futuresx3`: median OOS return -7.69% does not beat spot baseline 1.66%; max drawdown 47.42% exceeds limit 25.00%; sharpe -0.420 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema9/21-adx30-long_short-futuresx5`: median OOS return -13.63% does not beat spot baseline 1.66%; max drawdown 65.85% exceeds limit 25.00%; sharpe -0.544 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx20-long_only-spot`: median OOS return -2.34% does not beat spot baseline 1.66%
-- `ema12/26-adx20-long_only-futuresx1`: median OOS return -2.36% does not beat spot baseline 1.66%
-- `ema12/26-adx20-long_only-futuresx2`: median OOS return -5.49% does not beat spot baseline 1.66%; max drawdown 28.49% exceeds limit 25.00%
-- `ema12/26-adx20-long_only-futuresx3`: median OOS return -8.59% does not beat spot baseline 1.66%; max drawdown 40.12% exceeds limit 25.00%
-- `ema12/26-adx20-long_only-futuresx5`: median OOS return -15.24% does not beat spot baseline 1.66%; max drawdown 58.98% exceeds limit 25.00%
-- `ema12/26-adx20-long_short-spot`: median OOS return -2.34% does not beat spot baseline 1.66%
-- `ema12/26-adx20-long_short-futuresx1`: median OOS return -2.69% does not beat spot baseline 1.66%; max drawdown 25.16% exceeds limit 25.00%; sharpe -0.557 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
-- `ema12/26-adx20-long_short-futuresx2`: median OOS return -6.95% does not beat spot baseline 1.66%; max drawdown 44.38% exceeds limit 25.00%; sharpe -0.643 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx20-long_short-futuresx3`: median OOS return -12.69% does not beat spot baseline 1.66%; max drawdown 58.99% exceeds limit 25.00%; sharpe -0.727 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx20-long_short-futuresx5`: median OOS return -24.59% does not beat spot baseline 1.66%; max drawdown 78.29% exceeds limit 25.00%; sharpe -0.892 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx25-long_only-spot`: median OOS return -2.51% does not beat spot baseline 1.66%; sharpe -0.119 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx25-long_only-futuresx1`: median OOS return -2.77% does not beat spot baseline 1.66%; sharpe -0.199 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx25-long_only-futuresx2`: median OOS return -5.60% does not beat spot baseline 1.66%; sharpe -0.246 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx25-long_only-futuresx3`: median OOS return -8.49% does not beat spot baseline 1.66%; max drawdown 34.59% exceeds limit 25.00%; sharpe -0.294 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx25-long_only-futuresx5`: median OOS return -14.39% does not beat spot baseline 1.66%; max drawdown 51.83% exceeds limit 25.00%; sharpe -0.400 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx25-long_short-spot`: median OOS return -2.51% does not beat spot baseline 1.66%; sharpe -0.119 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx25-long_short-futuresx1`: median OOS return -3.02% does not beat spot baseline 1.66%; sharpe -0.444 below minimum 0.000
-- `ema12/26-adx25-long_short-futuresx2`: median OOS return -6.21% does not beat spot baseline 1.66%; max drawdown 34.21% exceeds limit 25.00%; sharpe -0.536 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
-- `ema12/26-adx25-long_short-futuresx3`: median OOS return -9.54% does not beat spot baseline 1.66%; max drawdown 47.04% exceeds limit 25.00%; sharpe -0.628 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
-- `ema12/26-adx25-long_short-futuresx5`: median OOS return -16.55% does not beat spot baseline 1.66%; max drawdown 66.28% exceeds limit 25.00%; sharpe -0.816 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
-- `ema12/26-adx30-long_only-spot`: median OOS return -1.24% does not beat spot baseline 1.66%; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx30-long_only-futuresx1`: median OOS return -1.26% does not beat spot baseline 1.66%; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx30-long_only-futuresx2`: median OOS return -2.51% does not beat spot baseline 1.66%; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx30-long_only-futuresx3`: median OOS return -3.76% does not beat spot baseline 1.66%; max drawdown 34.96% exceeds limit 25.00%; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx30-long_only-futuresx5`: median OOS return -6.37% does not beat spot baseline 1.66%; max drawdown 52.73% exceeds limit 25.00%; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx30-long_short-spot`: median OOS return -1.24% does not beat spot baseline 1.66%; profitable windows 36.4% below minimum 40.0%
-- `ema12/26-adx30-long_short-futuresx1`: median OOS return -2.79% does not beat spot baseline 1.66%; sharpe -0.273 below minimum 0.000
-- `ema12/26-adx30-long_short-futuresx2`: median OOS return -5.70% does not beat spot baseline 1.66%; max drawdown 38.93% exceeds limit 25.00%; sharpe -0.330 below minimum 0.000
-- `ema12/26-adx30-long_short-futuresx3`: median OOS return -8.73% does not beat spot baseline 1.66%; max drawdown 52.41% exceeds limit 25.00%; sharpe -0.386 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
-- `ema12/26-adx30-long_short-futuresx5`: median OOS return -15.07% does not beat spot baseline 1.66%; max drawdown 71.47% exceeds limit 25.00%; sharpe -0.498 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
-- `ema20/50-adx20-long_only-spot`: median OOS return -0.44% does not beat spot baseline 1.66%
-- `ema20/50-adx20-long_only-futuresx1`: median OOS return -0.55% does not beat spot baseline 1.66%
-- `ema20/50-adx20-long_only-futuresx2`: median OOS return -1.32% does not beat spot baseline 1.66%; max drawdown 27.09% exceeds limit 25.00%
-- `ema20/50-adx20-long_only-futuresx3`: median OOS return -2.29% does not beat spot baseline 1.66%; max drawdown 37.74% exceeds limit 25.00%
-- `ema20/50-adx20-long_only-futuresx5`: median OOS return -4.81% does not beat spot baseline 1.66%; max drawdown 54.80% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
-- `ema20/50-adx20-long_short-spot`: median OOS return -0.44% does not beat spot baseline 1.66%
-- `ema20/50-adx20-long_short-futuresx1`: median OOS return 1.32% does not beat spot baseline 1.66%
+- `ema9/21-adx20-long_only-spot`: median OOS return -2.27% does not beat spot baseline 1.59%
+- `ema9/21-adx20-long_only-futuresx1`: median OOS return -2.62% does not beat spot baseline 1.59%
+- `ema9/21-adx20-long_only-futuresx2`: median OOS return -5.38% does not beat spot baseline 1.59%; max drawdown 29.59% exceeds limit 25.00%
+- `ema9/21-adx20-long_only-futuresx3`: median OOS return -8.26% does not beat spot baseline 1.59%; max drawdown 41.69% exceeds limit 25.00%; sharpe -0.039 below minimum 0.000
+- `ema9/21-adx20-long_only-futuresx5`: median OOS return -14.28% does not beat spot baseline 1.59%; max drawdown 61.07% exceeds limit 25.00%; sharpe -0.143 below minimum 0.000
+- `ema9/21-adx20-long_short-spot`: median OOS return -2.27% does not beat spot baseline 1.59%
+- `ema9/21-adx20-long_short-futuresx1`: median OOS return -3.10% does not beat spot baseline 1.59%; max drawdown 25.11% exceeds limit 25.00%; sharpe -0.939 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema9/21-adx20-long_short-futuresx2`: median OOS return -7.11% does not beat spot baseline 1.59%; max drawdown 44.27% exceeds limit 25.00%; sharpe -1.013 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema9/21-adx20-long_short-futuresx3`: median OOS return -11.88% does not beat spot baseline 1.59%; max drawdown 58.82% exceeds limit 25.00%; sharpe -1.079 below minimum 0.000; profitable windows 30.3% below minimum 40.0%
+- `ema9/21-adx20-long_short-futuresx5`: median OOS return -23.09% does not beat spot baseline 1.59%; max drawdown 78.06% exceeds limit 25.00%; sharpe -1.198 below minimum 0.000; profitable windows 27.3% below minimum 40.0%
+- `ema9/21-adx25-long_only-spot`: median OOS return -2.80% does not beat spot baseline 1.59%; sharpe -0.375 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema9/21-adx25-long_only-futuresx1`: median OOS return -2.82% does not beat spot baseline 1.59%; sharpe -0.455 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema9/21-adx25-long_only-futuresx2`: median OOS return -5.73% does not beat spot baseline 1.59%; max drawdown 37.72% exceeds limit 25.00%; sharpe -0.484 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema9/21-adx25-long_only-futuresx3`: median OOS return -8.73% does not beat spot baseline 1.59%; max drawdown 51.38% exceeds limit 25.00%; sharpe -0.516 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema9/21-adx25-long_only-futuresx5`: median OOS return -14.92% does not beat spot baseline 1.59%; max drawdown 71.07% exceeds limit 25.00%; sharpe -0.591 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema9/21-adx25-long_short-spot`: median OOS return -2.80% does not beat spot baseline 1.59%; sharpe -0.375 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema9/21-adx25-long_short-futuresx1`: median OOS return -4.00% does not beat spot baseline 1.59%; max drawdown 29.03% exceeds limit 25.00%; sharpe -0.950 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema9/21-adx25-long_short-futuresx2`: median OOS return -8.07% does not beat spot baseline 1.59%; max drawdown 48.92% exceeds limit 25.00%; sharpe -1.041 below minimum 0.000; profitable windows 30.3% below minimum 40.0%
+- `ema9/21-adx25-long_short-futuresx3`: median OOS return -12.30% does not beat spot baseline 1.59%; max drawdown 62.98% exceeds limit 25.00%; sharpe -1.129 below minimum 0.000; profitable windows 30.3% below minimum 40.0%
+- `ema9/21-adx25-long_short-futuresx5`: median OOS return -21.43% does not beat spot baseline 1.59%; max drawdown 80.48% exceeds limit 25.00%; sharpe -1.295 below minimum 0.000; profitable windows 24.2% below minimum 40.0%
+- `ema9/21-adx30-long_only-spot`: median OOS return -1.30% does not beat spot baseline 1.59%; profitable windows 39.4% below minimum 40.0%
+- `ema9/21-adx30-long_only-futuresx1`: median OOS return -1.30% does not beat spot baseline 1.59%; profitable windows 39.4% below minimum 40.0%
+- `ema9/21-adx30-long_only-futuresx2`: median OOS return -2.69% does not beat spot baseline 1.59%; profitable windows 39.4% below minimum 40.0%
+- `ema9/21-adx30-long_only-futuresx3`: median OOS return -4.16% does not beat spot baseline 1.59%; max drawdown 34.45% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
+- `ema9/21-adx30-long_only-futuresx5`: median OOS return -7.34% does not beat spot baseline 1.59%; max drawdown 51.50% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
+- `ema9/21-adx30-long_short-spot`: median OOS return -1.30% does not beat spot baseline 1.59%; profitable windows 39.4% below minimum 40.0%
+- `ema9/21-adx30-long_short-futuresx1`: median OOS return -2.07% does not beat spot baseline 1.59%; sharpe -0.287 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
+- `ema9/21-adx30-long_short-futuresx2`: median OOS return -4.24% does not beat spot baseline 1.59%; max drawdown 35.07% exceeds limit 25.00%; sharpe -0.355 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema9/21-adx30-long_short-futuresx3`: median OOS return -7.69% does not beat spot baseline 1.59%; max drawdown 47.42% exceeds limit 25.00%; sharpe -0.420 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema9/21-adx30-long_short-futuresx5`: median OOS return -13.63% does not beat spot baseline 1.59%; max drawdown 65.85% exceeds limit 25.00%; sharpe -0.544 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx20-long_only-spot`: median OOS return -2.34% does not beat spot baseline 1.59%
+- `ema12/26-adx20-long_only-futuresx1`: median OOS return -2.36% does not beat spot baseline 1.59%
+- `ema12/26-adx20-long_only-futuresx2`: median OOS return -5.49% does not beat spot baseline 1.59%; max drawdown 28.49% exceeds limit 25.00%
+- `ema12/26-adx20-long_only-futuresx3`: median OOS return -8.59% does not beat spot baseline 1.59%; max drawdown 40.12% exceeds limit 25.00%
+- `ema12/26-adx20-long_only-futuresx5`: median OOS return -15.24% does not beat spot baseline 1.59%; max drawdown 58.98% exceeds limit 25.00%
+- `ema12/26-adx20-long_short-spot`: median OOS return -2.34% does not beat spot baseline 1.59%
+- `ema12/26-adx20-long_short-futuresx1`: median OOS return -2.69% does not beat spot baseline 1.59%; max drawdown 25.16% exceeds limit 25.00%; sharpe -0.557 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
+- `ema12/26-adx20-long_short-futuresx2`: median OOS return -6.95% does not beat spot baseline 1.59%; max drawdown 44.38% exceeds limit 25.00%; sharpe -0.643 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx20-long_short-futuresx3`: median OOS return -12.69% does not beat spot baseline 1.59%; max drawdown 58.99% exceeds limit 25.00%; sharpe -0.727 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx20-long_short-futuresx5`: median OOS return -24.59% does not beat spot baseline 1.59%; max drawdown 78.29% exceeds limit 25.00%; sharpe -0.892 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx25-long_only-spot`: median OOS return -2.51% does not beat spot baseline 1.59%; sharpe -0.119 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx25-long_only-futuresx1`: median OOS return -2.77% does not beat spot baseline 1.59%; sharpe -0.199 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx25-long_only-futuresx2`: median OOS return -5.60% does not beat spot baseline 1.59%; sharpe -0.246 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx25-long_only-futuresx3`: median OOS return -8.49% does not beat spot baseline 1.59%; max drawdown 34.59% exceeds limit 25.00%; sharpe -0.294 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx25-long_only-futuresx5`: median OOS return -14.39% does not beat spot baseline 1.59%; max drawdown 51.83% exceeds limit 25.00%; sharpe -0.400 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx25-long_short-spot`: median OOS return -2.51% does not beat spot baseline 1.59%; sharpe -0.119 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx25-long_short-futuresx1`: median OOS return -3.02% does not beat spot baseline 1.59%; sharpe -0.444 below minimum 0.000
+- `ema12/26-adx25-long_short-futuresx2`: median OOS return -6.21% does not beat spot baseline 1.59%; max drawdown 34.21% exceeds limit 25.00%; sharpe -0.536 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
+- `ema12/26-adx25-long_short-futuresx3`: median OOS return -9.54% does not beat spot baseline 1.59%; max drawdown 47.04% exceeds limit 25.00%; sharpe -0.628 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
+- `ema12/26-adx25-long_short-futuresx5`: median OOS return -16.55% does not beat spot baseline 1.59%; max drawdown 66.28% exceeds limit 25.00%; sharpe -0.816 below minimum 0.000; profitable windows 33.3% below minimum 40.0%
+- `ema12/26-adx30-long_only-spot`: median OOS return -1.24% does not beat spot baseline 1.59%; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx30-long_only-futuresx1`: median OOS return -1.26% does not beat spot baseline 1.59%; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx30-long_only-futuresx2`: median OOS return -2.51% does not beat spot baseline 1.59%; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx30-long_only-futuresx3`: median OOS return -3.76% does not beat spot baseline 1.59%; max drawdown 34.96% exceeds limit 25.00%; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx30-long_only-futuresx5`: median OOS return -6.37% does not beat spot baseline 1.59%; max drawdown 52.73% exceeds limit 25.00%; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx30-long_short-spot`: median OOS return -1.24% does not beat spot baseline 1.59%; profitable windows 36.4% below minimum 40.0%
+- `ema12/26-adx30-long_short-futuresx1`: median OOS return -2.79% does not beat spot baseline 1.59%; sharpe -0.273 below minimum 0.000
+- `ema12/26-adx30-long_short-futuresx2`: median OOS return -5.70% does not beat spot baseline 1.59%; max drawdown 38.93% exceeds limit 25.00%; sharpe -0.330 below minimum 0.000
+- `ema12/26-adx30-long_short-futuresx3`: median OOS return -8.73% does not beat spot baseline 1.59%; max drawdown 52.41% exceeds limit 25.00%; sharpe -0.386 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
+- `ema12/26-adx30-long_short-futuresx5`: median OOS return -15.07% does not beat spot baseline 1.59%; max drawdown 71.47% exceeds limit 25.00%; sharpe -0.498 below minimum 0.000; profitable windows 36.4% below minimum 40.0%
+- `ema20/50-adx20-long_only-spot`: median OOS return -0.44% does not beat spot baseline 1.59%
+- `ema20/50-adx20-long_only-futuresx1`: median OOS return -0.55% does not beat spot baseline 1.59%
+- `ema20/50-adx20-long_only-futuresx2`: median OOS return -1.32% does not beat spot baseline 1.59%; max drawdown 27.09% exceeds limit 25.00%
+- `ema20/50-adx20-long_only-futuresx3`: median OOS return -2.29% does not beat spot baseline 1.59%; max drawdown 37.74% exceeds limit 25.00%
+- `ema20/50-adx20-long_only-futuresx5`: median OOS return -4.81% does not beat spot baseline 1.59%; max drawdown 54.80% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
+- `ema20/50-adx20-long_short-spot`: median OOS return -0.44% does not beat spot baseline 1.59%
+- `ema20/50-adx20-long_short-futuresx1`: median OOS return 1.32% does not beat spot baseline 1.59%
 - `ema20/50-adx20-long_short-futuresx2`: max drawdown 42.14% exceeds limit 25.00%
 - `ema20/50-adx20-long_short-futuresx3`: max drawdown 55.55% exceeds limit 25.00%
-- `ema20/50-adx20-long_short-futuresx5`: median OOS return -0.86% does not beat spot baseline 1.66%; max drawdown 76.34% exceeds limit 25.00%; sharpe -0.119 below minimum 0.000
-- `ema20/50-adx25-long_only-spot`: median OOS return -1.74% does not beat spot baseline 1.66%
-- `ema20/50-adx25-long_only-futuresx1`: median OOS return -2.04% does not beat spot baseline 1.66%
-- `ema20/50-adx25-long_only-futuresx2`: median OOS return -4.30% does not beat spot baseline 1.66%; profitable windows 39.4% below minimum 40.0%
-- `ema20/50-adx25-long_only-futuresx3`: median OOS return -6.79% does not beat spot baseline 1.66%; max drawdown 31.68% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
-- `ema20/50-adx25-long_only-futuresx5`: median OOS return -12.38% does not beat spot baseline 1.66%; max drawdown 47.26% exceeds limit 25.00%; sharpe -0.025 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
-- `ema20/50-adx25-long_short-spot`: median OOS return -1.74% does not beat spot baseline 1.66%
-- `ema20/50-adx25-long_short-futuresx1`: median OOS return -3.14% does not beat spot baseline 1.66%; sharpe -0.178 below minimum 0.000
-- `ema20/50-adx25-long_short-futuresx2`: median OOS return -6.85% does not beat spot baseline 1.66%; max drawdown 41.36% exceeds limit 25.00%; sharpe -0.261 below minimum 0.000
-- `ema20/50-adx25-long_short-futuresx3`: median OOS return -10.69% does not beat spot baseline 1.66%; max drawdown 56.44% exceeds limit 25.00%; sharpe -0.352 below minimum 0.000
-- `ema20/50-adx25-long_short-futuresx5`: median OOS return -18.40% does not beat spot baseline 1.66%; max drawdown 77.67% exceeds limit 25.00%; sharpe -0.561 below minimum 0.000
-- `ema20/50-adx30-long_only-spot`: median OOS return -1.24% does not beat spot baseline 1.66%
-- `ema20/50-adx30-long_only-futuresx1`: median OOS return -1.25% does not beat spot baseline 1.66%
-- `ema20/50-adx30-long_only-futuresx2`: median OOS return -2.53% does not beat spot baseline 1.66%; max drawdown 25.92% exceeds limit 25.00%
-- `ema20/50-adx30-long_only-futuresx3`: median OOS return -3.96% does not beat spot baseline 1.66%; max drawdown 36.96% exceeds limit 25.00%
-- `ema20/50-adx30-long_only-futuresx5`: median OOS return -7.13% does not beat spot baseline 1.66%; max drawdown 55.68% exceeds limit 25.00%
-- `ema20/50-adx30-long_short-spot`: median OOS return -1.24% does not beat spot baseline 1.66%
-- `ema20/50-adx30-long_short-futuresx1`: median OOS return -3.22% does not beat spot baseline 1.66%; sharpe -0.369 below minimum 0.000
-- `ema20/50-adx30-long_short-futuresx2`: median OOS return -6.44% does not beat spot baseline 1.66%; max drawdown 39.97% exceeds limit 25.00%; sharpe -0.431 below minimum 0.000
-- `ema20/50-adx30-long_short-futuresx3`: median OOS return -9.64% does not beat spot baseline 1.66%; max drawdown 53.74% exceeds limit 25.00%; sharpe -0.496 below minimum 0.000
-- `ema20/50-adx30-long_short-futuresx5`: median OOS return -16.00% does not beat spot baseline 1.66%; max drawdown 73.28% exceeds limit 25.00%; sharpe -0.632 below minimum 0.000
+- `ema20/50-adx20-long_short-futuresx5`: median OOS return -0.86% does not beat spot baseline 1.59%; max drawdown 76.34% exceeds limit 25.00%; sharpe -0.119 below minimum 0.000
+- `ema20/50-adx25-long_only-spot`: median OOS return -1.74% does not beat spot baseline 1.59%
+- `ema20/50-adx25-long_only-futuresx1`: median OOS return -2.04% does not beat spot baseline 1.59%
+- `ema20/50-adx25-long_only-futuresx2`: median OOS return -4.30% does not beat spot baseline 1.59%; profitable windows 39.4% below minimum 40.0%
+- `ema20/50-adx25-long_only-futuresx3`: median OOS return -6.79% does not beat spot baseline 1.59%; max drawdown 31.68% exceeds limit 25.00%; profitable windows 39.4% below minimum 40.0%
+- `ema20/50-adx25-long_only-futuresx5`: median OOS return -12.38% does not beat spot baseline 1.59%; max drawdown 47.26% exceeds limit 25.00%; sharpe -0.025 below minimum 0.000; profitable windows 39.4% below minimum 40.0%
+- `ema20/50-adx25-long_short-spot`: median OOS return -1.74% does not beat spot baseline 1.59%
+- `ema20/50-adx25-long_short-futuresx1`: median OOS return -3.14% does not beat spot baseline 1.59%; sharpe -0.178 below minimum 0.000
+- `ema20/50-adx25-long_short-futuresx2`: median OOS return -6.85% does not beat spot baseline 1.59%; max drawdown 41.36% exceeds limit 25.00%; sharpe -0.261 below minimum 0.000
+- `ema20/50-adx25-long_short-futuresx3`: median OOS return -10.69% does not beat spot baseline 1.59%; max drawdown 56.44% exceeds limit 25.00%; sharpe -0.352 below minimum 0.000
+- `ema20/50-adx25-long_short-futuresx5`: median OOS return -18.40% does not beat spot baseline 1.59%; max drawdown 77.67% exceeds limit 25.00%; sharpe -0.561 below minimum 0.000
+- `ema20/50-adx30-long_only-spot`: median OOS return -1.24% does not beat spot baseline 1.59%
+- `ema20/50-adx30-long_only-futuresx1`: median OOS return -1.25% does not beat spot baseline 1.59%
+- `ema20/50-adx30-long_only-futuresx2`: median OOS return -2.53% does not beat spot baseline 1.59%; max drawdown 25.92% exceeds limit 25.00%
+- `ema20/50-adx30-long_only-futuresx3`: median OOS return -3.96% does not beat spot baseline 1.59%; max drawdown 36.96% exceeds limit 25.00%
+- `ema20/50-adx30-long_only-futuresx5`: median OOS return -7.13% does not beat spot baseline 1.59%; max drawdown 55.68% exceeds limit 25.00%
+- `ema20/50-adx30-long_short-spot`: median OOS return -1.24% does not beat spot baseline 1.59%
+- `ema20/50-adx30-long_short-futuresx1`: median OOS return -3.22% does not beat spot baseline 1.59%; sharpe -0.369 below minimum 0.000
+- `ema20/50-adx30-long_short-futuresx2`: median OOS return -6.44% does not beat spot baseline 1.59%; max drawdown 39.97% exceeds limit 25.00%; sharpe -0.431 below minimum 0.000
+- `ema20/50-adx30-long_short-futuresx3`: median OOS return -9.64% does not beat spot baseline 1.59%; max drawdown 53.74% exceeds limit 25.00%; sharpe -0.496 below minimum 0.000
+- `ema20/50-adx30-long_short-futuresx5`: median OOS return -16.00% does not beat spot baseline 1.59%; max drawdown 73.28% exceeds limit 25.00%; sharpe -0.632 below minimum 0.000
 
 ---
 

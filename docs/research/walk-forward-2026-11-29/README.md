@@ -13,8 +13,8 @@ Research only, not investment advice. Read-only tooling: public market data, no 
 - `fixed` mode (90 grid variants, 81 distinct OOS results counted as trials): 0 of 90 pass the gate. The best
   variant (`ema20/50-adx20`, spot-style) has p 0.15, Sharpe CI -0.12..1.90 and a deflated Sharpe
   probability of 0.28. Monte Carlo over its 298 trades: drawdown p95 43.7%, P(drawdown > 25%) = 55%.
-- Buy-and-hold after costs over the same windows: median window return +1.66%, Sharpe 0.67, p 0.28.
-- Tail risk (daily returns over the 33 windows, 990 days, first day measured from the starting equity):
+- Buy-and-hold after costs (entry and exit) over the same windows: median window return +1.59%, Sharpe 0.65, p 0.29.
+- Tail risk (990 full UTC days over the 33 windows; the first day is measured from the starting equity):
   the train-selected rule has VaR 95% 9.24%, CVaR 95% 14.08%, VaR 99% 15.95%, worst day -26.1%, and an 86%
   risk of ruin (equity below half the start in the bootstrap). Buy-and-hold (after the exit fee and
   slippage): VaR 95% 3.61%, CVaR 95% 5.19%. The best fixed variant: VaR 95% 1.84%, CVaR 95% 2.99%, risk of
@@ -24,7 +24,7 @@ Research only, not investment advice. Read-only tooling: public market data, no 
   three crash scenarios; 36 of 90 variants liquidate in at least one scenario.
 - By market regime (causal 30-day label; windows: bull 7, range 23, bear 2, crash 1): the best fixed
   variant (spot-style) makes +9.76% per bull window and about 0% (-0.02%) in range windows, which are 70% of
-  the sample; in the one crash window it loses 8.43% against 27.99% for buy-and-hold. The train-selected rule
+  the sample; in the one crash window it loses 8.43% against 28.04% for buy-and-hold. The train-selected rule
   loses 5.25% per range window on average (worst -45.9%). Two bear and one crash window are too few to judge
   those regimes.
 - Lag-1 autocorrelation between windows is slightly negative for these rows, so the corrected and plain

@@ -9,7 +9,7 @@
 
 | Variant | Median OOS | Worst OOS | Max DD | Sharpe | PF | Win windows | Gate |
 |---|---|---|---|---|---|---|---|
-| **spot-buy-and-hold-after-costs** | 1.66% | -27.99% | 32.61% | 0.670 | 1.755 | 57.58% | baseline |
+| **spot-buy-and-hold-after-costs** | 1.59% | -28.04% | 32.61% | 0.654 | 1.755 | 57.58% | baseline |
 | select-best-on-train | -1.78% | -45.88% | 55.08% | 0.015 | 1.152 | 45.45% | **FAIL** |
 
 ## Significance (window returns as samples)
@@ -20,7 +20,7 @@ p (t) and the Sharpe CI are corrected for lag-1 autocorrelation between windows;
 
 | Variant | t | p (t) | p (iid) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |
 |---|---|---|---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 1.10 | 0.278 | 0.278 | 0.239 | -0.44 .. 1.78 | 41%..73% | - |
+| spot-buy-and-hold-after-costs | 1.08 | 0.290 | 0.290 | 0.252 | -0.46 .. 1.76 | 41%..73% | - |
 | select-best-on-train | 0.02 | 0.980 | 0.980 | 0.980 | -1.19 .. 1.22 | 30%..62% | 0.510 |
 
 ## Monte Carlo drawdown (trade-order bootstrap, 1000 paths)
@@ -50,12 +50,12 @@ Causal label per bar over 720 bars: crash = 20% below the lookback high; bull / 
 
 | Variant | bull: mean / worst / win% | range: mean / worst / win% | bear: mean / worst / win% | crash: mean / worst / win% |
 |---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 19.98% / 0.61% / 100% | -0.12% / -17.23% / 52% | -6.62% / -9.44% / 0% | -27.99% / -27.99% / 0% |
+| spot-buy-and-hold-after-costs | 19.90% / 0.54% / 100% | -0.19% / -17.29% / 52% | -6.68% / -9.50% / 0% | -28.04% / -28.04% / 0% |
 | select-best-on-train | 12.30% / -41.18% / 57% | -5.25% / -45.88% / 43% | 21.74% / -22.85% / 50% | -4.14% / -4.14% / 0% |
 
 ## Gate failure reasons
 
-- `select-best-on-train`: median OOS return -1.78% does not beat spot baseline 1.66%; max drawdown 55.08% exceeds limit 25.00%
+- `select-best-on-train`: median OOS return -1.78% does not beat spot baseline 1.59%; max drawdown 55.08% exceeds limit 25.00%
 
 ## Selections per window (chosen on train slice only)
 

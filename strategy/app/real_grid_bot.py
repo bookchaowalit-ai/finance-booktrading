@@ -2226,18 +2226,21 @@ class RealGridBot:
             logger.info("[%s] LOW_VOL regime: levels=%d, spacing=%.1f%% (tighter for more fills)", cfg.symbol, cfg.grid_levels, cfg.grid_spacing_pct)
             
         elif regime == "high_vol":
-            # Widen: fewer levels, wider spacing to avoid getting stuck.
-            # Derived from the symbol defaults, not the current value: this
-            # runs every tick, so multiplying the current value would grow
-            # the spacing without bound while the regime lasts.
+            # Widen: fewer levels, 1.5x the symbol's default spacing. Fixed
+            # pairs place orders at grid_spacing_pct; ATR pairs are floored
+            # at min_spacing_pct, so both are widened. Derived from the
+            # defaults, not the current value: this runs every tick, so
+            # multiplying the current value would grow without bound.
             defaults = SYMBOL_DEFAULTS.get(cfg.symbol, {})
+            normal_floor = max(MIN_PROFITABLE_SPACING_PCT, defaults.get("min_spacing_pct", 1.0))
             cfg.grid_levels = max(base_levels - 1, 1)
-            cfg.grid_spacing_pct = defaults.get("grid_spacing_pct", 1.5)
-            cfg.min_spacing_pct = defaults.get("min_spacing_pct", 1.0) * 1.5
+            cfg.grid_spacing_pct = defaults.get("grid_spacing_pct", 1.5) * 1.5
+            cfg.min_spacing_pct = normal_floor * 1.5
             logger.info(
-                "[%s] HIGH_VOL regime: levels=%d, min spacing=%.2f%% (1.5x default)",
+                "[%s] HIGH_VOL regime: levels=%d, spacing=%.2f%%, min spacing=%.2f%% (1.5x default)",
                 cfg.symbol,
                 cfg.grid_levels,
+                cfg.grid_spacing_pct,
                 cfg.min_spacing_pct,
             )
             

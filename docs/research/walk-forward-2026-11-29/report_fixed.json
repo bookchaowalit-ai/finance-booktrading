@@ -62,12 +62,13 @@
     "range"
   ],
   "grid_size": 90,
+  "excluded_trials": 0,
   "baseline": {
     "num_windows": 33,
-    "median_window_return_pct": 1.6604368027943295,
-    "worst_window_return_pct": -27.985557161860097,
+    "median_window_return_pct": 1.5892496680760315,
+    "worst_window_return_pct": -28.03599506540251,
     "max_drawdown_pct": 32.60826527806158,
-    "sharpe": 0.6697172958168026,
+    "sharpe": 0.6535593651745728,
     "profit_factor": 1.7548962776674892,
     "pct_profitable_windows": 57.57575757575758,
     "var_cvar": {
@@ -82,18 +83,18 @@
     "significance": {
       "n": 33,
       "valid": true,
-      "mean": 0.029044434893703862,
-      "t_stat": 1.10296740938825,
-      "p_value": 0.27826736370505045,
-      "p_value_iid": 0.27826736370505045,
-      "lag1_autocorr": -0.0053411173937511335,
+      "mean": 0.02832385674372178,
+      "t_stat": 1.0763566722714797,
+      "p_value": 0.28981603622273955,
+      "p_value_iid": 0.28981603622273955,
+      "lag1_autocorr": -0.005341117393750817,
       "effective_n": 33.0,
-      "bootstrap_p_value": 0.23888055972013994,
+      "bootstrap_p_value": 0.2518740629685157,
       "sharpe_ci": {
-        "sharpe": 0.6697172958168026,
-        "se": 0.5645997383316697,
-        "low": -0.4368778569940082,
-        "high": 1.7763124486276134,
+        "sharpe": 0.6535593651745728,
+        "se": 0.5656167804810173,
+        "low": -0.4550291536197187,
+        "high": 1.7621478839688645,
         "confidence": 0.95
       },
       "bootstrap_assumes_iid": false,
@@ -106,30 +107,30 @@
     "by_regime": {
       "bull": {
         "windows": 7,
-        "mean_return_pct": 19.98123724343332,
-        "median_return_pct": 14.493981653749444,
-        "worst_return_pct": 0.6104483483640344,
+        "mean_return_pct": 19.89722738048664,
+        "median_return_pct": 14.413812320989994,
+        "worst_return_pct": 0.5399961005650322,
         "pct_profitable": 100.0
       },
       "range": {
         "windows": 23,
-        "mean_return_pct": -0.12201417838638129,
-        "median_return_pct": 0.4245896510000513,
-        "worst_return_pct": -17.230515344338958,
+        "mean_return_pct": -0.19195377566292593,
+        "median_return_pct": 0.3542674857033301,
+        "worst_return_pct": -17.288480701649455,
         "pct_profitable": 52.17391304347826
       },
       "bear": {
         "windows": 2,
-        "mean_return_pct": -6.615071145031809,
-        "median_return_pct": -6.615071145031809,
-        "worst_return_pct": -9.435574568085837,
+        "mean_return_pct": -6.680466251737399,
+        "median_return_pct": -6.680466251737399,
+        "worst_return_pct": -9.498995604445625,
         "pct_profitable": 0.0
       },
       "crash": {
         "windows": 1,
-        "mean_return_pct": -27.985557161860097,
-        "median_return_pct": -27.985557161860097,
-        "worst_return_pct": -27.985557161860097,
+        "mean_return_pct": -28.03599506540251,
+        "median_return_pct": -28.03599506540251,
+        "worst_return_pct": -28.03599506540251,
         "pct_profitable": 0.0
       }
     },
@@ -273,7 +274,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.27% does not beat spot baseline 1.66%"
+          "median OOS return -2.27% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -414,7 +415,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.62% does not beat spot baseline 1.66%"
+          "median OOS return -2.62% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -555,7 +556,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -5.38% does not beat spot baseline 1.66%",
+          "median OOS return -5.38% does not beat spot baseline 1.59%",
           "max drawdown 29.59% exceeds limit 25.00%"
         ]
       }
@@ -697,7 +698,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -8.26% does not beat spot baseline 1.66%",
+          "median OOS return -8.26% does not beat spot baseline 1.59%",
           "max drawdown 41.69% exceeds limit 25.00%",
           "sharpe -0.039 below minimum 0.000"
         ]
@@ -840,7 +841,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -14.28% does not beat spot baseline 1.66%",
+          "median OOS return -14.28% does not beat spot baseline 1.59%",
           "max drawdown 61.07% exceeds limit 25.00%",
           "sharpe -0.143 below minimum 0.000"
         ]
@@ -983,7 +984,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.27% does not beat spot baseline 1.66%"
+          "median OOS return -2.27% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -1124,7 +1125,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -3.10% does not beat spot baseline 1.66%",
+          "median OOS return -3.10% does not beat spot baseline 1.59%",
           "max drawdown 25.11% exceeds limit 25.00%",
           "sharpe -0.939 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
@@ -1268,7 +1269,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -7.11% does not beat spot baseline 1.66%",
+          "median OOS return -7.11% does not beat spot baseline 1.59%",
           "max drawdown 44.27% exceeds limit 25.00%",
           "sharpe -1.013 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -1412,7 +1413,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -11.88% does not beat spot baseline 1.66%",
+          "median OOS return -11.88% does not beat spot baseline 1.59%",
           "max drawdown 58.82% exceeds limit 25.00%",
           "sharpe -1.079 below minimum 0.000",
           "profitable windows 30.3% below minimum 40.0%"
@@ -1556,7 +1557,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -23.09% does not beat spot baseline 1.66%",
+          "median OOS return -23.09% does not beat spot baseline 1.59%",
           "max drawdown 78.06% exceeds limit 25.00%",
           "sharpe -1.198 below minimum 0.000",
           "profitable windows 27.3% below minimum 40.0%"
@@ -1700,7 +1701,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.80% does not beat spot baseline 1.66%",
+          "median OOS return -2.80% does not beat spot baseline 1.59%",
           "sharpe -0.375 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
         ]
@@ -1843,7 +1844,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.82% does not beat spot baseline 1.66%",
+          "median OOS return -2.82% does not beat spot baseline 1.59%",
           "sharpe -0.455 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
         ]
@@ -1986,7 +1987,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -5.73% does not beat spot baseline 1.66%",
+          "median OOS return -5.73% does not beat spot baseline 1.59%",
           "max drawdown 37.72% exceeds limit 25.00%",
           "sharpe -0.484 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -2130,7 +2131,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -8.73% does not beat spot baseline 1.66%",
+          "median OOS return -8.73% does not beat spot baseline 1.59%",
           "max drawdown 51.38% exceeds limit 25.00%",
           "sharpe -0.516 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -2274,7 +2275,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -14.92% does not beat spot baseline 1.66%",
+          "median OOS return -14.92% does not beat spot baseline 1.59%",
           "max drawdown 71.07% exceeds limit 25.00%",
           "sharpe -0.591 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -2418,7 +2419,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.80% does not beat spot baseline 1.66%",
+          "median OOS return -2.80% does not beat spot baseline 1.59%",
           "sharpe -0.375 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
         ]
@@ -2561,7 +2562,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -4.00% does not beat spot baseline 1.66%",
+          "median OOS return -4.00% does not beat spot baseline 1.59%",
           "max drawdown 29.03% exceeds limit 25.00%",
           "sharpe -0.950 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -2705,7 +2706,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -8.07% does not beat spot baseline 1.66%",
+          "median OOS return -8.07% does not beat spot baseline 1.59%",
           "max drawdown 48.92% exceeds limit 25.00%",
           "sharpe -1.041 below minimum 0.000",
           "profitable windows 30.3% below minimum 40.0%"
@@ -2849,7 +2850,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -12.30% does not beat spot baseline 1.66%",
+          "median OOS return -12.30% does not beat spot baseline 1.59%",
           "max drawdown 62.98% exceeds limit 25.00%",
           "sharpe -1.129 below minimum 0.000",
           "profitable windows 30.3% below minimum 40.0%"
@@ -2993,7 +2994,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -21.43% does not beat spot baseline 1.66%",
+          "median OOS return -21.43% does not beat spot baseline 1.59%",
           "max drawdown 80.48% exceeds limit 25.00%",
           "sharpe -1.295 below minimum 0.000",
           "profitable windows 24.2% below minimum 40.0%"
@@ -3137,7 +3138,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.30% does not beat spot baseline 1.66%",
+          "median OOS return -1.30% does not beat spot baseline 1.59%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
       }
@@ -3279,7 +3280,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.30% does not beat spot baseline 1.66%",
+          "median OOS return -1.30% does not beat spot baseline 1.59%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
       }
@@ -3421,7 +3422,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.69% does not beat spot baseline 1.66%",
+          "median OOS return -2.69% does not beat spot baseline 1.59%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
       }
@@ -3563,7 +3564,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -4.16% does not beat spot baseline 1.66%",
+          "median OOS return -4.16% does not beat spot baseline 1.59%",
           "max drawdown 34.45% exceeds limit 25.00%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
@@ -3706,7 +3707,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -7.34% does not beat spot baseline 1.66%",
+          "median OOS return -7.34% does not beat spot baseline 1.59%",
           "max drawdown 51.50% exceeds limit 25.00%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
@@ -3849,7 +3850,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.30% does not beat spot baseline 1.66%",
+          "median OOS return -1.30% does not beat spot baseline 1.59%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
       }
@@ -3991,7 +3992,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.07% does not beat spot baseline 1.66%",
+          "median OOS return -2.07% does not beat spot baseline 1.59%",
           "sharpe -0.287 below minimum 0.000",
           "profitable windows 39.4% below minimum 40.0%"
         ]
@@ -4134,7 +4135,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -4.24% does not beat spot baseline 1.66%",
+          "median OOS return -4.24% does not beat spot baseline 1.59%",
           "max drawdown 35.07% exceeds limit 25.00%",
           "sharpe -0.355 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
@@ -4278,7 +4279,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -7.69% does not beat spot baseline 1.66%",
+          "median OOS return -7.69% does not beat spot baseline 1.59%",
           "max drawdown 47.42% exceeds limit 25.00%",
           "sharpe -0.420 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
@@ -4422,7 +4423,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -13.63% does not beat spot baseline 1.66%",
+          "median OOS return -13.63% does not beat spot baseline 1.59%",
           "max drawdown 65.85% exceeds limit 25.00%",
           "sharpe -0.544 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
@@ -4566,7 +4567,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.34% does not beat spot baseline 1.66%"
+          "median OOS return -2.34% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -4707,7 +4708,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.36% does not beat spot baseline 1.66%"
+          "median OOS return -2.36% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -4848,7 +4849,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -5.49% does not beat spot baseline 1.66%",
+          "median OOS return -5.49% does not beat spot baseline 1.59%",
           "max drawdown 28.49% exceeds limit 25.00%"
         ]
       }
@@ -4990,7 +4991,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -8.59% does not beat spot baseline 1.66%",
+          "median OOS return -8.59% does not beat spot baseline 1.59%",
           "max drawdown 40.12% exceeds limit 25.00%"
         ]
       }
@@ -5132,7 +5133,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -15.24% does not beat spot baseline 1.66%",
+          "median OOS return -15.24% does not beat spot baseline 1.59%",
           "max drawdown 58.98% exceeds limit 25.00%"
         ]
       }
@@ -5274,7 +5275,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.34% does not beat spot baseline 1.66%"
+          "median OOS return -2.34% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -5415,7 +5416,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.69% does not beat spot baseline 1.66%",
+          "median OOS return -2.69% does not beat spot baseline 1.59%",
           "max drawdown 25.16% exceeds limit 25.00%",
           "sharpe -0.557 below minimum 0.000",
           "profitable windows 39.4% below minimum 40.0%"
@@ -5559,7 +5560,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -6.95% does not beat spot baseline 1.66%",
+          "median OOS return -6.95% does not beat spot baseline 1.59%",
           "max drawdown 44.38% exceeds limit 25.00%",
           "sharpe -0.643 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
@@ -5703,7 +5704,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -12.69% does not beat spot baseline 1.66%",
+          "median OOS return -12.69% does not beat spot baseline 1.59%",
           "max drawdown 58.99% exceeds limit 25.00%",
           "sharpe -0.727 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -5847,7 +5848,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -24.59% does not beat spot baseline 1.66%",
+          "median OOS return -24.59% does not beat spot baseline 1.59%",
           "max drawdown 78.29% exceeds limit 25.00%",
           "sharpe -0.892 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -5991,7 +5992,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.51% does not beat spot baseline 1.66%",
+          "median OOS return -2.51% does not beat spot baseline 1.59%",
           "sharpe -0.119 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
         ]
@@ -6134,7 +6135,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.77% does not beat spot baseline 1.66%",
+          "median OOS return -2.77% does not beat spot baseline 1.59%",
           "sharpe -0.199 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
         ]
@@ -6277,7 +6278,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -5.60% does not beat spot baseline 1.66%",
+          "median OOS return -5.60% does not beat spot baseline 1.59%",
           "sharpe -0.246 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
         ]
@@ -6420,7 +6421,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -8.49% does not beat spot baseline 1.66%",
+          "median OOS return -8.49% does not beat spot baseline 1.59%",
           "max drawdown 34.59% exceeds limit 25.00%",
           "sharpe -0.294 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -6564,7 +6565,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -14.39% does not beat spot baseline 1.66%",
+          "median OOS return -14.39% does not beat spot baseline 1.59%",
           "max drawdown 51.83% exceeds limit 25.00%",
           "sharpe -0.400 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -6708,7 +6709,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.51% does not beat spot baseline 1.66%",
+          "median OOS return -2.51% does not beat spot baseline 1.59%",
           "sharpe -0.119 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
         ]
@@ -6851,7 +6852,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -3.02% does not beat spot baseline 1.66%",
+          "median OOS return -3.02% does not beat spot baseline 1.59%",
           "sharpe -0.444 below minimum 0.000"
         ]
       }
@@ -6993,7 +6994,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -6.21% does not beat spot baseline 1.66%",
+          "median OOS return -6.21% does not beat spot baseline 1.59%",
           "max drawdown 34.21% exceeds limit 25.00%",
           "sharpe -0.536 below minimum 0.000",
           "profitable windows 39.4% below minimum 40.0%"
@@ -7137,7 +7138,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -9.54% does not beat spot baseline 1.66%",
+          "median OOS return -9.54% does not beat spot baseline 1.59%",
           "max drawdown 47.04% exceeds limit 25.00%",
           "sharpe -0.628 below minimum 0.000",
           "profitable windows 39.4% below minimum 40.0%"
@@ -7281,7 +7282,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -16.55% does not beat spot baseline 1.66%",
+          "median OOS return -16.55% does not beat spot baseline 1.59%",
           "max drawdown 66.28% exceeds limit 25.00%",
           "sharpe -0.816 below minimum 0.000",
           "profitable windows 33.3% below minimum 40.0%"
@@ -7425,7 +7426,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.24% does not beat spot baseline 1.66%",
+          "median OOS return -1.24% does not beat spot baseline 1.59%",
           "profitable windows 36.4% below minimum 40.0%"
         ]
       }
@@ -7567,7 +7568,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.26% does not beat spot baseline 1.66%",
+          "median OOS return -1.26% does not beat spot baseline 1.59%",
           "profitable windows 36.4% below minimum 40.0%"
         ]
       }
@@ -7709,7 +7710,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.51% does not beat spot baseline 1.66%",
+          "median OOS return -2.51% does not beat spot baseline 1.59%",
           "profitable windows 36.4% below minimum 40.0%"
         ]
       }
@@ -7851,7 +7852,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -3.76% does not beat spot baseline 1.66%",
+          "median OOS return -3.76% does not beat spot baseline 1.59%",
           "max drawdown 34.96% exceeds limit 25.00%",
           "profitable windows 36.4% below minimum 40.0%"
         ]
@@ -7994,7 +7995,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -6.37% does not beat spot baseline 1.66%",
+          "median OOS return -6.37% does not beat spot baseline 1.59%",
           "max drawdown 52.73% exceeds limit 25.00%",
           "profitable windows 36.4% below minimum 40.0%"
         ]
@@ -8137,7 +8138,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.24% does not beat spot baseline 1.66%",
+          "median OOS return -1.24% does not beat spot baseline 1.59%",
           "profitable windows 36.4% below minimum 40.0%"
         ]
       }
@@ -8279,7 +8280,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.79% does not beat spot baseline 1.66%",
+          "median OOS return -2.79% does not beat spot baseline 1.59%",
           "sharpe -0.273 below minimum 0.000"
         ]
       }
@@ -8421,7 +8422,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -5.70% does not beat spot baseline 1.66%",
+          "median OOS return -5.70% does not beat spot baseline 1.59%",
           "max drawdown 38.93% exceeds limit 25.00%",
           "sharpe -0.330 below minimum 0.000"
         ]
@@ -8564,7 +8565,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -8.73% does not beat spot baseline 1.66%",
+          "median OOS return -8.73% does not beat spot baseline 1.59%",
           "max drawdown 52.41% exceeds limit 25.00%",
           "sharpe -0.386 below minimum 0.000",
           "profitable windows 39.4% below minimum 40.0%"
@@ -8708,7 +8709,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -15.07% does not beat spot baseline 1.66%",
+          "median OOS return -15.07% does not beat spot baseline 1.59%",
           "max drawdown 71.47% exceeds limit 25.00%",
           "sharpe -0.498 below minimum 0.000",
           "profitable windows 36.4% below minimum 40.0%"
@@ -8852,7 +8853,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -0.44% does not beat spot baseline 1.66%"
+          "median OOS return -0.44% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -8993,7 +8994,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -0.55% does not beat spot baseline 1.66%"
+          "median OOS return -0.55% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -9134,7 +9135,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.32% does not beat spot baseline 1.66%",
+          "median OOS return -1.32% does not beat spot baseline 1.59%",
           "max drawdown 27.09% exceeds limit 25.00%"
         ]
       }
@@ -9276,7 +9277,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.29% does not beat spot baseline 1.66%",
+          "median OOS return -2.29% does not beat spot baseline 1.59%",
           "max drawdown 37.74% exceeds limit 25.00%"
         ]
       }
@@ -9418,7 +9419,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -4.81% does not beat spot baseline 1.66%",
+          "median OOS return -4.81% does not beat spot baseline 1.59%",
           "max drawdown 54.80% exceeds limit 25.00%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
@@ -9561,7 +9562,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -0.44% does not beat spot baseline 1.66%"
+          "median OOS return -0.44% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -9702,7 +9703,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return 1.32% does not beat spot baseline 1.66%"
+          "median OOS return 1.32% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -10125,7 +10126,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -0.86% does not beat spot baseline 1.66%",
+          "median OOS return -0.86% does not beat spot baseline 1.59%",
           "max drawdown 76.34% exceeds limit 25.00%",
           "sharpe -0.119 below minimum 0.000"
         ]
@@ -10268,7 +10269,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.74% does not beat spot baseline 1.66%"
+          "median OOS return -1.74% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -10409,7 +10410,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.04% does not beat spot baseline 1.66%"
+          "median OOS return -2.04% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -10550,7 +10551,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -4.30% does not beat spot baseline 1.66%",
+          "median OOS return -4.30% does not beat spot baseline 1.59%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
       }
@@ -10692,7 +10693,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -6.79% does not beat spot baseline 1.66%",
+          "median OOS return -6.79% does not beat spot baseline 1.59%",
           "max drawdown 31.68% exceeds limit 25.00%",
           "profitable windows 39.4% below minimum 40.0%"
         ]
@@ -10835,7 +10836,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -12.38% does not beat spot baseline 1.66%",
+          "median OOS return -12.38% does not beat spot baseline 1.59%",
           "max drawdown 47.26% exceeds limit 25.00%",
           "sharpe -0.025 below minimum 0.000",
           "profitable windows 39.4% below minimum 40.0%"
@@ -10979,7 +10980,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.74% does not beat spot baseline 1.66%"
+          "median OOS return -1.74% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -11120,7 +11121,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -3.14% does not beat spot baseline 1.66%",
+          "median OOS return -3.14% does not beat spot baseline 1.59%",
           "sharpe -0.178 below minimum 0.000"
         ]
       }
@@ -11262,7 +11263,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -6.85% does not beat spot baseline 1.66%",
+          "median OOS return -6.85% does not beat spot baseline 1.59%",
           "max drawdown 41.36% exceeds limit 25.00%",
           "sharpe -0.261 below minimum 0.000"
         ]
@@ -11405,7 +11406,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -10.69% does not beat spot baseline 1.66%",
+          "median OOS return -10.69% does not beat spot baseline 1.59%",
           "max drawdown 56.44% exceeds limit 25.00%",
           "sharpe -0.352 below minimum 0.000"
         ]
@@ -11548,7 +11549,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -18.40% does not beat spot baseline 1.66%",
+          "median OOS return -18.40% does not beat spot baseline 1.59%",
           "max drawdown 77.67% exceeds limit 25.00%",
           "sharpe -0.561 below minimum 0.000"
         ]
@@ -11691,7 +11692,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.24% does not beat spot baseline 1.66%"
+          "median OOS return -1.24% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -11832,7 +11833,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.25% does not beat spot baseline 1.66%"
+          "median OOS return -1.25% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -11973,7 +11974,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -2.53% does not beat spot baseline 1.66%",
+          "median OOS return -2.53% does not beat spot baseline 1.59%",
           "max drawdown 25.92% exceeds limit 25.00%"
         ]
       }
@@ -12115,7 +12116,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -3.96% does not beat spot baseline 1.66%",
+          "median OOS return -3.96% does not beat spot baseline 1.59%",
           "max drawdown 36.96% exceeds limit 25.00%"
         ]
       }
@@ -12257,7 +12258,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -7.13% does not beat spot baseline 1.66%",
+          "median OOS return -7.13% does not beat spot baseline 1.59%",
           "max drawdown 55.68% exceeds limit 25.00%"
         ]
       }
@@ -12399,7 +12400,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -1.24% does not beat spot baseline 1.66%"
+          "median OOS return -1.24% does not beat spot baseline 1.59%"
         ]
       }
     },
@@ -12540,7 +12541,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -3.22% does not beat spot baseline 1.66%",
+          "median OOS return -3.22% does not beat spot baseline 1.59%",
           "sharpe -0.369 below minimum 0.000"
         ]
       }
@@ -12682,7 +12683,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -6.44% does not beat spot baseline 1.66%",
+          "median OOS return -6.44% does not beat spot baseline 1.59%",
           "max drawdown 39.97% exceeds limit 25.00%",
           "sharpe -0.431 below minimum 0.000"
         ]
@@ -12825,7 +12826,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -9.64% does not beat spot baseline 1.66%",
+          "median OOS return -9.64% does not beat spot baseline 1.59%",
           "max drawdown 53.74% exceeds limit 25.00%",
           "sharpe -0.496 below minimum 0.000"
         ]
@@ -12968,7 +12969,7 @@
       "gate": {
         "verdict": "FAIL",
         "reasons": [
-          "median OOS return -16.00% does not beat spot baseline 1.66%",
+          "median OOS return -16.00% does not beat spot baseline 1.59%",
           "max drawdown 73.28% exceeds limit 25.00%",
           "sharpe -0.632 below minimum 0.000"
         ]

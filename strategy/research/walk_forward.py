@@ -184,6 +184,9 @@ def buy_and_hold(bars: Sequence[Bar], wf: WalkForwardConfig):
     exit_fee = qty * exit_fill * fee
     pnl = qty * (exit_fill - entry)
     equity_curve = [(b.open_time_ms, qty * b.close - entry_fee) for b in bars]
+    # The last point is the equity after the sale (exit slippage and fee),
+    # like the engine's closed-out strategy curves.
+    equity_curve[-1] = (bars[-1].open_time_ms, wf.initial_equity + pnl - entry_fee - exit_fee)
     trade = Trade(
         entry_time_ms=bars[0].open_time_ms,
         exit_time_ms=bars[-1].open_time_ms,
@@ -417,17 +420,12 @@ def run_walk_forward(
     baseline_rows = []
     for _, _, ts, te in windows:
         trades, curve, metrics = buy_and_hold(bars[ts:te], wf)
-        # The curve marks the last bar before the sale; daily returns use the
-        # equity after exit slippage and fee, like the strategy rows.
-        t = trades[0]
-        after_sale = wf.initial_equity + t.pnl - t.fees
-        daily_curve = [*curve[:-1], (curve[-1][0], after_sale)]
         baseline_rows.append(
             {
                 "metrics": metrics,
                 "trades": trades,
                 "initial_equity": wf.initial_equity,
-                "daily": daily_returns(daily_curve, start_equity=wf.initial_equity),
+                "daily": daily_returns(curve, start_equity=wf.initial_equity),
             }
         )
     stride = independent_stride(wf)
@@ -457,6 +455,7 @@ def run_walk_forward(
         # short) count as one trial.
         pending = []
         distinct = {}
+        excluded = 0
         for variant in grid:
             rows = _window_metrics(bars, windows, variant, funding)
             row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
@@ -465,7 +464,10 @@ def run_walk_forward(
             row["monte_carlo"] = _bootstrap(rows, wf, gate)
             row["stress"] = stress_test(last_test, variant.cfg, funding)
             rets = independent_returns(rows, stride)
-            distinct.setdefault(tuple(round(r, 12) for r in rets), per_period_sharpe(rets))
+            if all(math.isfinite(r) for r in rets):
+                distinct.setdefault(tuple(round(r, 12) for r in rets), per_period_sharpe(rets))
+            else:
+                excluded += 1  # unusable data: not a trial, reported instead
             pending.append((row, rets))
         trial_sharpes = list(distinct.values())
         num_trials = len(trial_sharpes)
@@ -495,6 +497,7 @@ def run_walk_forward(
         # the deflated Sharpe equals the probabilistic Sharpe vs 0.
         rets = independent_returns(rows, stride)
         num_trials = 1
+        excluded = 0
         row["deflated_sharpe"] = deflated_sharpe(
             rets, [per_period_sharpe(rets)], effective_n=row["significance"].get("effective_n")
         )
@@ -531,6 +534,7 @@ def run_walk_forward(
         },
         "window_regimes": window_labels,
         "grid_size": len(grid),
+        "excluded_trials": excluded,
         "baseline": baseline,
         "variants": variants_out,
     }
