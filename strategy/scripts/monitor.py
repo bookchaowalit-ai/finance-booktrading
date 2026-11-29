@@ -101,7 +101,17 @@ def main():
     realized_pnl = sum(p.get('pnl', 0.0) for p in resolved)
     unrealized_pnl = sum(p.get('pnl', 0.0) for p in active)
     pnl = realized_pnl + unrealized_pnl
-    dd_pct = ((peak - bankroll) / peak) * 100 if peak > 0 else 0
+    # Mark-to-market drawdown (cash + open positions at market), the same
+    # basis as the bot's kill switch; inline so this script runs standalone.
+    if state.get('equity') is not None:
+        equity = float(state['equity'])
+    else:
+        equity = bankroll + sum(
+            float(p.get('shares', 0) or 0) * float(p.get('current_price', 0) or 0) for p in active
+        )
+    peak_equity = float(state.get('peak_equity', peak) or peak)
+    peak_equity = max(peak_equity, equity)
+    dd_pct = ((peak_equity - equity) / peak_equity) * 100 if peak_equity > 0 else 0
 
     ks_active = state.get('kill_switch_active', False)
     ks_reason = state.get('kill_reason', '')

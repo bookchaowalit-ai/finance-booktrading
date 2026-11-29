@@ -252,6 +252,9 @@ class PolymarketPaperBot:
         # Bankroll tracking (Kelly criterion)
         self.bankroll: float = float(os.getenv("POLY_BANKROLL", str(DEFAULT_BANKROLL_USDC)))
         self.peak_bankroll: float = self.bankroll
+        # Drawdown is measured on mark-to-market equity (cash + open
+        # positions at market); peak_bankroll stays as the cash peak.
+        self.peak_equity: float = self.bankroll
 
         # Alpha signals feed (recent signals for dashboard)
         self.recent_signals: List[AlphaSignal] = []
@@ -1119,6 +1122,10 @@ class PolymarketPaperBot:
         # Update total P&L
         self.total_pnl = sum(p.pnl for p in self.positions.values())
 
+        # Open-position losses count toward the drawdown limit too, not only
+        # realized ones at a close.
+        self._check_drawdown()
+
     async def _check_exit(self, position: PaperPosition):
         """Check if position should be closed (take profit / stop loss / time)."""
         if position.resolved:
@@ -1316,12 +1323,45 @@ class PolymarketPaperBot:
             self._trigger_kill_switch(
                 f"Consecutive losses: {self._consecutive_losses} (max: {MAX_CONSECUTIVE_LOSSES})"
             )
-        elif self.peak_bankroll > 0:
-            drawdown = (self.peak_bankroll - self.bankroll) / self.peak_bankroll
-            if drawdown >= MAX_DRAWDOWN_PCT:
-                self._trigger_kill_switch(
-                    f"Max drawdown hit: {drawdown*100:.1f}% (limit: {MAX_DRAWDOWN_PCT*100:.0f}%)"
-                )
+        else:
+            self._check_drawdown()
+
+    # ── Mark-to-market equity (post-mortem 2026-11-29, CR-25-10) ──────────
+
+    def _open_positions(self):
+        return [p for p in self.positions.values() if not p.resolved]
+
+    def equity(self) -> float:
+        """Cash plus open positions at their current market price."""
+        return self.bankroll + sum(p.shares * p.current_price for p in self._open_positions())
+
+    def deployed_usdc(self) -> float:
+        """Stakes currently in open positions (capital at work, not a loss)."""
+        return sum(p.size_usdc for p in self._open_positions())
+
+    def _update_peak_equity(self) -> float:
+        eq = self.equity()
+        self.peak_equity = max(self.peak_equity, eq)
+        return eq
+
+    def drawdown(self) -> float:
+        """Fractional drawdown of mark-to-market equity from its peak."""
+        eq = self._update_peak_equity()
+        return max(0.0, (self.peak_equity - eq) / self.peak_equity) if self.peak_equity > 0 else 0.0
+
+    def _check_drawdown(self):
+        """Trip the kill switch when equity is MAX_DRAWDOWN_PCT below its peak.
+
+        Before 2026-11-29 this used cash after stakes, so deployed capital
+        counted as loss and the switch could fire with no loss at all.
+        """
+        dd = self.drawdown()
+        if dd >= MAX_DRAWDOWN_PCT:
+            self._trigger_kill_switch(
+                f"Max drawdown hit: {dd*100:.1f}% of mark-to-market equity "
+                f"(equity ${self.equity():.2f}, peak ${self.peak_equity:.2f}, "
+                f"deployed ${self.deployed_usdc():.2f}; limit {MAX_DRAWDOWN_PCT*100:.0f}%)"
+            )
 
     def _trigger_kill_switch(self, reason: str):
         """Activate kill switch — stop all trading."""
@@ -1338,8 +1378,9 @@ class PolymarketPaperBot:
         self._consecutive_losses = 0
         self._daily_pnl = 0.0
         self._api_failure_count = 0  # Reset API failure counter
-        # Reset peak to current so drawdown is 0% — prevents immediate re-trigger
+        # Reset peaks to current so drawdown is 0% — prevents immediate re-trigger
         self.peak_bankroll = self.bankroll
+        self.peak_equity = self.equity()
         logger.info("Kill switch manually reset (peak_bankroll=%.2f, current=%.2f)", self.peak_bankroll, self.bankroll)
         # Persist the reset state when called from an async API context. The
         # monitor/tests may call this synchronously, where create_task() would
@@ -1556,6 +1597,9 @@ class PolymarketPaperBot:
                 "opportunities_found": self.opportunities_found,
                 "bankroll": self.bankroll,
                 "peak_bankroll": self.peak_bankroll,
+                "equity": self.equity(),
+                "peak_equity": self.peak_equity,
+                "deployed_usdc": self.deployed_usdc(),
                 "signal_pnl": self.signal_pnl,
                 "signal_trade_count": self.signal_trade_count,
                 "signal_win_count": self.signal_win_count,
@@ -1599,6 +1643,8 @@ class PolymarketPaperBot:
             self.opportunities_found = data.get("opportunities_found", 0)
             self.bankroll = data.get("bankroll", self.bankroll)
             self.peak_bankroll = data.get("peak_bankroll", self.bankroll)
+            # Older state has no equity peak: start from the cash peak.
+            self.peak_equity = data.get("peak_equity", self.peak_bankroll)
             # Restore signal PnL tracking (backward compatible)
             self.signal_pnl = data.get("signal_pnl", {sig: 0.0 for sig in SIGNAL_WEIGHTS})
             self.signal_trade_count = data.get("signal_trade_count", {sig: 0 for sig in SIGNAL_WEIGHTS})
@@ -1679,6 +1725,10 @@ class PolymarketPaperBot:
                 "bankroll": {
                     "current": round(self.bankroll, 2),
                     "peak": round(self.peak_bankroll, 2),
+                    "equity": round(self.equity(), 2),
+                    "peak_equity": round(self.peak_equity, 2),
+                    "deployed_usdc": round(self.deployed_usdc(), 2),
+                    "drawdown_pct": round(self.drawdown() * 100, 2),
                     "kelly_fraction": KELLY_FRACTION,
                 },
             },
@@ -1750,7 +1800,11 @@ class PolymarketPaperBot:
             "bankroll": {
                 "current": round(self.bankroll, 2),
                 "peak": round(self.peak_bankroll, 2),
-                "drawdown_pct": round((1 - self.bankroll / self.peak_bankroll) * 100, 1) if self.peak_bankroll > 0 else 0,
+                "equity": round(self.equity(), 2),
+                "peak_equity": round(self.peak_equity, 2),
+                "deployed_usdc": round(self.deployed_usdc(), 2),
+                "drawdown_pct": round(self.drawdown() * 100, 1),
+                "drawdown_basis": "mark_to_market_equity",
             },
             "signal_performance": {
                 sig: {

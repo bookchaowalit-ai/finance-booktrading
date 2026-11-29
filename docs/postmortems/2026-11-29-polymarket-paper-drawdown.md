@@ -81,7 +81,7 @@ partly reconstructed.
 |---|---|---|
 | 1 | Disable the losing `momentum` signal | Done 2026-06-25 (`POLY_DISABLED_SIGNALS=momentum`) |
 | 2 | Gate the kill-switch reset (configured token, fails closed, tested) | Done (`CR-25-11`, `strategy/tests/test_safety_reset_auth.py`) |
-| 3 | Compute drawdown on mark-to-market equity (cash + open positions at market), keep the cash figure as "deployed capital" | **Open, needs owner approval** (changes when the safety control fires) |
+| 3 | Compute drawdown on mark-to-market equity (cash + open positions at market), keep the cash figure as "deployed capital" | Done 2026-11-29 with owner approval (`strategy/tests/test_paper_mtm_drawdown.py`); also checked after every price update, not only at a close |
 | 4 | Record the kill reason, time, bankroll, equity and open positions as an evidence-log entry whenever the switch fires | Open |
 | 5 | Keep a trade-level journal (open, close, resolve, P&L, signal) that survives restarts, so a halt can be replayed | Open |
 | 6 | Forbid direct Redis edits of `poly_paper:state` in the runbook; resets only through the API with the evidence checklist | Open (runbook change) |

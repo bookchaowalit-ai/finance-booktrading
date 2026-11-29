@@ -110,7 +110,7 @@ Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals 
    strategy is not cleared; the grid bots are not covered.
 7. ~~`CR-25-10`~~ done 2026-11-29 for Polymarket: [`docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`](../postmortems/2026-11-29-polymarket-paper-drawdown.md).
    The 15.84% is cash drawdown that counts open stakes as loss, and the kill trigger was never recorded.
-   Open: mark-to-market drawdown (owner approval), recording the kill reason, a trade-level journal.
+   Drawdown is now on mark-to-market equity (2026-11-29). Open: recording the kill reason, a trade-level journal.
 8. `CR-21-08`: the README claims daily backups, but no backup job is in the repository (backups are a project Gate 4 item).
 9. `CR-20-03`: the Go `TradeHandler.PlaceOrder` path does not pass the Python pre-trade risk check.
 10. `CR-12-07`: the 10% per-asset cap is declared but not enforced.

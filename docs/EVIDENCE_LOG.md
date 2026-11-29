@@ -22,6 +22,15 @@ Notes: [what changed, why, what to watch]
 
 ## Log
 
+### 2026-11-29 — Paper bot drawdown moved to mark-to-market equity (owner-approved code change, not deployed)
+
+- Change: `PolymarketPaperBot` drawdown = (peak equity - equity) / peak equity, equity = cash + open positions at their current price; checked after every price update and at each close (before: cash after stakes, checked only at a close)
+- Reported alongside: cash bankroll, `deployed_usdc` (stakes in open positions) and `drawdown_basis: mark_to_market_equity`; `state.py`, `scripts/monitor.py` and the command-center capital block use the same basis; older Redis state is valued from its saved positions with the cash peak as the equity peak
+- Limit unchanged (5%); an active kill switch stays active (no automatic reset)
+- Tests: `strategy/tests/test_paper_mtm_drawdown.py` (8); full strategy suite 966 passed
+- Post-mortem action 3 closed (`docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`)
+- Decision: **WAIT** — bot not running, nothing deployed
+
 ### 2026-11-29 — Post-mortem: Polymarket paper halt at "15.84% drawdown" (docs only)
 
 - Report: `docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`

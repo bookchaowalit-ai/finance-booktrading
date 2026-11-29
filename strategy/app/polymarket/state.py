@@ -14,6 +14,37 @@ def is_resolved_position(position: Dict[str, Any]) -> bool:
     )
 
 
+def _num(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _equity_summary(state: Dict[str, Any], active: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Mark-to-market equity, its peak, drawdown and deployed capital.
+
+    Uses what the bot saved; older state is valued from its open positions
+    (shares x current price) with the cash peak as the equity peak.
+    """
+    cash = _num(state.get("bankroll"), 100.0)
+    deployed = sum(_num(p.get("size_usdc")) for p in active)
+    if state.get("equity") is not None:
+        equity = _num(state.get("equity"), cash)
+    else:
+        equity = cash + sum(_num(p.get("shares")) * _num(p.get("current_price")) for p in active)
+    peak = state.get("peak_equity")
+    peak = _num(peak) if peak is not None else _num(state.get("peak_bankroll"), 100.0)
+    peak = max(peak, equity)
+    drawdown_pct = round(max(0.0, (peak - equity) / peak * 100), 2) if peak > 0 else 0.0
+    return {
+        "equity": equity,
+        "peak_equity": peak,
+        "deployed_usdc": deployed,
+        "drawdown_pct": drawdown_pct,
+    }
+
+
 def summarize_paper_state(state: Dict[str, Any]) -> Dict[str, Any]:
     """Return the safety-relevant values shared by API and monitor views."""
     raw_positions = state.get("positions", {})
@@ -40,6 +71,7 @@ def summarize_paper_state(state: Dict[str, Any]) -> Dict[str, Any]:
         "winning_trades": derived_wins if winning_trades is None else winning_trades,
         "bankroll": state.get("bankroll") if state.get("bankroll") is not None else 100.0,
         "peak_bankroll": state.get("peak_bankroll") if state.get("peak_bankroll") is not None else 100.0,
+        **_equity_summary(state, active),
         "total_pnl": derived_pnl if total_pnl is None else total_pnl,
         "total_trades": len(resolved) if total_trades is None else total_trades,
     }
@@ -121,6 +153,10 @@ def overlay_paper_status(base_status: Dict[str, Any], state: Dict[str, Any]) -> 
     bankroll.update({
         "current": summary["bankroll"],
         "peak": summary["peak_bankroll"],
+        "equity": summary["equity"],
+        "peak_equity": summary["peak_equity"],
+        "deployed_usdc": summary["deployed_usdc"],
+        "drawdown_pct": summary["drawdown_pct"],
     })
     alpha["bankroll"] = bankroll
     status["alpha"] = alpha
@@ -156,10 +192,11 @@ def overlay_paper_performance(base_performance: Dict[str, Any], state: Dict[str,
         "bankroll": {
             "current": summary["bankroll"],
             "peak": summary["peak_bankroll"],
-            "drawdown_pct": round(
-                (1 - summary["bankroll"] / summary["peak_bankroll"]) * 100,
-                1,
-            ) if summary["peak_bankroll"] else 0,
+            "equity": summary["equity"],
+            "peak_equity": summary["peak_equity"],
+            "deployed_usdc": summary["deployed_usdc"],
+            "drawdown_pct": round(summary["drawdown_pct"], 1),
+            "drawdown_basis": "mark_to_market_equity",
         },
         "kill_switch": {
             "active": state.get("kill_switch_active", False),

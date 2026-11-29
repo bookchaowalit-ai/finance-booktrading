@@ -40,6 +40,11 @@ def test_summary_matches_monitor_safety_fields():
         "winning_trades": 0,
         "bankroll": 84.54,
         "peak_bankroll": 100.0,
+        # Mark-to-market fields (no shares or prices saved here: equity = cash)
+        "equity": 84.54,
+        "peak_equity": 100.0,
+        "deployed_usdc": 0.0,
+        "drawdown_pct": 15.46,
         "total_pnl": -8.40,
         "total_trades": 20,
     }

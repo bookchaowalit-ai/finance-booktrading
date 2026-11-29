@@ -3329,7 +3329,7 @@ factors:
   - docs/EVIDENCE_LOG.md
   status: 1
   status_label: designed
-  gap: 'Polymarket post-mortem written (2026-11-29) from the records that exist; it finds the 15.84% is cash drawdown incl. open stakes and the trigger was not recorded; actions 3-6 open (mark-to-market drawdown needs owner approval); spot and perp have no kill event yet, only the template'
+  gap: 'Polymarket post-mortem written (2026-11-29) from the records that exist; it finds the 15.84% is cash drawdown incl. open stakes and the trigger was not recorded; action 3 done (mark-to-market drawdown, 2026-11-29), actions 4-6 open; spot and perp have no kill event yet, only the template'
   status_by_market:
     polymarket: 4
     crypto_spot: 1

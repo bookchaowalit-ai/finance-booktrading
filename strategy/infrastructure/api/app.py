@@ -3246,18 +3246,26 @@ def register_routes(app: FastAPI):
         except Exception:
             pass
 
+        paper_equity = poly_status.get('alpha', {}).get('bankroll', {}).get('equity') if isinstance(poly_status, dict) else None
+        peak_equity = poly_status.get('alpha', {}).get('bankroll', {}).get('peak_equity') if isinstance(poly_status, dict) else None
         if persisted_poly_state is not None:
             paper_bankroll = persisted_summary['bankroll']
             peak_bankroll = persisted_summary['peak_bankroll']
+            paper_equity = persisted_summary['equity']
+            peak_equity = persisted_summary['peak_equity']
 
         max_allowed_exposure = poly_max_positions * poly_position_size if poly_max_positions else 0.0
         estimated_exposure = active_positions * poly_position_size if active_positions else 0.0
         bankroll_pnl = paper_bankroll - 100.0  # initial bankroll is $100
 
         # Paper bot drawdown (the meaningful one for capital display)
+        # Mark-to-market equity drawdown, the basis of the paper kill switch;
+        # cash-only state (no equity reported) falls back to the cash figures.
         paper_drawdown_pct = 0.0
-        if peak_bankroll > 0:
-            paper_drawdown_pct = ((peak_bankroll - paper_bankroll) / peak_bankroll) * 100
+        dd_now = paper_equity if paper_equity is not None else paper_bankroll
+        dd_peak = peak_equity if peak_equity is not None else peak_bankroll
+        if dd_peak and dd_peak > 0:
+            paper_drawdown_pct = ((dd_peak - dd_now) / dd_peak) * 100
             paper_drawdown_pct = round(max(0, paper_drawdown_pct), 2)
 
         capital = {
