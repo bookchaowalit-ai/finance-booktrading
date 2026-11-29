@@ -55,6 +55,15 @@ class LiquidationCapTest(unittest.TestCase):
         self.assertEqual(trade_costs(trade(), slippage_bps=2.0)["liquidation_cap"], 0.0)
 
 
+class SignedSlippageTest(unittest.TestCase):
+    def test_negative_slippage_is_a_gain_not_a_cost(self):
+        # -2 bps: the long buys at 99.98 (raw 100) and sells at 110.022 (raw 110).
+        t = trade(side="long", entry=99.98, exit_=110.022)
+        c = trade_costs(t, slippage_bps=-2.0)
+        self.assertAlmostEqual(c["slippage"], -(0.02 + 0.022), places=9)
+        self.assertAlmostEqual(c["gross"], 10.0, places=9)
+
+
 class ExpectancyTest(unittest.TestCase):
     def test_hand_computed(self):
         out = expectancy([2.0, -1.0, 3.0, -1.0])

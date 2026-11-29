@@ -41,7 +41,11 @@ def trade_costs(t, slippage_bps: float) -> dict:
     else:
         entry_raw = t.entry_price / (1.0 - slip) if slip < 1.0 else t.entry_price
         exit_raw = t.exit_price / (1.0 + slip)
-    slippage = t.qty * (abs(t.entry_price - entry_raw) + abs(t.exit_price - exit_raw))
+    # Signed: a cost with positive bps, a gain with negative bps.
+    if t.side == "long":
+        slippage = t.qty * ((t.entry_price - entry_raw) + (exit_raw - t.exit_price))
+    else:
+        slippage = t.qty * ((entry_raw - t.entry_price) + (t.exit_price - exit_raw))
     # P&L at the fill prices before the engine's liquidation cap.
     uncapped = t.qty * ((t.exit_price - t.entry_price) if t.side == "long" else (t.entry_price - t.exit_price))
     cap = max(0.0, t.pnl - uncapped)  # loss the margin cap removed

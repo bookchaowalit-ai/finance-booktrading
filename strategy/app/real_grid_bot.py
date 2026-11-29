@@ -381,6 +381,10 @@ class RealGridBot:
         # BUYs whose cancel was sent but not confirmed (timeout, error): the
         # exchange may have cancelled them, so sync must not assume a fill.
         self._uncertain_buy_cancels: Dict[str, Set[str]] = {}
+        # Time of the last successful open-orders sync, and the BUY order ids
+        # it listed (several orders can share one price key in active_buys).
+        self._last_sync_ok: Dict[str, float] = {}
+        self._open_buy_ids: Dict[str, Set[str]] = {}
         self._running = False
         self._http: Optional[httpx.AsyncClient] = None
         self._enabled = True  # master kill switch
@@ -1677,13 +1681,17 @@ class RealGridBot:
             # grid_levels, so buys never stack beyond the configured levels.
             # BUY submissions with an unknown outcome (timeout / 5xx) may be
             # live: they hold a slot until sync would have imported them.
-            now = time.time()
+            # A slot is released only once a successful open-orders sync after
+            # the grace period would have listed a live order.
+            synced = self._last_sync_ok.get(cfg.symbol, 0.0)
             pending_buys = sum(
                 1
                 for u in self._uncertain_submissions
-                if u["symbol"] == cfg.symbol and u.get("side") == "BUY" and now - u["at"] < self.UNCERTAIN_GRACE_SEC
+                if u["symbol"] == cfg.symbol and u.get("side") == "BUY" and synced <= u["at"] + self.UNCERTAIN_GRACE_SEC
             )
-            if buy_price not in state.active_buys and len(state.active_buys) + pending_buys < cfg.grid_levels:
+            # Count open BUY order ids, not price keys: two orders can share one price.
+            open_buys = len(set(state.active_buys.values()) | self._open_buy_ids.get(cfg.symbol, set()))
+            if buy_price not in state.active_buys and open_buys + pending_buys < cfg.grid_levels:
                 if await self._place_grid_order(cfg, state, "BUY", buy_price):
                     oid = state.active_buys.get(buy_price)
                     if oid:
@@ -1712,16 +1720,26 @@ class RealGridBot:
         # Record the intent (and persist it) BEFORE the request: a crash or a
         # timeout after the exchange cancelled must not leave a tracked BUY
         # that sync could later assume filled.
+        was_marked = order_id in self._uncertain(cfg.symbol)
         self._uncertain(cfg.symbol).add(order_id)
-        if not await self._save_state(cfg.symbol):
+        if not self._redis:
+            logger.warning(
+                "[RealGrid %s] No Redis: cancel intent for BUY %s is not persisted (cancelling anyway, "
+                "leaving an order live is the larger risk)", cfg.symbol, order_id,
+            )
+        elif not await self._save_state(cfg.symbol):
             # Without the saved intent a crash could later book a cancelled
-            # BUY as filled: do not send the cancel this tick.
-            self._uncertain(cfg.symbol).discard(order_id)
+            # BUY as filled: do not send the cancel this tick. An earlier
+            # attempt's mark stays (that cancel may still land).
+            if not was_marked:
+                self._uncertain(cfg.symbol).discard(order_id)
             logger.warning("[RealGrid %s] Cancel of BUY %s postponed: state could not be saved", cfg.symbol, order_id)
             return False
         if not await self._cancel_order(cfg.symbol, order_id, close_journal=False):
             # Outcome unknown: keep the mark until a final status is known.
             return False
+        # A sync already running must not re-import the cancelled order.
+        self._note_sync_cancel(cfg.symbol, order_id)
         if not await self._book_cancelled_buy(cfg.symbol, state, price, order_id):
             # Cancelled, but the final fill is unknown: record it so the next
             # sync waits for the real outcome instead of assuming a full fill.
@@ -1822,6 +1840,21 @@ class RealGridBot:
         # By identity: another sync's set can compare equal (both empty).
         self._sync_cancel_sets = [(sym, s) for sym, s in self._sync_cancel_sets if s is not cancelled]
 
+    def _is_own_timed_out_buy(self, symbol: str, price: float, order: Dict) -> bool:
+        """A listed BUY at the exact price of one of RealGrid's own BUY POSTs
+        whose outcome was unknown, placed no earlier than that POST: the bot's
+        order (the order API takes no client order id from this service)."""
+        placed_ms = order.get("time") or 0
+        for u in self._uncertain_submissions:
+            if u["symbol"] != symbol or u.get("side") != "BUY":
+                continue
+            if abs(float(u["price"]) - price) > 1e-9 * max(1.0, price):
+                continue
+            if placed_ms and placed_ms / 1000.0 < u["at"] - 5.0:
+                continue
+            return True
+        return False
+
     def _note_sync_cancel(self, symbol: str, order_id: str):
         """Keep running syncs of this symbol from re-importing a cancelled order."""
         for sym, pending in self._sync_cancel_sets:
@@ -1873,6 +1906,12 @@ class RealGridBot:
 
             data = resp.json()
             orders = data.get("orders", [])
+            self._last_sync_ok[cfg.symbol] = time.time()
+            self._open_buy_ids[cfg.symbol] = {
+                str(o.get("orderId", ""))
+                for o in orders
+                if o.get("side") == "BUY" and o.get("status") in ("NEW", "PARTIALLY_FILLED") and str(o.get("orderId", ""))
+            }
 
             # Build set of actual order IDs on exchange
             actual_order_ids = set()
@@ -2063,6 +2102,8 @@ class RealGridBot:
 
                 if side == "BUY" and price not in state.active_buys:
                     state.active_buys[price] = order_id
+                    if self._is_own_timed_out_buy(cfg.symbol, price, order):
+                        self._owned(cfg.symbol).add(order_id)
                 elif side == "SELL" and price not in state.active_sells:
                     state.active_sells[price] = order_id
 

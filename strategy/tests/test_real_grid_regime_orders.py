@@ -414,6 +414,7 @@ async def test_cancel_intent_is_saved_before_the_request():
         seen["saved_before_cancel"] = seen.get("marked_at_save", False)
         return True
 
+    bot._redis = MagicMock()  # Redis configured: the intent must be saved first
     bot._save_state = AsyncMock(side_effect=save)
     bot._cancel_order = AsyncMock(side_effect=cancel)
     bot._final_executed_qty = AsyncMock(return_value=0.0)
@@ -570,12 +571,13 @@ async def test_recent_uncertain_buy_submission_holds_a_grid_slot():
 
 
 @pytest.mark.asyncio
-async def test_old_uncertain_submission_no_longer_holds_a_slot():
+async def test_old_uncertain_submission_no_longer_holds_a_slot_after_a_sync():
     cfg = _cfg_for("BNBTHB", buy_only=True)
     bot, state = _bot(cfg)
     bot._uncertain_submissions.append(
         {"symbol": "BNBTHB", "side": "BUY", "price": 9_700.0, "at": real_grid_bot.time.time() - 3600}
     )
+    bot._last_sync_ok["BNBTHB"] = real_grid_bot.time.time()  # a sync listed no such order
     await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
     bot._place_grid_order.assert_awaited_once()
 
@@ -610,3 +612,97 @@ def test_get_config_returns_the_editable_base_values():
 def test_low_vol_never_drops_below_the_base_level_count(base):
     assert real_grid_bot._regime_levels(base, "low_vol") >= base
     assert real_grid_bot._regime_levels(base, "low_vol") <= real_grid_bot.MAX_GRID_LEVELS
+
+
+# ── review round 12 ────────────────────────────────────────────────────────
+
+
+def _sync_resp(orders, status=200):
+    resp = MagicMock()
+    resp.status_code = status
+    resp.json.return_value = {"orders": orders}
+    return resp
+
+
+@pytest.mark.asyncio
+async def test_uncertain_buy_holds_its_slot_until_a_successful_sync_after_grace():
+    cfg = _cfg_for("BNBTHB", buy_only=True)  # grid_levels 1
+    bot, state = _bot(cfg)
+    bot._uncertain_submissions.append(
+        {"symbol": "BNBTHB", "side": "BUY", "price": 9_700.0, "at": real_grid_bot.time.time() - 3600}
+    )
+    # No successful sync since: the slot stays held even past the grace period.
+    await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
+    bot._place_grid_order.assert_not_awaited()
+    bot._http = MagicMock()
+    bot._http.get = AsyncMock(return_value=_sync_resp([]))
+    await bot._sync_open_orders_pass(cfg, state, set())
+    await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
+    bot._place_grid_order.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_save_failure_keeps_an_earlier_uncertain_mark():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_000.0: "b1"}
+    bot._uncertain(cfg.symbol).add("b1")  # from an earlier timed-out cancel
+    bot._redis = MagicMock()
+    bot._redis.set = AsyncMock(side_effect=ConnectionError("redis down"))
+    bot._cancel_order = AsyncMock(return_value=True)
+    assert await bot._cancel_and_book_buy(cfg, state, 9_000.0, "b1") is False
+    assert "b1" in bot._uncertain(cfg.symbol)
+
+
+@pytest.mark.asyncio
+async def test_confirmed_buy_cancel_is_noted_for_running_syncs():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_000.0: "b1"}
+    running = set()
+    bot._sync_cancel_sets.append((cfg.symbol, running))
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._cancel_and_book_buy(cfg, state, 9_000.0, "b1")
+    assert "b1" in running
+
+
+@pytest.mark.asyncio
+async def test_sync_adopts_a_bot_buy_whose_post_timed_out():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg, owned=())
+    now = real_grid_bot.time.time()
+    bot._uncertain_submissions.append({"symbol": "BNBTHB", "side": "BUY", "price": 9_700.0, "at": now - 5})
+    bot._http = MagicMock()
+    bot._http.get = AsyncMock(
+        return_value=_sync_resp(
+            [
+                {"orderId": "late", "status": "NEW", "price": "9700", "side": "BUY", "time": int(now * 1000)},
+                {"orderId": "manual", "status": "NEW", "price": "9500", "side": "BUY", "time": int(now * 1000)},
+            ]
+        )
+    )
+    await bot._sync_open_orders_pass(cfg, state, set())
+    assert "late" in bot._owned(cfg.symbol)
+    assert "manual" not in bot._owned(cfg.symbol)
+
+
+@pytest.mark.asyncio
+async def test_buy_cap_counts_order_ids_not_prices():
+    cfg = _cfg_for("BNBTHB", buy_only=True, grid_levels=2, max_open_orders=10)
+    bot, state = _bot(cfg)
+    now = real_grid_bot.time.time()
+    bot._http = MagicMock()
+    bot._http.get = AsyncMock(
+        return_value=_sync_resp(
+            [
+                {"orderId": "b1", "status": "NEW", "price": "9700", "side": "BUY", "time": int(now * 1000)},
+                {"orderId": "m1", "status": "NEW", "price": "9700", "side": "BUY", "time": int(now * 1000)},
+            ]
+        )
+    )
+    await bot._sync_open_orders_pass(cfg, state, set())
+    assert len(state.active_buys) == 1  # two orders, one price key
+    await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
+    bot._place_grid_order.assert_not_awaited()
