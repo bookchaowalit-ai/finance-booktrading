@@ -22,6 +22,14 @@ Notes: [what changed, why, what to watch]
 
 ## Log
 
+### 2026-11-29 — Walk-forward + significance on real BTCUSDT data (research, no trading)
+
+- Scope: EMA/ADX research strategy only (`strategy/research`), BTCUSDT perpetual 1h, 2023-11-01..2026-10-31, 33 OOS windows
+- Result: `select` FAIL (median window -1.78%, p 0.98, PSR 0.51); `fixed` 0 of 90 variants pass, best deflated Sharpe P 0.26
+- Decision: **WAIT** — no leverage or real money for this strategy; grid bots not covered
+- Report: `docs/research/walk-forward-2026-11-29/`
+- Notes: public market data only, no credentials, no orders, no state changed
+
 ### 2026-07-23 — Bookkeeping Bugs Fixed: real_trades Now Trustworthy + Redis Restart-Policy Fixed
 
 **Context:** Investigated "no profit after weeks of live trading." Real PnL was fine

@@ -1,0 +1,134 @@
+{
+  "disclaimer": "Research tooling only \u2014 not investment advice. Read-only: no exchange credentials, no order placement, no mainnet execution anywhere in this code.",
+  "mode": "select",
+  "config": {
+    "train_bars": 2160,
+    "test_bars": 720,
+    "step_bars": 720,
+    "initial_equity": 10000.0,
+    "taker_fee_bps": 5.0,
+    "slippage_bps": 2.0,
+    "funding_rate_bps_per_8h": 1.0,
+    "maintenance_margin_rate": 0.005
+  },
+  "gate": {
+    "max_drawdown_pct": 25.0,
+    "min_sharpe": 0.0,
+    "min_profitable_windows_pct": 40.0,
+    "must_beat_spot": true,
+    "max_p_value": null,
+    "min_deflated_sharpe_prob": null
+  },
+  "num_windows": 33,
+  "num_trials": 1,
+  "grid_size": 90,
+  "baseline": {
+    "num_windows": 33,
+    "median_window_return_pct": 1.6604368027943295,
+    "worst_window_return_pct": -27.985557161860097,
+    "max_drawdown_pct": 32.60826527806158,
+    "sharpe": 0.6697172958168026,
+    "profit_factor": 1.7548962776674892,
+    "pct_profitable_windows": 57.57575757575758,
+    "significance_window_stride": 1,
+    "significance": {
+      "n": 33,
+      "t_stat": 1.10296740938825,
+      "p_value": 0.27826736370505045,
+      "bootstrap_p_value": 0.23888055972013994,
+      "sharpe_ci": {
+        "sharpe": 0.6697172958168026,
+        "se": 0.5645997383316697,
+        "low": -0.4368778569940082,
+        "high": 1.7763124486276134,
+        "confidence": 0.95
+      },
+      "win_rate": 0.5757575757575758,
+      "win_rate_ci": [
+        0.4080726333731245,
+        0.7276440336658979
+      ]
+    },
+    "name": "spot-buy-and-hold-after-costs"
+  },
+  "variants": [
+    {
+      "num_windows": 33,
+      "median_window_return_pct": -1.7816235636600508,
+      "worst_window_return_pct": -45.884086930844006,
+      "max_drawdown_pct": 55.07701165282217,
+      "sharpe": 0.01502610046951547,
+      "profit_factor": 1.1521610087671348,
+      "pct_profitable_windows": 45.45454545454545,
+      "significance_window_stride": 1,
+      "significance": {
+        "n": 33,
+        "t_stat": 0.02474670911381476,
+        "p_value": 0.9804106768344028,
+        "bootstrap_p_value": 0.9800099950024987,
+        "sharpe_ci": {
+          "sharpe": 0.01502610046951547,
+          "se": 0.6150234926559432,
+          "low": -1.1903977947821673,
+          "high": 1.2204499957211983,
+          "confidence": 0.95
+        },
+        "win_rate": 0.45454545454545453,
+        "win_rate_ci": [
+          0.2984293851387611,
+          0.6201406146378252
+        ]
+      },
+      "name": "select-best-on-train",
+      "selections": [
+        "ema9/21-adx20-long_only-futuresx5",
+        "ema9/21-adx25-long_only-spot",
+        "ema9/21-adx25-long_only-spot",
+        "ema20/50-adx20-long_only-spot",
+        "ema20/50-adx20-long_only-futuresx5",
+        "ema12/26-adx30-long_short-futuresx5",
+        "ema9/21-adx30-long_only-futuresx5",
+        "ema12/26-adx30-long_short-futuresx3",
+        "ema20/50-adx20-long_short-futuresx2",
+        "ema20/50-adx20-long_short-futuresx5",
+        "ema20/50-adx20-long_only-spot",
+        "ema9/21-adx20-long_only-spot",
+        "ema9/21-adx20-long_only-spot",
+        "ema9/21-adx20-long_only-futuresx5",
+        "ema9/21-adx20-long_only-futuresx5",
+        "ema20/50-adx20-long_short-futuresx5",
+        "ema20/50-adx20-long_short-futuresx5",
+        "ema20/50-adx30-long_only-spot",
+        "ema12/26-adx30-long_only-spot",
+        "ema9/21-adx30-long_only-spot",
+        "ema12/26-adx30-long_only-spot",
+        "ema20/50-adx25-long_short-futuresx5",
+        "ema20/50-adx25-long_short-futuresx5",
+        "ema20/50-adx25-long_short-futuresx5",
+        "ema20/50-adx30-long_only-spot",
+        "ema9/21-adx30-long_short-futuresx5",
+        "ema9/21-adx30-long_short-futuresx5",
+        "ema12/26-adx20-long_short-futuresx5",
+        "ema20/50-adx20-long_only-futuresx5",
+        "ema20/50-adx20-long_short-futuresx5",
+        "ema20/50-adx20-long_only-futuresx5",
+        "ema20/50-adx20-long_short-futuresx1",
+        "ema20/50-adx20-long_only-spot"
+      ],
+      "deflated_sharpe": {
+        "sharpe_per_period": 0.004307849115150378,
+        "benchmark_per_period": 0.0,
+        "num_trials": 1,
+        "psr_vs_zero": 0.5097458886431201,
+        "probability": 0.5097458886431201
+      },
+      "gate": {
+        "verdict": "FAIL",
+        "reasons": [
+          "median OOS return -1.78% does not beat spot baseline 1.66%",
+          "max drawdown 55.08% exceeds limit 25.00%"
+        ]
+      }
+    }
+  ]
+}

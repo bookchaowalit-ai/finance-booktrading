@@ -1368,9 +1368,10 @@ factors:
   evidence:
   - strategy/research/walk_forward.py
   - strategy/research/tests/walk_forward_test.py
-  status: 3
-  status_label: tested
-  gap: no committed PASS report
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'committed real-data report (2026-11-29) is a FAIL: no variant passes the gate, so the threshold is not met; covers the EMA/ADX research strategy only, not the grid bots'
 - id: CR-11-06
   domain: 11 Backtesting
   factor: Out-of-sample
