@@ -463,7 +463,9 @@ class SignificanceInReportTest(unittest.TestCase):
             for v in [report["baseline"], *report["variants"]]:
                 a = v["attribution"]
                 t = a["totals"]
-                self.assertAlmostEqual(t["net"], t["gross"] - t["slippage"] - t["fees"] - t["funding"], places=6)
+                self.assertAlmostEqual(
+                    t["net"], t["gross"] - t["slippage"] - t["fees"] - t["funding"] + t["liquidation_cap"], places=6
+                )
                 self.assertAlmostEqual(sum(g["net"] for g in a["by_side"].values()), t["net"], places=6)
                 self.assertEqual(a["expectancy"]["trades"], t["trades"])
             if mode == "select":

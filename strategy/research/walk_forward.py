@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from attribution import attribute  # noqa: E402
 from futures_backtest import (  # noqa: E402
     MS_PER_YEAR,
     Bar,
@@ -44,7 +45,6 @@ from futures_backtest import (  # noqa: E402
     run_backtest,
     sharpe_ratio,
 )
-from attribution import attribute  # noqa: E402
 from monte_carlo import trade_bootstrap  # noqa: E402
 from regimes import RegimeConfig, label_bars, regime_breakdown, window_regime  # noqa: E402
 from risk_metrics import daily_returns, stress_test, var_cvar  # noqa: E402
@@ -216,13 +216,14 @@ def _window_metrics(
     rows = []
     for _, _, ts, te in windows:
         result = run_backtest(bars[ts:te], variant.cfg, funding)
-        rows.append(_result_row(result, variant.cfg.initial_equity, bar_ms))
+        rows.append(_result_row(result, variant.cfg.initial_equity, bar_ms, variant.cfg.slippage_bps))
     return rows
 
 
-def _result_row(result, initial_equity: float, bar_ms: int | None = None) -> dict:
+def _result_row(result, initial_equity: float, bar_ms: int | None = None, slippage_bps: float = 0.0) -> dict:
     return {
         "initial_equity": initial_equity,
+        "slippage_bps": slippage_bps,
         "metrics": result.metrics,
         "trades": result.trades,
         "daily": daily_returns(result.equity_curve, start_equity=initial_equity, bar_ms=bar_ms),
@@ -452,9 +453,16 @@ def run_walk_forward(
         return regime_breakdown(rets, window_labels[::stride])
 
     def attribution(rows, slippage_bps):
-        # Non-overlapping windows only, like the other statistics.
-        trades = [t for r in rows[::stride] for t in r["trades"]]
-        return attribute(trades, slippage_bps, wf.initial_equity)
+        # Non-overlapping windows only, like the other statistics. Each
+        # window is costed with the slippage its own backtest used (select
+        # mode can mix variants).
+        picked = rows[::stride]
+        out = attribute([t for r in picked for t in r["trades"]], slippage_bps, wf.initial_equity)
+        if any(r.get("slippage_bps", slippage_bps) != slippage_bps for r in picked):
+            parts = [attribute(r["trades"], r.get("slippage_bps", slippage_bps), wf.initial_equity) for r in picked]
+            for key in ("gross", "slippage"):
+                out["totals"][key] = sum(p["totals"][key] for p in parts)
+        return out
 
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
     baseline["by_regime"] = by_regime(baseline_rows)
@@ -507,7 +515,7 @@ def run_walk_forward(
             chosen = select_variant(bars[trs:tre], grid, funding)
             selections.append(chosen.name)
             result = run_backtest(bars[ts:te], chosen.cfg, funding)
-            rows.append(_result_row(result, chosen.cfg.initial_equity, round(interval)))
+            rows.append(_result_row(result, chosen.cfg.initial_equity, round(interval), chosen.cfg.slippage_bps))
         row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
@@ -516,7 +524,7 @@ def run_walk_forward(
         # By strategy: net P&L of each variant over the windows it was chosen.
         by_choice: dict[str, dict] = {}
         for name, r in zip(selections[::stride], rows[::stride], strict=True):
-            a = attribute(r["trades"], wf.slippage_bps, wf.initial_equity)["totals"]
+            a = attribute(r["trades"], r.get("slippage_bps", wf.slippage_bps), wf.initial_equity)["totals"]
             g = by_choice.setdefault(name, {"windows": 0, "trades": 0, "net": 0.0})
             g["windows"] += 1
             g["trades"] += a["trades"]
@@ -773,12 +781,12 @@ def _attribution_lines(report: dict) -> list[str]:
         "## Expectancy and P&L attribution (closed trades, non-overlapping windows)",
         "",
         "1R = average net loss of the losing trades (the strategy has no stop-loss, so there is no initial "
-        "risk to measure R against). Gross = before slippage, fees and funding; net = gross - slippage - "
-        "fees - funding. Amounts in the backtest's quote currency, summed over windows that each start "
-        "with the initial equity.",
+        "risk to measure R against). Gross = before slippage, fees, funding and the liquidation cap; net = "
+        "gross - slippage - fees - funding + liquidation cap. Amounts in the backtest's quote currency, "
+        "summed over windows that each start with the initial equity.",
         "",
-        "| Variant | Trades | Win rate | E / trade | E (R) | Gross | Slippage | Fees | Funding | Net |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| Variant | Trades | Win rate | E / trade | E (R) | Gross | Slippage | Fees | Funding | Liq. cap | Net |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for v in rows:
         a = v["attribution"]
@@ -788,7 +796,7 @@ def _attribution_lines(report: dict) -> list[str]:
         er = f"{e['expectancy_r']:+.2f}R" if e["expectancy_r"] is not None else "-"
         lines.append(
             f"| {v['name']} | {int(t['trades'])} | {wr} | {exp} | {er} | {t['gross']:.2f} | {t['slippage']:.2f} "
-            f"| {t['fees']:.2f} | {t['funding']:.2f} | {t['net']:.2f} |"
+            f"| {t['fees']:.2f} | {t['funding']:.2f} | {t['liquidation_cap']:.2f} | {t['net']:.2f} |"
         )
     for v in rows:
         a = v["attribution"]

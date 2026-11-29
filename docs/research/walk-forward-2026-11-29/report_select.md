@@ -55,12 +55,12 @@ Causal label per bar over 720 bars: crash = 20% below the lookback high; bull / 
 
 ## Expectancy and P&L attribution (closed trades, non-overlapping windows)
 
-1R = average net loss of the losing trades (the strategy has no stop-loss, so there is no initial risk to measure R against). Gross = before slippage, fees and funding; net = gross - slippage - fees - funding. Amounts in the backtest's quote currency, summed over windows that each start with the initial equity.
+1R = average net loss of the losing trades (the strategy has no stop-loss, so there is no initial risk to measure R against). Gross = before slippage, fees, funding and the liquidation cap; net = gross - slippage - fees - funding + liquidation cap. Amounts in the backtest's quote currency, summed over windows that each start with the initial equity.
 
-| Variant | Trades | Win rate | E / trade | E (R) | Gross | Slippage | Fees | Funding | Net |
-|---|---|---|---|---|---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 33 | 58% | 283.24 | +0.31R | 9815.65 | 133.94 | 334.84 | 0.00 | 9346.87 |
-| select-best-on-train | 398 | 37% | 1.16 | +0.00R | 20841.61 | 5577.63 | 13944.08 | 858.87 | 461.02 |
+| Variant | Trades | Win rate | E / trade | E (R) | Gross | Slippage | Fees | Funding | Liq. cap | Net |
+|---|---|---|---|---|---|---|---|---|---|---|
+| spot-buy-and-hold-after-costs | 33 | 58% | 283.24 | +0.31R | 9815.65 | 133.94 | 334.84 | 0.00 | 0.00 | 9346.87 |
+| select-best-on-train | 398 | 37% | 1.16 | +0.00R | 20841.61 | 5577.63 | 13944.08 | 858.87 | 0.00 | 461.02 |
 - `spot-buy-and-hold-after-costs` net by side: long 9346.87 (33); by exit: end_of_data 9346.87 (33)
 - `select-best-on-train` net by side: long 16415.19 (291), short -15954.17 (107); by exit: end_of_data 15492.06 (17), signal_exit 12557.37 (325), signal_flip -27588.41 (56)
 - `select-best-on-train` net by chosen variant: ema9/21-adx30-long_short-futuresx5 -4941.39 (2 windows), ema9/21-adx30-long_only-futuresx5 -4588.41 (1 windows), ema12/26-adx20-long_short-futuresx5 -4117.87 (1 windows), ema20/50-adx20-long_only-futuresx5 -3670.63 (3 windows), ema20/50-adx25-long_short-futuresx5 -2665.63 (3 windows), ema12/26-adx30-long_short-futuresx3 -1572.93 (1 windows), ema20/50-adx20-long_short-futuresx5 -727.31 (4 windows), ema9/21-adx20-long_only-spot -262.62 (2 windows), ema12/26-adx30-long_only-spot -155.14 (2 windows), ema9/21-adx30-long_only-spot -133.49 (1 windows), ema9/21-adx25-long_only-spot 24.00 (2 windows), ema20/50-adx30-long_only-spot 150.32 (2 windows), ema20/50-adx20-long_short-futuresx1 794.33 (1 windows), ema20/50-adx20-long_short-futuresx2 1055.96 (1 windows), ema20/50-adx20-long_only-spot 1065.31 (3 windows), ema12/26-adx30-long_short-futuresx5 7230.84 (1 windows), ema9/21-adx20-long_only-futuresx5 12975.70 (3 windows)

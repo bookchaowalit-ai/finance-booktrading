@@ -309,3 +309,15 @@ def test_grid_levels_must_be_a_whole_number():
             bot.update_config("BNBTHB", grid_levels=bad, grid_spacing_pct=9.9)
     assert cfg.grid_levels == 2
     assert cfg.grid_spacing_pct != 9.9  # a rejected call changes nothing
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("price", [0.0, -5.0, float("nan"), float("inf")])
+async def test_non_positive_limit_price_is_never_sent(price):
+    cfg = _cfg_for("BNBTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="BNBTHB")
+    bot._http = MagicMock()
+    bot._http.post = AsyncMock()
+    assert await bot._place_grid_order(cfg, state, "BUY", price) is False
+    bot._http.post.assert_not_awaited()

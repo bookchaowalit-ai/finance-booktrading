@@ -10,10 +10,12 @@ Spec (factor registry CR-15-06, CR-15-10):
   trades (the usual R-multiple convention without stops), and
   ``E_R = E / 1R``. No losing trade means no R.
 * CR-15-10 Attribution of the same trades:
-  - by cost: gross (before slippage, fees and funding), slippage, fees,
-    funding, net. Slippage is recovered from the fill prices and the
-    configured bps, so ``net = gross - slippage - fees - funding`` holds
-    exactly for every trade;
+  - by cost: gross (before slippage, fees and funding, and before the
+    liquidation cap), slippage, fees, funding, liquidation_cap, net.
+    Slippage is recovered from the fill prices and the configured bps;
+    liquidation_cap is the loss the margin cap took off a liquidated
+    trade (>= 0), so ``net = gross - slippage - fees - funding +
+    liquidation_cap`` holds exactly for every trade;
   - by signal: long vs short, and by exit reason (signal_flip,
     signal_exit, liquidated, end_of_data);
   - by strategy: one attribution per walk-forward variant; in select mode
@@ -27,7 +29,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 
-COMPONENTS = ("gross", "slippage", "fees", "funding", "net")
+COMPONENTS = ("gross", "slippage", "fees", "funding", "liquidation_cap", "net")
 
 
 def trade_costs(t, slippage_bps: float) -> dict:
@@ -40,12 +42,16 @@ def trade_costs(t, slippage_bps: float) -> dict:
         entry_raw = t.entry_price / (1.0 - slip) if slip < 1.0 else t.entry_price
         exit_raw = t.exit_price / (1.0 + slip)
     slippage = t.qty * (abs(t.entry_price - entry_raw) + abs(t.exit_price - exit_raw))
+    # P&L at the fill prices before the engine's liquidation cap.
+    uncapped = t.qty * ((t.exit_price - t.entry_price) if t.side == "long" else (t.entry_price - t.exit_price))
+    cap = max(0.0, t.pnl - uncapped)  # loss the margin cap removed
     net = t.pnl - t.fees - t.funding_paid
     return {
-        "gross": t.pnl + slippage,
+        "gross": uncapped + slippage,
         "slippage": slippage,
         "fees": t.fees,
         "funding": t.funding_paid,
+        "liquidation_cap": cap,
         "net": net,
     }
 

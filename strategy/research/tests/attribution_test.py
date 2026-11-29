@@ -40,6 +40,21 @@ class TradeCostsTest(unittest.TestCase):
         self.assertAlmostEqual(c["net"], c["gross"] - 0.5 + 0.3, places=9)
 
 
+class LiquidationCapTest(unittest.TestCase):
+    def test_capped_loss_is_its_own_component(self):
+        # Uncapped loss at the fills is -30.04; the margin cap holds it at -20.
+        t = trade(side="long", entry=100.02, exit_=69.98, pnl=-20.0, reason="liquidated")
+        c = trade_costs(t, slippage_bps=2.0)
+        self.assertAlmostEqual(c["liquidation_cap"], 30.04 - 20.0, places=9)
+        self.assertAlmostEqual(c["gross"], (69.98 - 100.02) + c["slippage"], places=9)
+        self.assertAlmostEqual(
+            c["net"], c["gross"] - c["slippage"] - c["fees"] - c["funding"] + c["liquidation_cap"], places=9
+        )
+
+    def test_uncapped_trade_has_no_cap(self):
+        self.assertEqual(trade_costs(trade(), slippage_bps=2.0)["liquidation_cap"], 0.0)
+
+
 class ExpectancyTest(unittest.TestCase):
     def test_hand_computed(self):
         out = expectancy([2.0, -1.0, 3.0, -1.0])
@@ -75,7 +90,9 @@ class AttributeTest(unittest.TestCase):
         out = attribute(trades, slippage_bps=2.0, initial_equity=1000.0)
         totals = out["totals"]
         self.assertAlmostEqual(
-            totals["net"], totals["gross"] - totals["slippage"] - totals["fees"] - totals["funding"], places=9
+            totals["net"],
+            totals["gross"] - totals["slippage"] - totals["fees"] - totals["funding"] + totals["liquidation_cap"],
+            places=9,
         )
         self.assertEqual(set(out["by_side"]), {"long", "short"})
         self.assertEqual(out["by_side"]["long"]["trades"], 2)

@@ -17,6 +17,7 @@ Usage:
 import asyncio
 import json
 import logging
+import math
 import os
 import time
 from collections import deque
@@ -2901,6 +2902,14 @@ class RealGridBot:
         Returns True only when the exchange accepted the order — callers that
         must know the order exists (e.g. stop-loss) depend on this.
         """
+        # ── A LIMIT order needs a finite positive price ──
+        # The Go backend treats a price <= 0 as a MARKET order, and the risk
+        # check would size it from that price, so a deep grid level (wide
+        # spacing x many levels) could buy at market past every cap.
+        if not isinstance(price, (int, float)) or not math.isfinite(price) or price <= 0:
+            logger.warning("[RealGrid %s] Order REFUSED: %s LIMIT price %r is not a positive number", cfg.symbol, side, price)
+            return False
+
         # ── Testnet safety: block ALL real order placement ──
         if not BINANCE_TH_MAINNET:
             logger.info(
