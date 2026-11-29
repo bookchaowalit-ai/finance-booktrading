@@ -14,6 +14,13 @@ Research only, not investment advice. Read-only tooling: public market data, no 
   variant (`ema20/50-adx20`, spot-style) has p 0.15, Sharpe CI -0.12..1.90 and a deflated Sharpe
   probability of 0.28. Monte Carlo over its 298 trades: drawdown p95 45.4%, P(drawdown > 25%) = 59%.
 - Buy-and-hold after costs over the same windows: median window return +1.66%, Sharpe 0.67, p 0.28.
+- Tail risk (daily returns over the 33 windows, 957 days): the train-selected rule has VaR 95% 9.35%,
+  CVaR 95% 14.23%, VaR 99% 16.21%, worst day -26.1%, and a 90.9% risk of ruin (equity below half the start
+  in the bootstrap). Buy-and-hold: VaR 95% 3.60%, CVaR 95% 5.13%. The best fixed variant: VaR 95% 1.87%,
+  CVaR 95% 3.02%, risk of ruin 0.7%.
+- Stress (last OOS window, shock while holding a position): the best fixed variant (spot-style) loses
+  16.7% in a -20% crash and 31.4% in a -35% crash. Every 5x futures variant is liquidated (-100%) in all
+  three crash scenarios; 36 of 90 variants liquidate in at least one scenario.
 - Lag-1 autocorrelation between windows is slightly negative for these rows, so the corrected and plain
   p-values are equal here.
 
@@ -32,13 +39,16 @@ bots, which this tool does not test.
 - SHA-256: bars `a74dc995e8e9d716bd88722cda62d5d36e2873367673fa02f83264decfe50bda`,
   funding `59316e72a974bb201910857794588ba1bb182a43e53bfd883241fdac2db54651` (CSV not committed).
 - Windows: train 2,160 / test 720 / step 720 bars (90 / 30 / 30 days), 33 non-overlapping OOS windows.
+- Tail risk: daily returns are the last equity of each UTC day; VaR/CVaR use the 95th/99th lower quantile.
+  Stress scenarios: crash -20% and -35% (permanent), flash -30% for 24 bars, pump +30%, shocked inside one bar
+  so liquidations see the low; risk of ruin floor = 50% of the start.
 - Monte Carlo: 1,000 bootstrap paths of net closed-trade returns (after fees and funding, as a fraction of
   the window's starting equity), seed 0, drawdown limit = the gate's 25%.
 - Costs: taker 5 bps, slippage 2 bps, funding from the fetched series.
 - Gate: max drawdown 25%, Sharpe >= 0, profitable windows >= 40%, must beat spot. Significance gate options
   were off; the significance columns are reported only.
-- Code: `strategy/research/walk_forward.py`, `significance.py` and `monte_carlo.py` on branch
-  `feat/research-gate-fixes-montecarlo` (rerun 2026-11-29 after review fixes; the commit is in the git log).
+- Code: `strategy/research/walk_forward.py`, `significance.py`, `monte_carlo.py` and `risk_metrics.py`
+  (rerun 2026-11-29 with tail risk; the commit that changed these files is in the git log).
 
 ## Reproduce
 

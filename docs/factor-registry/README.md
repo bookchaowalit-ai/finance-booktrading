@@ -28,8 +28,8 @@ fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of 
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 356 / 1275 (28%)** over 255 scored factors (2 more are marked `n/a` and not scored).
-53 factors are tested or better and 82 have nothing. No factor is at 5: nothing here is evidenced as
+**Score 372 / 1275 (29%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+57 factors are tested or better and 78 have nothing. No factor is at 5: nothing here is evidenced as
 monitored on a live run. The latest recorded Polymarket paper-bot state is halted by its kill switch (`docs/EVIDENCE_LOG.md`, 2026-08-11, a local Redis reconstruction, not a check of a deployment); the current live state
 of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
@@ -49,7 +49,7 @@ gives each one; for example the kill switch is tested (3) on the Polymarket pape
 | 09 Strategy Design | 10 | 2.3 | 5 | 0 |
 | 10 Statistical Validation | 10 | 1.6 | 4 | 4 |
 | 11 Backtesting | 10 | 2.6 | 6 | 1 |
-| 12 Risk Management | 10 | 1.1 | 2 | 4 |
+| 12 Risk Management | 10 | 2.7 | 6 | 0 |
 | 13 Money Management | 10 | 1.9 | 2 | 0 |
 | 14 Portfolio Management | 10 | 0.6 | 0 | 6 |
 | 15 Performance Analytics | 10 | 1.5 | 2 | 3 |
@@ -87,7 +87,11 @@ Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals 
    in every walk-forward row. On real BTCUSDT data the best fixed variant breaches the 25% drawdown limit in
    59% of paths (p95 45.4%); the train-selected rule in 100%. Still open: block bootstrap for clustered
    trades, and the grid bots.
-3. `CR-12-01..04` / `CR-12-09`: historical VaR and CVaR, crash and regime stress scenarios, risk of ruin.
+3. ~~`CR-12-01` / `CR-12-02` / `CR-12-04` / `CR-12-09`~~ done 2026-11-29 for the research strategy:
+   `strategy/research/risk_metrics.py` (daily VaR/CVaR, crash/flash/pump shocks while in a position) and
+   risk of ruin in `monte_carlo.py`. Real data: every 5x variant is liquidated in all crash scenarios; the
+   train-selected rule has a 90.9% risk of ruin. Still open: historical regime stress (replaying 2020/2022
+   crashes), VaR on live or paper positions, and the grid bots.
 4. `CR-01-10`: extend RealGrid's ATR volatility regime to trend/crash labels, test it, and report metrics per regime.
 5. `CR-15-06` / `CR-15-10`: expectancy in R and P&L attribution by strategy, signal and cost.
 6. ~~`CR-11-05`~~ done 2026-11-29: [`docs/research/walk-forward-2026-11-29/`](../research/walk-forward-2026-11-29/README.md)

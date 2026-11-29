@@ -44,6 +44,10 @@ from futures_backtest import (  # noqa: E402
     sharpe_ratio,
 )
 from monte_carlo import trade_bootstrap  # noqa: E402
+from risk_metrics import daily_returns, stress_test, var_cvar  # noqa: E402
+
+# Risk of ruin (CR-12-09): equity falling below half of the start.
+RUIN_FLOOR_PCT = 50.0
 from significance import (  # noqa: E402
     MIN_GATE_SAMPLES,
     deflated_sharpe,
@@ -206,8 +210,24 @@ def _window_metrics(
     rows = []
     for _, _, ts, te in windows:
         result = run_backtest(bars[ts:te], variant.cfg, funding)
-        rows.append({"metrics": result.metrics, "trades": result.trades})
+        rows.append(_result_row(result))
     return rows
+
+
+def _result_row(result) -> dict:
+    return {
+        "metrics": result.metrics,
+        "trades": result.trades,
+        "daily": daily_returns(result.equity_curve),
+    }
+
+
+def _bootstrap(rows: list[dict], wf: WalkForwardConfig, gate: RiskGateConfig):
+    return trade_bootstrap(
+        trade_returns(rows, wf.initial_equity),
+        dd_limit_pct=gate.max_drawdown_pct,
+        ruin_floor_pct=RUIN_FLOOR_PCT,
+    )
 
 
 def window_returns(rows: list[dict]) -> list[float]:
@@ -261,6 +281,8 @@ def aggregate_window_rows(
         "sharpe": stitched,
         "profit_factor": profit_factor(all_pnls),
         "pct_profitable_windows": (profitable / n * 100.0) if n else 0.0,
+        # Daily VaR / CVaR over the non-overlapping windows (CR-12-01/02).
+        "var_cvar": var_cvar([d for r in rows[::stride] for d in r.get("daily", [])]),
         # Non-overlapping window returns are the samples: with few windows,
         # p-values and intervals are wide by design (CR-10-03 / CR-10-04).
         "significance_window_stride": stride,
@@ -380,10 +402,12 @@ def run_walk_forward(
     # Spot buy-and-hold-after-costs baseline over the same OOS windows.
     baseline_rows = []
     for _, _, ts, te in windows:
-        trades, _, metrics = buy_and_hold(bars[ts:te], wf)
-        baseline_rows.append({"metrics": metrics, "trades": trades})
+        trades, curve, metrics = buy_and_hold(bars[ts:te], wf)
+        baseline_rows.append({"metrics": metrics, "trades": trades, "daily": daily_returns(curve)})
     stride = independent_stride(wf)
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
+    # Stress scenarios (CR-12-04) run on the most recent OOS test slice.
+    last_test = bars[windows[-1][2] : windows[-1][3]]
     baseline["name"] = "spot-buy-and-hold-after-costs"
 
     variants_out = []
@@ -400,9 +424,8 @@ def run_walk_forward(
             rows = _window_metrics(bars, windows, variant, funding)
             row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
             row["name"] = variant.name
-            row["monte_carlo"] = trade_bootstrap(
-                trade_returns(rows, wf.initial_equity), dd_limit_pct=gate.max_drawdown_pct
-            )
+            row["monte_carlo"] = _bootstrap(rows, wf, gate)
+            row["stress"] = stress_test(last_test, variant.cfg, funding)
             rets = independent_returns(rows, stride)
             distinct.setdefault(tuple(round(r, 12) for r in rets), per_period_sharpe(rets))
             pending.append((row, rets))
@@ -419,13 +442,13 @@ def run_walk_forward(
             chosen = select_variant(bars[trs:tre], grid, funding)
             selections.append(chosen.name)
             result = run_backtest(bars[ts:te], chosen.cfg, funding)
-            rows.append({"metrics": result.metrics, "trades": result.trades})
+            rows.append(_result_row(result))
         row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
-        row["monte_carlo"] = trade_bootstrap(
-            trade_returns(rows, wf.initial_equity), dd_limit_pct=gate.max_drawdown_pct
-        )
+        row["monte_carlo"] = _bootstrap(rows, wf, gate)
+        # Stress the rule as it stands at the end: the last window's choice.
+        row["stress"] = stress_test(last_test, chosen.cfg, funding)
         # Select mode reports ONE rule (pick on train, freeze, test OOS); no
         # OOS result is compared across variants, so there is one trial and
         # the deflated Sharpe equals the probabilistic Sharpe vs 0.
@@ -574,6 +597,49 @@ def render_markdown(report: dict) -> str:
             f"| {mc['prob_drawdown_over_limit'] * 100:.1f}% (limit {mc['dd_limit_pct']:g}%) "
             f"| {_fmt_pct(fr['p5'])}..{_fmt_pct(fr['p95'])} |"
         )
+    lines += [
+        "",
+        f"Risk of ruin: share of paths whose equity falls below {100 - RUIN_FLOOR_PCT:g}% of the start.",
+        "",
+        "## Tail risk (daily returns over non-overlapping OOS windows)",
+        "",
+        "| Variant | Days | VaR 95% | CVaR 95% | VaR 99% | CVaR 99% | Worst day | P(ruin) |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for v in [report["baseline"]] + report["variants"]:
+        vc = v.get("var_cvar")
+        mc = v.get("monte_carlo") or {}
+        ruin = f"{mc['prob_ruin'] * 100:.1f}%" if "prob_ruin" in mc else "-"
+        if not vc:
+            lines.append(f"| {v['name']} | too few days | | | | | | {ruin} |")
+            continue
+        lines.append(
+            f"| {v['name']} | {vc['n']} | {_fmt_pct(vc['var_95'] * 100)} | {_fmt_pct(vc['cvar_95'] * 100)} "
+            f"| {_fmt_pct(vc['var_99'] * 100)} | {_fmt_pct(vc['cvar_99'] * 100)} "
+            f"| {_fmt_pct(vc['worst_day'] * 100)} | {ruin} |"
+        )
+    lines += [
+        "",
+        "## Stress scenarios (last OOS window; shock at the bar nearest the middle where the strategy holds a position)",
+        "",
+        "| Variant | Base | Crash -20% | Crash -35% | Flash -30% 24h | Pump +30% | Liquidations |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for v in report["variants"]:
+        st = v.get("stress")
+        if not st:
+            lines.append(f"| {v['name']} | window too short | | | | | |")
+            continue
+        if not st.get("in_position", True):
+            lines.append(f"| {v['name']} | {_fmt_pct(st['base_return_pct'])} | no position in window | | | | |")
+            continue
+        by = {s["scenario"]: s for s in st["scenarios"]}
+        cells = [
+            _fmt_pct(by[k]["return_pct"]) if k in by else "-"
+            for k in ("crash_-20pct", "crash_-35pct", "flash_-30pct_24h", "pump_+30pct")
+        ]
+        liq = sum(s["liquidations"] for s in st["scenarios"])
+        lines.append(f"| {v['name']} | {_fmt_pct(st['base_return_pct'])} | " + " | ".join(cells) + f" | {liq} |")
     lines.append("")
     lines.append("## Gate failure reasons")
     lines.append("")

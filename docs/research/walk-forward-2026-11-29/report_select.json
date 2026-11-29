@@ -30,6 +30,14 @@
     "sharpe": 0.6697172958168026,
     "profit_factor": 1.7548962776674892,
     "pct_profitable_windows": 57.57575757575758,
+    "var_cvar": {
+      "n": 957,
+      "var_95": 0.03595630888266663,
+      "var_99": 0.06081244275118655,
+      "cvar_95": 0.051303035067217735,
+      "cvar_99": 0.07765302103155647,
+      "worst_day": 0.1405009987439294
+    },
     "significance_window_stride": 1,
     "significance": {
       "n": 33,
@@ -65,6 +73,14 @@
       "sharpe": 0.01502610046951547,
       "profit_factor": 1.1521610087671348,
       "pct_profitable_windows": 45.45454545454545,
+      "var_cvar": {
+        "n": 957,
+        "var_95": 0.09352532311531114,
+        "var_99": 0.1621426628478972,
+        "cvar_95": 0.14227796872534376,
+        "cvar_99": 0.20997504426854752,
+        "worst_day": 0.2614155822913784
+      },
       "significance_window_stride": 1,
       "significance": {
         "n": 33,
@@ -142,7 +158,42 @@
           "p50": -85.30518377398565,
           "p95": 282.0399962109019
         },
-        "prob_drawdown_over_limit": 1.0
+        "prob_drawdown_over_limit": 1.0,
+        "ruin_floor_pct": 50.0,
+        "prob_ruin": 0.909
+      },
+      "stress": {
+        "in_position": true,
+        "shock_bar": 357,
+        "base_return_pct": 5.1424869646307325,
+        "base_max_drawdown_pct": 6.068389490967834,
+        "scenarios": [
+          {
+            "scenario": "crash_-20pct",
+            "return_pct": -16.692677345534335,
+            "max_drawdown_pct": 25.575367198971765,
+            "liquidations": 0
+          },
+          {
+            "scenario": "crash_-35pct",
+            "return_pct": -31.431668266330803,
+            "max_drawdown_pct": 38.74280497257262,
+            "liquidations": 0
+          },
+          {
+            "scenario": "flash_-30pct_24h",
+            "return_pct": -25.904826452578554,
+            "max_drawdown_pct": 33.80526575715492,
+            "liquidations": 0
+          },
+          {
+            "scenario": "pump_+30pct",
+            "return_pct": 39.413117223293106,
+            "max_drawdown_pct": 4.186209440362376,
+            "liquidations": 0
+          }
+        ],
+        "worst_return_pct": -31.431668266330803
       },
       "deflated_sharpe": {
         "sharpe_per_period": 0.004307849115150378,

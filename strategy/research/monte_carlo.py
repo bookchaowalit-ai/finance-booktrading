@@ -35,17 +35,20 @@ def max_drawdown_pct(equity: Sequence[float]) -> float:
     return worst
 
 
-def _path_stats(trade_returns: Sequence[float]) -> tuple[float, float]:
+def _path_stats(trade_returns: Sequence[float]) -> tuple[float, float, float]:
+    """(max drawdown %, final return %, lowest equity as a fraction of start)."""
     equity = 1.0
     peak = 1.0
     worst = 0.0
+    low = 1.0
     for r in trade_returns:
         equity = max(0.0, equity * (1.0 + r))
         peak = max(peak, equity)
+        low = min(low, equity)
         worst = max(worst, (peak - equity) / peak * 100.0)
         if equity == 0.0:
             break
-    return worst, (equity - 1.0) * 100.0
+    return worst, (equity - 1.0) * 100.0, low
 
 
 def _percentile(sorted_values: Sequence[float], q: float) -> float:
@@ -65,20 +68,29 @@ def trade_bootstrap(
     n_sims: int = 1000,
     seed: int = 0,
     dd_limit_pct: float = 25.0,
+    ruin_floor_pct: float = 50.0,
 ) -> dict | None:
-    """Bootstrap the drawdown distribution. None below 2 trades or on bad input."""
+    """Bootstrap the drawdown distribution. None below 2 trades or on bad input.
+
+    ``prob_ruin`` (CR-12-09) is the share of paths whose equity ever falls
+    below ``1 - ruin_floor_pct / 100`` of the start (default: half lost).
+    """
     n = len(trade_returns)
     if n < MIN_TRADES or n_sims < 1 or not all(math.isfinite(r) for r in trade_returns):
         return None
     rng = random.Random(seed)
+    floor = 1.0 - ruin_floor_pct / 100.0
     dds = []
     finals = []
+    ruined = 0
     for _ in range(n_sims):
         path = [rng.choice(trade_returns) for _ in range(n)]
-        dd, final = _path_stats(path)
+        dd, final, low = _path_stats(path)
         dds.append(dd)
         finals.append(final)
-    observed_dd, observed_final = _path_stats(trade_returns)
+        if low < floor:
+            ruined += 1
+    observed_dd, observed_final, _ = _path_stats(trade_returns)
     dds.sort()
     finals.sort()
     return {
@@ -99,4 +111,6 @@ def trade_bootstrap(
             "p95": _percentile(finals, 95),
         },
         "prob_drawdown_over_limit": sum(1 for d in dds if d > dd_limit_pct) / n_sims,
+        "ruin_floor_pct": ruin_floor_pct,
+        "prob_ruin": ruined / n_sims,
     }

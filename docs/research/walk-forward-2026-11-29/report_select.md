@@ -29,6 +29,21 @@ p (t) is corrected for lag-1 autocorrelation between windows; p (iid) is not.
 |---|---|---|---|---|---|---|---|
 | select-best-on-train | 398 | 96.27% | 95.69% | 99.68% | 99.90% | 100.0% (limit 25%) | -99.41%..282.04% |
 
+Risk of ruin: share of paths whose equity falls below 50% of the start.
+
+## Tail risk (daily returns over non-overlapping OOS windows)
+
+| Variant | Days | VaR 95% | CVaR 95% | VaR 99% | CVaR 99% | Worst day | P(ruin) |
+|---|---|---|---|---|---|---|---|
+| spot-buy-and-hold-after-costs | 957 | 3.60% | 5.13% | 6.08% | 7.77% | 14.05% | - |
+| select-best-on-train | 957 | 9.35% | 14.23% | 16.21% | 21.00% | 26.14% | 90.9% |
+
+## Stress scenarios (last OOS window; shock at the bar nearest the middle where the strategy holds a position)
+
+| Variant | Base | Crash -20% | Crash -35% | Flash -30% 24h | Pump +30% | Liquidations |
+|---|---|---|---|---|---|---|
+| select-best-on-train | 5.14% | -16.69% | -31.43% | -25.90% | 39.41% | 0 |
+
 ## Gate failure reasons
 
 - `select-best-on-train`: median OOS return -1.78% does not beat spot baseline 1.66%; max drawdown 55.08% exceeds limit 25.00%

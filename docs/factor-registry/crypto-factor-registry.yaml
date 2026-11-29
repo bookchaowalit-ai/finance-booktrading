@@ -1455,10 +1455,15 @@ factors:
   markets: *id001
   threshold: '-'
   validation: risk tests + stress scenarios
-  evidence: []
-  status: 0
-  status_label: none
-  gap: missing
+  evidence:
+  - strategy/research/risk_metrics.py
+  - strategy/research/tests/risk_metrics_test.py
+  - strategy/research/walk_forward.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'research strategy only (walk-forward OOS daily returns); no live or paper position VaR for the grid bots; no limit enforced'
+
 - id: CR-12-02
   domain: 12 Risk Management
   factor: CVaR
@@ -1467,10 +1472,15 @@ factors:
   markets: *id001
   threshold: '-'
   validation: risk tests + stress scenarios
-  evidence: []
-  status: 0
-  status_label: none
-  gap: missing
+  evidence:
+  - strategy/research/risk_metrics.py
+  - strategy/research/tests/risk_metrics_test.py
+  - strategy/research/walk_forward.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'research strategy only; no CVaR on live or paper positions; no limit enforced'
+
 - id: CR-12-03
   domain: 12 Risk Management
   factor: Drawdown
@@ -1506,12 +1516,15 @@ factors:
   validation: risk tests + stress scenarios
   evidence:
   - strategy/research/tests/futures_backtest_test.py
-  status: 0
-  status_label: none
-  gap: only a synthetic futures crash test; no multi-regime or portfolio stress set
+  - strategy/research/risk_metrics.py
+  - strategy/research/tests/risk_metrics_test.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'shock scenarios on the research strategy only (one bar, last OOS window); the report shows the target missed (5x variants liquidated); no portfolio or grid-bot stress set'
   status_by_market:
-    crypto_perp: 3
-    crypto_spot: 0
+    crypto_perp: 4
+    crypto_spot: 4
 - id: CR-12-05
   domain: 12 Risk Management
   factor: Leverage
@@ -1583,10 +1596,14 @@ factors:
   markets: *id001
   threshold: '-'
   validation: risk tests + stress scenarios
-  evidence: []
-  status: 0
-  status_label: none
-  gap: missing
+  evidence:
+  - strategy/research/monte_carlo.py
+  - strategy/research/tests/risk_metrics_test.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'bootstrap of research-strategy trades only (i.i.d.); floor fixed at 50% of the start; grid bots not covered'
+
 - id: CR-12-10
   domain: 12 Risk Management
   factor: Counterparty Risk

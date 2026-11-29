@@ -299,6 +299,28 @@ class SignificanceInReportTest(unittest.TestCase):
             self.assertIn("p95", mc["drawdown_pct"])
             self.assertEqual(mc["dd_limit_pct"], RiskGateConfig().max_drawdown_pct)
 
+    def test_rows_carry_tail_risk_and_stress(self):
+        for mode in ("fixed", "select"):
+            report = run_walk_forward(
+                self.bars, self.wf, RiskGateConfig(), mode=mode, grid=small_grid(self.wf)
+            )
+            self.assertIn("var_cvar", report["baseline"])
+            for v in report["variants"]:
+                st = v["stress"]
+                self.assertIsNotNone(st)
+                if not st["in_position"]:
+                    continue
+                self.assertEqual(
+                    [x["scenario"] for x in st["scenarios"]],
+                    ["crash_-20pct", "crash_-35pct", "flash_-30pct_24h", "pump_+30pct"],
+                )
+                vc = v["var_cvar"]
+                if vc is not None:
+                    self.assertGreaterEqual(vc["cvar_95"], vc["var_95"])
+                mc = v["monte_carlo"]
+                if mc is not None:
+                    self.assertIn("prob_ruin", mc)
+
     def test_json_report_is_strict_json(self):
         import json
 
