@@ -6,8 +6,9 @@ Binance USDⓈ-M perpetuals (paper and testnet only) and Polymarket (paper only)
 Each factor is mapped to the code, tests and docs that cover it.
 
 The universal framework has 25 audit domains with 10 factors each. The framework listed only 9 for
-Money Management, so one was added (`CR-13-10`). Equity fundamentals do not apply to tokens, so
-domain 03 holds token fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 256.
+Money Management, so one was added (`CR-13-10`), and the kill switch is split into halt (`CR-25-06`)
+and reset (`CR-25-11`). Equity fundamentals do not apply to tokens, so domain 03 holds token
+fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of which 2 are `n/a`.
 
 ## Fields
 
@@ -27,10 +28,12 @@ domain 03 holds token fundamentals instead. `CX` adds 6 crypto-specific factors.
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 355 / 1280 (28%).** 57 factors are tested or better, 86 have nothing, and none is live (5),
-because the bot is halted in capital-protection mode.
+**Score 352 / 1275 (28%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+54 factors are tested or better and 84 have nothing. No factor is at 5: nothing here is evidenced as
+monitored on a live run. The Polymarket paper bot is halted by its kill switch; the current live state
+of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
-`status` is the lowest status across the factor's markets. Where markets differ, `status_by_market`
+`status` is the lowest status across the factor's `markets`; `n/a` factors are left out of the score. Where markets differ, `status_by_market`
 gives each one; for example the kill switch is validated (4) on the Polymarket paper bot only.
 
 | Domain | Factors | Avg status (0–5) | Tested+ | None |
@@ -41,17 +44,17 @@ gives each one; for example the kill switch is validated (4) on the Polymarket p
 | 04 Technical Analysis | 10 | 1.3 | 2 | 4 |
 | 05 Quantitative Factors | 10 | 0.6 | 0 | 6 |
 | 06 Market Microstructure | 10 | 1.0 | 1 | 5 |
-| 07 Sentiment Analysis | 10 | 1.3 | 1 | 4 |
+| 07 Sentiment Analysis | 9 | 1.4 | 1 | 3 |
 | 08 Intermarket Analysis | 10 | 1.0 | 0 | 4 |
 | 09 Strategy Design | 10 | 2.3 | 5 | 0 |
 | 10 Statistical Validation | 10 | 0.6 | 1 | 7 |
 | 11 Backtesting | 10 | 2.2 | 6 | 2 |
-| 12 Risk Management | 10 | 1.3 | 3 | 4 |
+| 12 Risk Management | 10 | 1.1 | 2 | 4 |
 | 13 Money Management | 10 | 1.9 | 2 | 0 |
 | 14 Portfolio Management | 10 | 0.6 | 0 | 6 |
-| 15 Performance Analytics | 10 | 1.7 | 3 | 3 |
-| 16 Execution Management | 10 | 1.9 | 5 | 2 |
-| 17 Transaction Economics | 10 | 1.1 | 3 | 5 |
+| 15 Performance Analytics | 10 | 1.5 | 2 | 3 |
+| 16 Execution Management | 10 | 1.8 | 4 | 2 |
+| 17 Transaction Economics | 9 | 1.2 | 3 | 4 |
 | 18 Data Engineering | 10 | 2.3 | 4 | 0 |
 | 19 AI & Machine Learning | 10 | 0.7 | 0 | 6 |
 | 20 Trading Engineering | 10 | 2.5 | 5 | 0 |
@@ -59,12 +62,12 @@ gives each one; for example the kill switch is validated (4) on the Polymarket p
 | 22 Security | 10 | 1.6 | 2 | 2 |
 | 23 Regulation & Compliance | 10 | 0.7 | 1 | 5 |
 | 24 Trading Psychology | 10 | 1.0 | 1 | 5 |
-| 25 Governance & Operations | 10 | 1.8 | 3 | 1 |
+| 25 Governance & Operations | 11 | 1.8 | 3 | 1 |
 | CX Crypto-specific | 6 | 2.2 | 2 | 0 |
 
-Strongest: trading engineering, data engineering, execution and backtesting. The kill switch
-(`CR-25-06`) and drawdown limit (`CR-12-03`) reach 4 only on the Polymarket paper bot, where the
-kill switch fired at a 15.84% drawdown; grid and futures are at most tested.
+Strongest: trading engineering, data engineering, execution and backtesting. The kill-switch
+halt (`CR-25-06`) and drawdown limit (`CR-12-03`) reach 4 only on the Polymarket paper bot, where the
+kill switch fired at a 15.84% drawdown; on grid and futures they are at most tested.
 Weakest: statistical validation, portfolio, macro, quant factors and ML.
 
 ## Research gaps, in order
