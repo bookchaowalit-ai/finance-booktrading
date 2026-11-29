@@ -1671,14 +1671,14 @@ factors:
   data_source: balance
   markets:
   - crypto_perp
-  threshold: 'measured after entry by the watchdog, from testnet position data only'
+  threshold: 'after entry: the watchdog closes the position and halts when 0 < buffer <= min_liquidation_buffer_pct (default 10%); no pre-entry limit; testnet data only'
   validation: sizing tests
   evidence:
   - strategy/app/futures_bot.py
   - strategy/tests/test_futures_safety.py
   status: 2
   status_label: implemented
-  gap: _open_position sends the order first; no pre-entry buffer guard; buffer data is from testnet, never mainnet
+  gap: _open_position sends the order first, so there is no pre-entry buffer guard; tests cover the buffer calculation, not the close-and-halt path; buffer data is from testnet, never mainnet
 - id: CR-13-08
   domain: 13 Money Management
   factor: Capital Allocation
@@ -3288,17 +3288,18 @@ factors:
   markets:
   - polymarket
   - crypto_spot
-  threshold: 'Polymarket: configured token required (fails closed); spot: token checked only when AUTH_TOKEN is set'
+  threshold: 'Polymarket: configured token required (fails closed); spot: token required when AUTH_TOKEN is set or ENVIRONMENT=production'
   validation: evidence review
   evidence:
   - strategy/infrastructure/api/app.py
   - strategy/tests/test_safety_reset_auth.py
-  status: 2
-  status_label: implemented
-  gap: 'spot POST /api/risk/reset uses auth_required, which allows anonymous calls when AUTH_TOKEN is unset, and has no test; Polymarket reset fails closed and is tested; neither checks readiness criteria; futures has no reset route'
+  - strategy/tests/test_route_access_matrix.py
+  status: 3
+  status_label: tested
+  gap: 'spot POST /api/risk/reset (auth_required) allows anonymous calls when AUTH_TOKEN is unset outside ENVIRONMENT=production, and no test covers that dev-mode case; with a token set it rejects missing or wrong tokens (route access matrix); neither reset checks readiness criteria; futures has no reset route'
   status_by_market:
     polymarket: 3
-    crypto_spot: 2
+    crypto_spot: 3
 - id: CR-CX-01
   domain: CX Crypto-specific
   factor: Tokenomics
@@ -3323,9 +3324,12 @@ factors:
   evidence:
   - strategy/app/market_intel/evm_provider.py
   - strategy/tests/test_evm_provider.py
+  - strategy/tests/test_onchain_stream.py
+  - strategy/tests/test_solana_lake_preflight.py
+  - strategy/docs/EVM-SELL-EVENT-CONTRACT.md
   status: 2
   status_label: implemented
-  gap: tests cover EVM provider retries, merging and safety; writing events to the lake and Solana are not covered
+  gap: 'Solana: stream-to-writer and local lake write/restore are tested (cloud landing not checked); EVM: providers are tested but there is no EVM lake writer in phase one (contract doc)'
 - id: CR-CX-03
   domain: CX Crypto-specific
   factor: Exchange Risk
@@ -3374,7 +3378,7 @@ factors:
   data_source: exchanges, chains
   markets:
   - crypto_perp
-  threshold: buffer measured after entry by the watchdog
+  threshold: 'watchdog closes and halts when 0 < buffer <= min_liquidation_buffer_pct (default 10%)'
   validation: market-specific tests
   evidence:
   - strategy/app/futures_bot.py

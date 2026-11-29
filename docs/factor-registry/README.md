@@ -23,13 +23,13 @@ fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of 
 | `status` | 0 none · 1 designed/documented · 2 implemented · 3 tested · 4 validated with recorded evidence · 5 live and monitored |
 | `gap` | what is missing |
 
-## Snapshot 2026-11-29 (origin/main `db17545`, review round 4 applied)
+## Snapshot 2026-11-29 (origin/main `db17545`, review rounds 4–5 applied)
 
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 340 / 1275 (27%)** over 255 scored factors (2 more are marked `n/a` and not scored).
-47 factors are tested or better and 86 have nothing. No factor is at 5: nothing here is evidenced as
+**Score 341 / 1275 (27%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+48 factors are tested or better and 86 have nothing. No factor is at 5: nothing here is evidenced as
 monitored on a live run. The latest recorded Polymarket paper-bot state is halted by its kill switch (`docs/EVIDENCE_LOG.md`, 2026-08-11, a local Redis reconstruction, not a check of a deployment); the current live state
 of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
@@ -62,7 +62,7 @@ gives each one; for example the kill switch is validated (4) on the Polymarket p
 | 22 Security | 10 | 1.6 | 2 | 2 |
 | 23 Regulation & Compliance | 10 | 0.7 | 1 | 5 |
 | 24 Trading Psychology | 10 | 1.0 | 1 | 5 |
-| 25 Governance & Operations | 11 | 1.7 | 2 | 1 |
+| 25 Governance & Operations | 11 | 1.8 | 3 | 1 |
 | CX Crypto-specific | 6 | 1.8 | 0 | 0 |
 
 Strongest: trading engineering, data engineering, execution and backtesting. The kill-switch
@@ -88,8 +88,9 @@ Polymarket bot; the spot grid and perpetuals have no equivalent gate yet). Closi
 8. `CR-21-08`: the README claims daily backups, but no backup job is in the repository (backups are a project Gate 4 item).
 9. `CR-20-03`: the Go `TradeHandler.PlaceOrder` path does not pass the Python pre-trade risk check.
 10. `CR-12-07`: the 10% per-asset cap is declared but not enforced.
-11. `CR-25-11`: the spot `POST /api/risk/reset` allows anonymous calls when `AUTH_TOKEN` is unset
-    (the Polymarket reset fails closed); make it fail closed and test it.
+11. `CR-25-11`: outside `ENVIRONMENT=production`, the spot `POST /api/risk/reset` allows anonymous
+    calls when `AUTH_TOKEN` is unset (the Polymarket reset always fails closed); make it fail closed
+    and test that case.
 
 ## Known gaps in this registry
 
@@ -103,6 +104,16 @@ instead of in further rewrite rounds:
 - Review round 4 (2026-11-29) is applied in the rows: `CR-12-04`, `CR-12-06`, `CR-13-07`, `CR-16-04`,
   `CR-16-05`, `CR-25-11` and `CR-CX-02` were narrowed or lowered, and the Gate 3 note above is scoped.
   `CR-12-04` thresholds now say `target:` where nothing enforces them; other rows may still mix the two.
+- Review round 5 (2026-11-29): `CR-25-11`, `CR-13-07`, `CR-CX-06` and `CR-CX-02` are fixed in the rows.
+  Still open, not yet reflected in the rows:
+  - The score credits some markets without evidence for them: for example `CR-20-07` gives spot and perp 3
+    from a Polymarket-only test, and `CR-13-09` cites a Polymarket test without listing Polymarket.
+  - `CR-13-01`: the 1% limit is order notional on the spot grid but loss-at-stop budget on futures.
+  - `CR-01-05`: the 5,000 USD liquidity veto runs in the on-chain scanner, not as a CEX order gate.
+  - `CR-01-08` / `CR-06-03`: the cited cross-exchange arb code measures inter-venue price gaps, not quoted
+    bid–ask spread.
+  - P3: `CR-CX-04` funding signal feeds the spot paper grid, not the perp bot; `CR-13-06` misses the
+    30 THB reserve that RealGrid already enforces.
 
 ## Keeping it current
 
