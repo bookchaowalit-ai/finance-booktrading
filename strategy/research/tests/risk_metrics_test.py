@@ -38,6 +38,20 @@ class DailyReturnsTest(unittest.TestCase):
         self.assertAlmostEqual(rets[0], 99.0 / 105.0 - 1.0)
         self.assertAlmostEqual(rets[1], 120.0 / 99.0 - 1.0)
 
+    def test_first_day_uses_start_equity(self):
+        curve = [(0, 90.0), (HOUR, 95.0), (DAY + HOUR, 99.0)]
+        rets = daily_returns(curve, start_equity=100.0)
+        self.assertAlmostEqual(rets[0], 95.0 / 100.0 - 1.0)
+        self.assertEqual(len(rets), 2)
+
+    def test_gaps_are_not_counted_as_one_day(self):
+        curve = [(0, 100.0), (DAY, 110.0), (3 * DAY, 90.0), (4 * DAY, 99.0)]
+        rets = daily_returns(curve)
+        # day 1 -> day 3 skips day 2, so only 0->1 and 3->4 count.
+        self.assertEqual(len(rets), 2)
+        self.assertAlmostEqual(rets[0], 0.1)
+        self.assertAlmostEqual(rets[1], 0.1)
+
     def test_short_or_zero_curves(self):
         self.assertEqual(daily_returns([]), [])
         self.assertEqual(daily_returns([(0, 100.0)]), [])

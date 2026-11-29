@@ -26,8 +26,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from itertools import pairwise
 from dataclasses import dataclass
+from itertools import pairwise
 
 from futures_backtest import Bar, StrategyConfig, max_drawdown_pct, run_backtest
 
@@ -41,17 +41,26 @@ MIN_STRESS_BARS = 10
 # ---------------------------------------------------------------------------
 
 
-def daily_returns(equity_curve: Sequence) -> list[float]:
-    """Close-to-close daily returns from ``[(time_ms, equity), ...]``."""
+def daily_returns(equity_curve: Sequence, start_equity: float | None = None) -> list[float]:
+    """Close-to-close daily returns from ``[(time_ms, equity), ...]``.
+
+    ``start_equity`` is the equity before the first bar: the first day's
+    return is measured from it. Only consecutive UTC days count; a return
+    across a missing day is not a daily return and is skipped.
+    """
     last_by_day: dict[int, float] = {}
     for t, eq in equity_curve:
         last_by_day[int(t) // DAY_MS] = float(eq)
-    closes = [last_by_day[d] for d in sorted(last_by_day)]
+    days = sorted(last_by_day)
+    points = [(d, last_by_day[d]) for d in days]
+    if start_equity is not None and points:
+        points.insert(0, (days[0] - 1, float(start_equity)))
     out = []
-    for prev, cur in pairwise(closes):
+    for (d0, prev), (d1, cur) in pairwise(points):
         if prev <= 0.0:
             break  # ruined: no further returns
-        out.append(cur / prev - 1.0)
+        if d1 - d0 == 1:
+            out.append(cur / prev - 1.0)
     return out
 
 

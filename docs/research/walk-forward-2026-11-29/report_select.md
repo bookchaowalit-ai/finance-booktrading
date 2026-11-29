@@ -16,7 +16,7 @@
 
 Deflated Sharpe corrects for 1 OOS-compared trial(s) (grid of 90). Samples: every 1. window (non-overlapping). Significance gate: max p off, min deflated Sharpe P off. Few windows give wide intervals; treat a non-significant result as unproven, not as zero edge.
 
-p (t) is corrected for lag-1 autocorrelation between windows; p (iid) is not.
+p (t) and the Sharpe CI are corrected for lag-1 autocorrelation between windows; p (iid) and p (bootstrap) assume independent windows and overstate the evidence when it is positive.
 
 | Variant | t | p (t) | p (iid) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |
 |---|---|---|---|---|---|---|---|
@@ -35,8 +35,8 @@ Risk of ruin: share of paths whose equity falls below 50% of the start.
 
 | Variant | Days | VaR 95% | CVaR 95% | VaR 99% | CVaR 99% | Worst day | P(ruin) |
 |---|---|---|---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 957 | 3.60% | 5.14% | 6.08% | 7.84% | 14.05% | - |
-| select-best-on-train | 957 | 9.35% | 14.24% | 16.21% | 21.19% | 26.14% | 86.0% |
+| spot-buy-and-hold-after-costs | 990 | 3.61% | 5.19% | 6.05% | 7.78% | 14.05% | - |
+| select-best-on-train | 990 | 9.24% | 14.08% | 15.95% | 21.04% | 26.14% | 86.0% |
 
 ## Stress scenarios (last OOS window; shock at the bar nearest the middle where the strategy holds a position)
 

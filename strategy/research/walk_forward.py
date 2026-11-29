@@ -210,15 +210,16 @@ def _window_metrics(
     rows = []
     for _, _, ts, te in windows:
         result = run_backtest(bars[ts:te], variant.cfg, funding)
-        rows.append(_result_row(result))
+        rows.append(_result_row(result, variant.cfg.initial_equity))
     return rows
 
 
-def _result_row(result) -> dict:
+def _result_row(result, initial_equity: float) -> dict:
     return {
+        "initial_equity": initial_equity,
         "metrics": result.metrics,
         "trades": result.trades,
-        "daily": daily_returns(result.equity_curve),
+        "daily": daily_returns(result.equity_curve, start_equity=initial_equity),
     }
 
 
@@ -248,7 +249,8 @@ def trade_returns(rows: list[dict], initial_equity: float) -> list[float]:
     window's starting equity, in time order (Monte Carlo input, CR-11-07)."""
     out = []
     for r in rows:
-        equity = initial_equity  # each window starts fresh
+        # Each window starts fresh with the variant's own starting equity.
+        equity = r.get("initial_equity", initial_equity)
         for t in r["trades"]:
             net = t.pnl - t.fees - t.funding_paid
             # Positions are sized on the equity before entry, so that is
@@ -329,6 +331,8 @@ def _significance_reasons(report_row: dict, gate: RiskGateConfig) -> list[str]:
     if not sig.get("valid", False):
         return ["significance unavailable (non-finite returns)"]
     reasons = []
+    if not sig.get("mean", 0.0) > 0.0:
+        reasons.append("mean window return is not positive")
     n_eff = sig.get("effective_n")
     n_eff = sig.get("n", 0) if n_eff is None else n_eff
     if n_eff < MIN_GATE_SAMPLES:
@@ -340,8 +344,6 @@ def _significance_reasons(report_row: dict, gate: RiskGateConfig) -> list[str]:
         if not _finite(p):
             reasons.append("significance unavailable (no p-value)")
         else:
-            if not sig.get("mean", 0.0) > 0.0:
-                reasons.append("mean window return is not positive")
             if p > gate.max_p_value:
                 reasons.append(f"mean window return not significant: p {p:.3f} > {gate.max_p_value:.3f}")
     if gate.min_deflated_sharpe_prob is not None:
@@ -418,7 +420,14 @@ def run_walk_forward(
         t = trades[0]
         after_sale = wf.initial_equity + t.pnl - t.fees
         daily_curve = [*curve[:-1], (curve[-1][0], after_sale)]
-        baseline_rows.append({"metrics": metrics, "trades": trades, "daily": daily_returns(daily_curve)})
+        baseline_rows.append(
+            {
+                "metrics": metrics,
+                "trades": trades,
+                "initial_equity": wf.initial_equity,
+                "daily": daily_returns(daily_curve, start_equity=wf.initial_equity),
+            }
+        )
     stride = independent_stride(wf)
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
     # Stress scenarios (CR-12-04) run on the most recent OOS test slice.
@@ -459,7 +468,7 @@ def run_walk_forward(
             chosen = select_variant(bars[trs:tre], grid, funding)
             selections.append(chosen.name)
             result = run_backtest(bars[ts:te], chosen.cfg, funding)
-            rows.append(_result_row(result))
+            rows.append(_result_row(result, chosen.cfg.initial_equity))
         row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
@@ -576,7 +585,8 @@ def render_markdown(report: dict) -> str:
         f"min deflated Sharpe P {_gate_txt(report['gate'].get('min_deflated_sharpe_prob'))}. "
         "Few windows give wide intervals; treat a non-significant result as unproven, not as zero edge.",
         "",
-        "p (t) is corrected for lag-1 autocorrelation between windows; p (iid) is not.",
+        "p (t) and the Sharpe CI are corrected for lag-1 autocorrelation between windows; "
+        "p (iid) and p (bootstrap) assume independent windows and overstate the evidence when it is positive.",
         "",
         "| Variant | t | p (t) | p (iid) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |",
         "|---|---|---|---|---|---|---|---|",

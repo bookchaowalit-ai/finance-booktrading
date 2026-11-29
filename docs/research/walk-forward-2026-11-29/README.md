@@ -14,12 +14,13 @@ Research only, not investment advice. Read-only tooling: public market data, no 
   variant (`ema20/50-adx20`, spot-style) has p 0.15, Sharpe CI -0.12..1.90 and a deflated Sharpe
   probability of 0.28. Monte Carlo over its 298 trades: drawdown p95 43.7%, P(drawdown > 25%) = 55%.
 - Buy-and-hold after costs over the same windows: median window return +1.66%, Sharpe 0.67, p 0.28.
-- Tail risk (daily returns over the 33 windows, 957 days): the train-selected rule has VaR 95% 9.35%,
-  CVaR 95% 14.24%, VaR 99% 16.21%, worst day -26.1%, and an 86% risk of ruin (equity below half the start
-  in the bootstrap). Buy-and-hold (after the exit fee and slippage): VaR 95% 3.60%, CVaR 95% 5.14%. The best fixed variant: VaR 95% 1.87%,
-  CVaR 95% 3.03%, risk of ruin 0.6%.
+- Tail risk (daily returns over the 33 windows, 990 days, first day measured from the starting equity):
+  the train-selected rule has VaR 95% 9.24%, CVaR 95% 14.08%, VaR 99% 15.95%, worst day -26.1%, and an 86%
+  risk of ruin (equity below half the start in the bootstrap). Buy-and-hold (after the exit fee and
+  slippage): VaR 95% 3.61%, CVaR 95% 5.19%. The best fixed variant: VaR 95% 1.84%, CVaR 95% 2.99%, risk of
+  ruin 0.6%.
 - Stress (last OOS window, shock while holding a position): the best fixed variant (spot-style) loses
-  16.7% in a -20% crash and 31.4% in a -35% crash. Every 5x futures variant is liquidated (-100%) in all
+  16.7% in a -20% crash and 31.4% in a -35% crash. Every 5x futures variant is liquidated once (about -100%, fees take it slightly below) in all
   three crash scenarios; 36 of 90 variants liquidate in at least one scenario.
 - Lag-1 autocorrelation between windows is slightly negative for these rows, so the corrected and plain
   p-values are equal here.

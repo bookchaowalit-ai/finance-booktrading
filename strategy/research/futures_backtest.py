@@ -376,6 +376,8 @@ def run_backtest(
 
     def open_position(side, price_raw, time_ms):
         nonlocal cash, pos
+        if cash <= 0.0:
+            return  # ruined (e.g. liquidated with fees): no capital to trade
         if side == 1:
             fill = buy_price(price_raw)
         else:

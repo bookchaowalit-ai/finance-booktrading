@@ -215,6 +215,22 @@ class LiquidationTest(unittest.TestCase):
 
 
 class SpotLeverageTest(unittest.TestCase):
+    def test_no_new_position_after_ruin(self):
+        # Liquidated with fees -> cash <= 0: the engine must not open again.
+        bars = [mkbar(0, 100, 101, 99, 100), mkbar(1, 100, 102, 100, 101), mkbar(2, 102, 103, 101, 102)]
+        bars.append(mkbar(3, 101, 102, 60, 60))
+        bars += [mkbar(4 + i, 60 - i, 61 - i, 58 - i, 59 - i) for i in range(6)]
+        bars += [mkbar(10 + i, 54 + 3 * i, 56 + 3 * i, 53 + 3 * i, 55 + 3 * i) for i in range(6)]
+        cfg = StrategyConfig(
+            ema_fast=1, ema_slow=2, adx_period=1, adx_threshold=0.0, mode="long_short",
+            instrument="futures", leverage=5, taker_fee_bps=5.0, slippage_bps=0.0,
+            maintenance_margin_rate=0.005, initial_equity=10000.0,
+        )
+        result = run_backtest(bars, cfg)
+        self.assertEqual(result.metrics["num_liquidations"], 1)
+        self.assertTrue(all(t.qty > 0 for t in result.trades))
+        self.assertEqual(result.trades[-1].reason, "liquidated")
+
     def test_spot_ignores_leverage(self):
         from data import load_csv
 

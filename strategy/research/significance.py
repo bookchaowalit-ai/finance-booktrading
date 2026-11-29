@@ -176,14 +176,24 @@ def _sharpe_se(sr: float, n: float, skew: float, kurtosis: float) -> float:
     return math.sqrt(max(inner, 0.0) / (n - 1))
 
 
-def sharpe_ci(returns: Sequence[float], periods_per_year: float, confidence: float = 0.95) -> dict | None:
-    """Annualized Sharpe with a skew/kurtosis-aware CI. None below 3 samples."""
+def sharpe_ci(
+    returns: Sequence[float],
+    periods_per_year: float,
+    confidence: float = 0.95,
+    effective_n: float | None = None,
+) -> dict | None:
+    """Annualized Sharpe with a skew/kurtosis-aware CI. None below 3 samples.
+
+    ``effective_n`` (autocorrelation-adjusted) widens the interval when the
+    samples are positively correlated.
+    """
     n = len(returns)
     if n < 3:
         return None
     sr = _per_period_sharpe(returns)
     skew, kurt = _skew_kurtosis(returns)
-    se = _sharpe_se(sr, n, skew, kurt)
+    n_se = n if effective_n is None else max(2.0, min(float(n), effective_n))
+    se = _sharpe_se(sr, n_se, skew, kurt)
     z = _NORMAL.inv_cdf(0.5 + confidence / 2.0)
     scale = math.sqrt(periods_per_year)
     return {
@@ -344,7 +354,10 @@ def summarize(
         "lag1_autocorr": t["lag1_autocorr"],
         "effective_n": t["effective_n"],
         "bootstrap_p_value": bootstrap_mean_pvalue(returns, n_boot, seed),
-        "sharpe_ci": sharpe_ci(returns, periods_per_year),
+        "sharpe_ci": sharpe_ci(returns, periods_per_year, effective_n=t["effective_n"]),
+        # The bootstrap resamples windows independently; with positive
+        # autocorrelation it overstates the evidence (use p_value instead).
+        "bootstrap_assumes_iid": t["lag1_autocorr"] > 0.0,
         "win_rate": wins / n if n else 0.0,
         "win_rate_ci": [low, high],
     }

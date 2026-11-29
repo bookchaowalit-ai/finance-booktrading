@@ -180,6 +180,16 @@ class RobustnessTest(unittest.TestCase):
         self.assertGreater(out["p_value"], out["p_value_iid"])
         self.assertLess(out["effective_n"], out["n"])
 
+    def test_autocorrelation_widens_sharpe_ci(self):
+        regimes = [0.02, -0.005, 0.03, 0.01, -0.01]
+        rets = [r + 1e-6 * i for r in regimes for i in range(8)]
+        out = summarize(rets, periods_per_year=12, n_boot=50, seed=0)
+        from significance import sharpe_ci
+
+        iid = sharpe_ci(rets, 12)
+        self.assertGreater(out["sharpe_ci"]["high"] - out["sharpe_ci"]["low"], iid["high"] - iid["low"])
+        self.assertTrue(out["bootstrap_assumes_iid"])
+
     def test_negative_autocorrelation_is_not_rewarded(self):
         rets = [0.02, -0.01] * 10
         out = summarize(rets, periods_per_year=12, n_boot=50, seed=0)

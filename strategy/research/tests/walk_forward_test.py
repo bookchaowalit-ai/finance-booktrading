@@ -353,6 +353,23 @@ class SignificanceInReportTest(unittest.TestCase):
         self.assertEqual(verdict["verdict"], "FAIL")
         self.assertIn("too few", "; ".join(verdict["reasons"]))
 
+    def test_monte_carlo_uses_each_variants_own_equity(self):
+        from futures_backtest import Trade
+        from walk_forward import trade_returns
+
+        t = Trade(0, 1, "long", 1.0, 1.0, 1.0, 100.0, 0.0, 0.0, "signal_exit")
+        rows = [{"trades": [t], "initial_equity": 1000.0}]
+        self.assertAlmostEqual(trade_returns(rows, 10000.0)[0], 0.1)
+
+    def test_dsr_only_gate_still_requires_positive_mean(self):
+        from significance import deflated_sharpe
+
+        rets = [-0.01 - 1e-4 * i for i in range(12)]
+        row = self._row(rets)
+        row["deflated_sharpe"] = {"probability": 0.99}
+        verdict = evaluate_gate(row, self._row([0.0] * 12), self._gate(max_p_value=None, min_deflated_sharpe_prob=0.5))
+        self.assertIn("not positive", "; ".join(verdict["reasons"]))
+
     def test_json_report_is_strict_json(self):
         import json
 
