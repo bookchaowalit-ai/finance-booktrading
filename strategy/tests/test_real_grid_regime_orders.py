@@ -408,6 +408,7 @@ async def test_cancel_intent_is_saved_before_the_request():
 
     async def save(symbol):
         seen["marked_at_save"] = "b1" in bot._uncertain(symbol)
+        return True
 
     async def cancel(symbol, oid, close_journal=False):
         seen["saved_before_cancel"] = seen.get("marked_at_save", False)
@@ -539,3 +540,73 @@ async def test_lowering_grid_levels_regrids_the_extra_buys():
     _journal(bot)
     await bot._reprice_on_regime_switch(cfg, state, "normal", "normal")
     assert len(state.active_buys) <= 1
+
+
+# ── review round 11 ────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_cancel_is_not_sent_when_the_intent_could_not_be_saved():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_000.0: "b1"}
+    bot._redis = MagicMock()
+    bot._redis.set = AsyncMock(side_effect=ConnectionError("redis down"))
+    bot._cancel_order = AsyncMock(return_value=True)
+    assert await bot._cancel_and_book_buy(cfg, state, 9_000.0, "b1") is False
+    bot._cancel_order.assert_not_awaited()
+    assert state.active_buys == {9_000.0: "b1"}
+
+
+@pytest.mark.asyncio
+async def test_recent_uncertain_buy_submission_holds_a_grid_slot():
+    cfg = _cfg_for("BNBTHB", buy_only=True)  # grid_levels 1
+    bot, state = _bot(cfg)
+    bot._uncertain_submissions.append(
+        {"symbol": "BNBTHB", "side": "BUY", "price": 9_700.0, "at": real_grid_bot.time.time()}
+    )
+    await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
+    bot._place_grid_order.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_old_uncertain_submission_no_longer_holds_a_slot():
+    cfg = _cfg_for("BNBTHB", buy_only=True)
+    bot, state = _bot(cfg)
+    bot._uncertain_submissions.append(
+        {"symbol": "BNBTHB", "side": "BUY", "price": 9_700.0, "at": real_grid_bot.time.time() - 3600}
+    )
+    await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
+    bot._place_grid_order.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_buy_cap_is_rechecked_every_tick():
+    cfg = _cfg_for("BNBTHB", grid_levels=1)
+    bot, state = _bot(cfg, owned=("b1", "b2"))
+    state.active_buys = {9_800.0: "b1", 9_600.0: "b2"}  # a late second BUY landed
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._reprice_on_regime_switch(cfg, state, "normal", "normal")
+    assert len(state.active_buys) <= 1
+
+
+def test_get_config_returns_the_editable_base_values():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    base_spacing = cfg.grid_spacing_pct
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    got = bot.get_config("BNBTHB")
+    assert got["grid_spacing_pct"] == pytest.approx(base_spacing)
+    assert got["effective"]["grid_spacing_pct"] == pytest.approx(base_spacing * 1.5)
+    # Writing back what GET returned must not compound the high_vol widening.
+    bot.update_config("BNBTHB", grid_spacing_pct=got["grid_spacing_pct"])
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.grid_spacing_pct == pytest.approx(base_spacing * 1.5)
+
+
+@pytest.mark.parametrize("base", [1, 4, 5, 8, 10])
+def test_low_vol_never_drops_below_the_base_level_count(base):
+    assert real_grid_bot._regime_levels(base, "low_vol") >= base
+    assert real_grid_bot._regime_levels(base, "low_vol") <= real_grid_bot.MAX_GRID_LEVELS

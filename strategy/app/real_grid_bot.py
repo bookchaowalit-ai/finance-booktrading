@@ -304,7 +304,8 @@ def _whole_grid_levels(value) -> int:
 def _regime_levels(base_levels: int, regime: str) -> int:
     """Grid levels the regime adjustment derives from a base level count."""
     if regime == "low_vol":
-        return min(base_levels + 1, 5)
+        # One more level, never below the base and never above the API limit.
+        return max(base_levels, min(base_levels + 1, MAX_GRID_LEVELS))
     if regime == "high_vol":
         return max(base_levels - 1, 1)
     return base_levels
@@ -416,13 +417,17 @@ class RealGridBot:
         self._redis = redis_client
         logger.info("Real Grid Bot: Redis persistence enabled")
 
-    async def _save_state(self, symbol: str):
-        """Persist grid state to Redis (called after each tick)."""
+    async def _save_state(self, symbol: str) -> bool:
+        """Persist grid state to Redis (called after each tick).
+
+        False only when Redis is configured and the write failed; callers
+        that must not act on unsaved state (a BUY cancel) check it.
+        """
         if not self._redis:
-            return
+            return True
         state = self.states.get(symbol)
         if not state:
-            return
+            return True
         self._prune_order_meta(symbol, state)
         try:
             data = {
@@ -480,6 +485,8 @@ class RealGridBot:
             await self._redis.set(f"real_grid:{symbol}:state", json.dumps(data))
         except Exception as e:
             logger.debug("Failed to save state to Redis for %s: %s", symbol, e)
+            return False
+        return True
 
     async def _load_state(self, symbol: str) -> bool:
         """Restore grid state from Redis. Returns True if restored."""
@@ -1430,24 +1437,33 @@ class RealGridBot:
         return False
 
     def get_config(self, symbol: str) -> Optional[Dict]:
-        """Get current grid config for a symbol."""
+        """Get grid config for a symbol.
+
+        The regime-managed fields (grid_levels, grid_spacing_pct,
+        min_spacing_pct, stale_threshold_pct) are the editable base values
+        PUT writes; ``effective`` holds what the current regime applies, so
+        writing back a GET never compounds a regime adjustment.
+        """
         for cfg in self.configs:
             if cfg.symbol == symbol:
+                base = self._regime_base_for(cfg)
                 return {
                     "symbol": cfg.symbol,
-                    "grid_spacing_pct": cfg.grid_spacing_pct,
-                    "grid_levels": cfg.grid_levels,
+                    "grid_spacing_pct": base["grid_spacing_pct"],
+                    "grid_levels": int(base["grid_levels"]),
+                    "effective": {k: getattr(cfg, k) for k in REGIME_BASE_KEYS},
+                    "regime": self.states[symbol].regime if symbol in self.states else None,
                     "order_size": cfg.order_size,
                     "max_position": cfg.max_position,
                     "poll_interval_sec": cfg.poll_interval_sec,
                     "max_daily_loss_usd": cfg.max_daily_loss_usd,
                     "max_open_orders": cfg.max_open_orders,
-                    "stale_threshold_pct": cfg.stale_threshold_pct,
+                    "stale_threshold_pct": base["stale_threshold_pct"],
                     # Volatility-adaptive fields
                     "volatility_mode": cfg.volatility_mode,
                     "atr_period": cfg.atr_period,
                     "atr_multiplier": cfg.atr_multiplier,
-                    "min_spacing_pct": cfg.min_spacing_pct,
+                    "min_spacing_pct": base["min_spacing_pct"],
                     "max_spacing_pct": cfg.max_spacing_pct,
                 }
         return None
@@ -1659,7 +1675,15 @@ class RealGridBot:
             # Place LIMIT buy if not already active at this price. A BUY still
             # open at another price (an older spacing or price) counts toward
             # grid_levels, so buys never stack beyond the configured levels.
-            if buy_price not in state.active_buys and len(state.active_buys) < cfg.grid_levels:
+            # BUY submissions with an unknown outcome (timeout / 5xx) may be
+            # live: they hold a slot until sync would have imported them.
+            now = time.time()
+            pending_buys = sum(
+                1
+                for u in self._uncertain_submissions
+                if u["symbol"] == cfg.symbol and u.get("side") == "BUY" and now - u["at"] < self.UNCERTAIN_GRACE_SEC
+            )
+            if buy_price not in state.active_buys and len(state.active_buys) + pending_buys < cfg.grid_levels:
                 if await self._place_grid_order(cfg, state, "BUY", buy_price):
                     oid = state.active_buys.get(buy_price)
                     if oid:
@@ -1689,7 +1713,12 @@ class RealGridBot:
         # timeout after the exchange cancelled must not leave a tracked BUY
         # that sync could later assume filled.
         self._uncertain(cfg.symbol).add(order_id)
-        await self._save_state(cfg.symbol)
+        if not await self._save_state(cfg.symbol):
+            # Without the saved intent a crash could later book a cancelled
+            # BUY as filled: do not send the cancel this tick.
+            self._uncertain(cfg.symbol).discard(order_id)
+            logger.warning("[RealGrid %s] Cancel of BUY %s postponed: state could not be saved", cfg.symbol, order_id)
+            return False
         if not await self._cancel_order(cfg.symbol, order_id, close_journal=False):
             # Outcome unknown: keep the mark until a final status is known.
             return False
@@ -1737,8 +1766,11 @@ class RealGridBot:
             # re-gridden either (the kill path keeps its own cancels).
             return
         pending = self._pending_regrid.setdefault(cfg.symbol, set())
-        if prev != regime and regime != "extreme":
-            owned = self._owned(cfg.symbol)
+        owned = self._owned(cfg.symbol)
+        # A regime switch, or more open BUYs than the levels now allow (a late
+        # BUY landed after grid_levels was lowered), re-grids RealGrid's BUYs.
+        over_cap = len(state.active_buys) > cfg.grid_levels
+        if (prev != regime and regime != "extreme") or over_cap:
             pending.update(oid for oid in state.active_buys.values() if oid in owned)
         for price, order_id in list(state.active_buys.items()):
             if order_id not in pending or state.active_buys.get(price) != order_id:
