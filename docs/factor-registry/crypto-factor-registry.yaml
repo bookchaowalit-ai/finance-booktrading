@@ -1,0 +1,3308 @@
+# Source of truth for the crypto factor registry. Edit by hand; keep ids stable.
+registry: crypto-factor-registry
+version: 1
+as_of: '2026-11-29'
+scope: 'finance-booktrading: crypto spot (Binance TH/Global, Bitkub), Binance USD-M perp (paper/testnet), Polymarket
+  paper'
+method: mapped by reading code, tests and docs at origin/main db17545; no tests or backtests were run for this mapping
+status_scale:
+  0: none
+  1: designed
+  2: implemented
+  3: tested
+  4: validated
+  5: live_monitored
+factors:
+- id: CR-01-01
+  domain: 01 Market Structure
+  factor: Trend
+  definition: EMA fast/slow cross + ADX > threshold
+  data_source: Binance/Bitkub klines, order book
+  markets: &id001
+  - crypto_spot
+  - crypto_perp
+  threshold: ADX >= 20
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/research/futures_backtest.py
+  - strategy/core/service/indicators.py
+  - strategy/tests/test_indicators.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-01-02
+  domain: 01 Market Structure
+  factor: Range
+  definition: price inside grid band; ATR-sized spacing
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: spacing > round-trip cost
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/app/grid_bot.py
+  - strategy/tests/test_grid_backtester.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-01-03
+  domain: 01 Market Structure
+  factor: Momentum
+  definition: ROC / MACD histogram sign
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: defined per strategy
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/core/service/indicators.py
+  - strategy/app/market_intel/sources/crypto.py
+  status: 2
+  status_label: implemented
+  gap: no test of momentum signal edge
+- id: CR-01-04
+  domain: 01 Market Structure
+  factor: Volatility
+  definition: ATR(14), realized vol of returns
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: ATR% used for sizing/spacing
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/app/backtester.py
+  - strategy/app/real_grid_bot.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-01-05
+  domain: 01 Market Structure
+  factor: Liquidity
+  definition: 24h quote volume, depth within 1%
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: min liquidity per risk gate
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/app/market_intel/risk_gate.py
+  - strategy/tests/test_risk_gate.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-01-06
+  domain: 01 Market Structure
+  factor: Volume
+  definition: volume vs SMA(volume)
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: confluence filter
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/app/backtester.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-01-07
+  domain: 01 Market Structure
+  factor: Depth
+  definition: order-book depth at N levels
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: '-'
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/app/grid_bot.py
+  status: 2
+  status_label: implemented
+  gap: depth not stored historically, cannot backtest
+- id: CR-01-08
+  domain: 01 Market Structure
+  factor: Spread
+  definition: (ask-bid)/mid in bps
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: spread < cost budget
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/app/market_intel/sources/cross_exchange_arb.py
+  status: 2
+  status_label: implemented
+  gap: no spread history
+- id: CR-01-09
+  domain: 01 Market Structure
+  factor: Session
+  definition: hour-of-day / weekend effects
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: '-'
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence: []
+  status: 0
+  status_label: none
+  gap: not modelled; crypto 24/7 but liquidity varies by session
+- id: CR-01-10
+  domain: 01 Market Structure
+  factor: Market Regime
+  definition: regime label (bull/bear/range/high-vol/crash)
+  data_source: Binance/Bitkub klines, order book
+  markets: *id001
+  threshold: metrics reported per regime
+  validation: replay on lake/Binance klines; regime-split metrics
+  evidence:
+  - strategy/config/config.py
+  - strategy/research/fixtures.py
+  status: 1
+  status_label: designed
+  gap: regime field exists, no detector or per-regime report
+- id: CR-02-01
+  domain: 02 Macroeconomics
+  factor: GDP
+  definition: US GDP surprise
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: not used
+- id: CR-02-02
+  domain: 02 Macroeconomics
+  factor: CPI
+  definition: US CPI surprise vs consensus
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: no-trade window around release
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: no event calendar
+- id: CR-02-03
+  domain: 02 Macroeconomics
+  factor: PPI
+  definition: US PPI surprise
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-02-04
+  domain: 02 Macroeconomics
+  factor: Interest Rate
+  definition: Fed funds / rate expectations
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-02-05
+  domain: 02 Macroeconomics
+  factor: Employment
+  definition: NFP surprise
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-02-06
+  domain: 02 Macroeconomics
+  factor: PMI
+  definition: ISM PMI
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-02-07
+  domain: 02 Macroeconomics
+  factor: Money Supply
+  definition: M2 / global liquidity
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-02-08
+  domain: 02 Macroeconomics
+  factor: Yield Curve
+  definition: 2s10s spread
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-02-09
+  domain: 02 Macroeconomics
+  factor: Fiscal Policy
+  definition: '-'
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: '-'
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-02-10
+  domain: 02 Macroeconomics
+  factor: Monetary Policy
+  definition: FOMC dates
+  data_source: FRED / Yahoo (macro source)
+  markets: *id001
+  threshold: no-trade window
+  validation: event study around releases
+  evidence: []
+  status: 0
+  status_label: none
+  gap: FOMC calendar missing
+- id: CR-03-01
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Tokenomics / Supply
+  definition: circulating vs max supply, emission
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: '-'
+  validation: screen + risk gate veto
+  evidence:
+  - strategy/app/market_intel/risk_gate.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-03-02
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Unlock Schedule
+  definition: upcoming unlock % of circ supply
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: veto large unlocks
+  validation: screen + risk gate veto
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: no unlock data source
+- id: CR-03-03
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Market Cap / FDV
+  definition: FDV/MCap ratio
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: '-'
+  validation: screen + risk gate veto
+  evidence:
+  - strategy/app/alpha/world_snapshot.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-03-04
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Holder Concentration
+  definition: top-N holder share
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: veto if concentrated
+  validation: screen + risk gate veto
+  evidence:
+  - strategy/app/market_intel/wallet_intelligence.py
+  - strategy/tests/test_wallet_intelligence.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-03-05
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: On-chain Activity
+  definition: active addresses, transfers, sell events
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: '-'
+  validation: screen + risk gate veto
+  evidence:
+  - strategy/app/market_intel/onchain_stream.py
+  - strategy/tests/test_onchain_stream.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-03-06
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Protocol Revenue / Fees
+  definition: fees, revenue
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: '-'
+  validation: screen + risk gate veto
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-03-07
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Treasury / Team
+  definition: team wallets, treasury movements
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: '-'
+  validation: screen + risk gate veto
+  evidence:
+  - strategy/app/market_intel/wallet_intelligence.py
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-03-08
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Contract Security
+  definition: honeypot, tax, mint/blacklist flags
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: hard veto
+  validation: screen + risk gate veto
+  evidence:
+  - strategy/app/market_intel/evm_security.py
+  - strategy/tests/test_evm_security.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-03-09
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Listing Quality
+  definition: exchange listings, age
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: '-'
+  validation: screen + risk gate veto
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-03-10
+  domain: 03 Token Fundamentals (replaces equity fundamentals)
+  factor: Narrative / Category
+  definition: sector (L1, DeFi, meme, AI)
+  data_source: on-chain providers, DexScreener
+  markets: *id001
+  threshold: '-'
+  validation: screen + risk gate veto
+  evidence:
+  - docs/CRYPTO_WATCHLIST.md
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-04-01
+  domain: 04 Technical Analysis
+  factor: Support
+  definition: swing lows / pivot
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-04-02
+  domain: 04 Technical Analysis
+  factor: Resistance
+  definition: swing highs / pivot
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-04-03
+  domain: 04 Technical Analysis
+  factor: Moving Average
+  definition: SMA/EMA
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence:
+  - strategy/core/service/indicators.py
+  - strategy/tests/test_indicators.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-04-04
+  domain: 04 Technical Analysis
+  factor: RSI
+  definition: RSI(14)
+  data_source: klines
+  markets: *id001
+  threshold: oversold < 30
+  validation: unit tests + walk-forward
+  evidence:
+  - strategy/core/service/indicators.py
+  - strategy/tests/test_indicators.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-04-05
+  domain: 04 Technical Analysis
+  factor: MACD
+  definition: EMA12-EMA26, signal 9
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence:
+  - strategy/core/service/indicators.py
+  status: 2
+  status_label: implemented
+  gap: only a smoke/constant-price test
+- id: CR-04-06
+  domain: 04 Technical Analysis
+  factor: ATR
+  definition: ATR(14)
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence:
+  - strategy/core/service/indicators.py
+  status: 2
+  status_label: implemented
+  gap: only a smoke/constant-price test
+- id: CR-04-07
+  domain: 04 Technical Analysis
+  factor: Bollinger Bands
+  definition: SMA20 +/- 2 sd
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence:
+  - strategy/core/service/indicators.py
+  status: 2
+  status_label: implemented
+  gap: only a smoke/constant-price test
+- id: CR-04-08
+  domain: 04 Technical Analysis
+  factor: VWAP
+  definition: sum(p*v)/sum(v)
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-04-09
+  domain: 04 Technical Analysis
+  factor: Breakout
+  definition: close above N-bar high
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: trend_bot only, no breakout rule
+- id: CR-04-10
+  domain: 04 Technical Analysis
+  factor: Divergence
+  definition: price vs RSI divergence
+  data_source: klines
+  markets: *id001
+  threshold: '-'
+  validation: unit tests + walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-05-01
+  domain: 05 Quantitative Factors
+  factor: Value
+  definition: '-'
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: no crypto value proxy (e.g. NVT)
+- id: CR-05-02
+  domain: 05 Quantitative Factors
+  factor: Momentum
+  definition: time-series momentum
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence:
+  - strategy/app/market_intel/sources/crypto.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-05-03
+  domain: 05 Quantitative Factors
+  factor: Quality
+  definition: '-'
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-05-04
+  domain: 05 Quantitative Factors
+  factor: Size
+  definition: market cap bucket
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-05-05
+  domain: 05 Quantitative Factors
+  factor: Carry
+  definition: funding/basis carry
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence:
+  - strategy/app/brain/signals/funding_rate.py
+  status: 1
+  status_label: designed
+  gap: funding used as signal, not as carry strategy
+- id: CR-05-06
+  domain: 05 Quantitative Factors
+  factor: Volatility
+  definition: low-vol factor
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-05-07
+  domain: 05 Quantitative Factors
+  factor: Growth
+  definition: '-'
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-05-08
+  domain: 05 Quantitative Factors
+  factor: Liquidity
+  definition: liquidity premium
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-05-09
+  domain: 05 Quantitative Factors
+  factor: Seasonality
+  definition: day/hour seasonality
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-05-10
+  domain: 05 Quantitative Factors
+  factor: Mean Reversion
+  definition: z-score of price vs mean
+  data_source: klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: cross-sectional IC / walk-forward
+  evidence:
+  - strategy/app/brain/signals/technical.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-06-01
+  domain: 06 Market Microstructure
+  factor: Order Book
+  definition: L2 snapshot
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence:
+  - strategy/app/grid_bot.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-06-02
+  domain: 06 Market Microstructure
+  factor: Order Flow
+  definition: signed trade volume
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-06-03
+  domain: 06 Market Microstructure
+  factor: Bid-Ask
+  definition: quoted spread
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence:
+  - strategy/app/market_intel/sources/cross_exchange_arb.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-06-04
+  domain: 06 Market Microstructure
+  factor: Market Impact
+  definition: price move per notional
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence: []
+  status: 0
+  status_label: none
+  gap: slippage is a fixed bps, not size-dependent
+- id: CR-06-05
+  domain: 06 Market Microstructure
+  factor: Tick Size
+  definition: price/qty step rounding
+  data_source: order book, trades
+  markets: *id001
+  threshold: orders respect exchange filters
+  validation: L2 replay
+  evidence:
+  - strategy/app/futures_bot.py
+  - strategy/tests/test_futures_safety.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-06-06
+  domain: 06 Market Microstructure
+  factor: Queue Position
+  definition: '-'
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-06-07
+  domain: 06 Market Microstructure
+  factor: Trade Imbalance
+  definition: bid vs ask volume ratio
+  data_source: order book, trades
+  markets: *id001
+  threshold: confluence filter
+  validation: L2 replay
+  evidence:
+  - strategy/app/backtester.py
+  - strategy/app/grid_bot.py
+  status: 2
+  status_label: implemented
+  gap: estimated from candles, not real flow
+- id: CR-06-08
+  domain: 06 Market Microstructure
+  factor: Price Discovery
+  definition: lead exchange
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-06-09
+  domain: 06 Market Microstructure
+  factor: Adverse Selection
+  definition: post-fill markout
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-06-10
+  domain: 06 Market Microstructure
+  factor: Fill Probability
+  definition: limit-order fill rate
+  data_source: order book, trades
+  markets: *id001
+  threshold: '-'
+  validation: L2 replay
+  evidence:
+  - docs/EVIDENCE_LOG.md
+  status: 1
+  status_label: designed
+  gap: 'grid trial: 4 orders, 0 fills; not modelled'
+- id: CR-07-01
+  domain: 07 Sentiment Analysis
+  factor: News
+  definition: news score
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence:
+  - strategy/app/brain/signals/sentiment.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-07-02
+  domain: 07 Sentiment Analysis
+  factor: Social Media
+  definition: social score
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence:
+  - strategy/app/brain/signals/sentiment.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-07-03
+  domain: 07 Sentiment Analysis
+  factor: Fear & Greed
+  definition: index value
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence:
+  - strategy/app/brain/signals/sentiment.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-07-04
+  domain: 07 Sentiment Analysis
+  factor: Positioning
+  definition: long/short ratio, OI
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence:
+  - strategy/app/brain/signals/funding_rate.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-07-05
+  domain: 07 Sentiment Analysis
+  factor: Fund Flow
+  definition: ETF / exchange net flow
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-07-06
+  domain: 07 Sentiment Analysis
+  factor: Analyst Rating
+  definition: '-'
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: N/A
+  validation: signal tracker accuracy 24h/7d
+  evidence: []
+  status: 0
+  status_label: none
+  gap: not applicable to most tokens
+- id: CR-07-07
+  domain: 07 Sentiment Analysis
+  factor: Search Trend
+  definition: Google trends
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-07-08
+  domain: 07 Sentiment Analysis
+  factor: Insider Activity
+  definition: team/whale wallet sells
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: veto on cluster sells
+  validation: signal tracker accuracy 24h/7d
+  evidence:
+  - strategy/app/market_intel/cluster_sell_adapter.py
+  - strategy/tests/test_cluster_sell_adapter.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-07-09
+  domain: 07 Sentiment Analysis
+  factor: Put/Call Ratio
+  definition: Deribit P/C
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-07-10
+  domain: 07 Sentiment Analysis
+  factor: Narrative
+  definition: prediction-market odds
+  data_source: news, social, Polymarket
+  markets: *id001
+  threshold: '-'
+  validation: signal tracker accuracy 24h/7d
+  evidence:
+  - strategy/app/market_intel/sources/prediction.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-08-01
+  domain: 08 Intermarket Analysis
+  factor: USD
+  definition: DXY / USDTHB
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence:
+  - strategy/app/market_intel/sources/macro.py
+  status: 2
+  status_label: implemented
+  gap: fetched, not used in decisions
+- id: CR-08-02
+  domain: 08 Intermarket Analysis
+  factor: Bond Yield
+  definition: US10Y
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-08-03
+  domain: 08 Intermarket Analysis
+  factor: Gold
+  definition: XAU
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence:
+  - strategy/app/market_intel/sources/macro.py
+  status: 2
+  status_label: implemented
+  gap: fetched only
+- id: CR-08-04
+  domain: 08 Intermarket Analysis
+  factor: Oil
+  definition: WTI
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence:
+  - strategy/app/market_intel/sources/macro.py
+  status: 2
+  status_label: implemented
+  gap: fetched only
+- id: CR-08-05
+  domain: 08 Intermarket Analysis
+  factor: Equity
+  definition: SPX/NDX
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence:
+  - strategy/app/market_intel/sources/stocks.py
+  status: 2
+  status_label: implemented
+  gap: fetched only
+- id: CR-08-06
+  domain: 08 Intermarket Analysis
+  factor: Crypto
+  definition: BTC dominance, BTC vs alts
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-08-07
+  domain: 08 Intermarket Analysis
+  factor: Credit Spread
+  definition: '-'
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-08-08
+  domain: 08 Intermarket Analysis
+  factor: Correlation
+  definition: rolling corr between held assets
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence:
+  - strategy/core/service/indicators.py
+  status: 1
+  status_label: designed
+  gap: no portfolio correlation check
+- id: CR-08-09
+  domain: 08 Intermarket Analysis
+  factor: Lead-Lag
+  definition: '-'
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-08-10
+  domain: 08 Intermarket Analysis
+  factor: Capital Rotation
+  definition: BTC->alts rotation
+  data_source: Yahoo macro/forex/commodity quotes
+  markets: *id001
+  threshold: '-'
+  validation: rolling correlation, lead-lag
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-09-01
+  domain: 09 Strategy Design
+  factor: Hypothesis
+  definition: written edge hypothesis per strategy
+  data_source: strategy configs
+  markets: *id001
+  threshold: one per strategy
+  validation: strategy spec review
+  evidence:
+  - strategy/research/README.md
+  - specs/003-non-fundamental-dip-trigger
+  status: 1
+  status_label: designed
+  gap: only dip-trigger has a spec
+- id: CR-09-02
+  domain: 09 Strategy Design
+  factor: Entry
+  definition: entry rule
+  data_source: strategy configs
+  markets: *id001
+  threshold: '-'
+  validation: strategy spec review
+  evidence:
+  - strategy/app/grid_bot.py
+  - strategy/research/futures_backtest.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-09-03
+  domain: 09 Strategy Design
+  factor: Exit
+  definition: exit rule
+  data_source: strategy configs
+  markets: *id001
+  threshold: '-'
+  validation: strategy spec review
+  evidence:
+  - strategy/research/futures_backtest.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-09-04
+  domain: 09 Strategy Design
+  factor: Stop Loss
+  definition: stop % / ATR
+  data_source: strategy configs
+  markets: *id001
+  threshold: 2% (futures)
+  validation: strategy spec review
+  evidence:
+  - strategy/app/futures_backtest.py
+  - strategy/tests/test_real_grid_stop_loss_rearm.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-09-05
+  domain: 09 Strategy Design
+  factor: Take Profit
+  definition: TP %
+  data_source: strategy configs
+  markets: *id001
+  threshold: 4% (futures)
+  validation: strategy spec review
+  evidence:
+  - strategy/app/futures_backtest.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-09-06
+  domain: 09 Strategy Design
+  factor: Holding Period
+  definition: bars held
+  data_source: strategy configs
+  markets: *id001
+  threshold: '-'
+  validation: strategy spec review
+  evidence:
+  - strategy/research/futures_backtest.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-09-07
+  domain: 09 Strategy Design
+  factor: Timeframe
+  definition: 1h bars
+  data_source: strategy configs
+  markets: *id001
+  threshold: '-'
+  validation: strategy spec review
+  evidence:
+  - strategy/research/walk_forward.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-09-08
+  domain: 09 Strategy Design
+  factor: Universe
+  definition: 5 grid pairs + watchlist
+  data_source: strategy configs
+  markets: *id001
+  threshold: '-'
+  validation: strategy spec review
+  evidence:
+  - strategy/config/config.py
+  - docs/CRYPTO_WATCHLIST.md
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-09-09
+  domain: 09 Strategy Design
+  factor: Filters
+  definition: confluence + risk gate
+  data_source: strategy configs
+  markets: *id001
+  threshold: '-'
+  validation: strategy spec review
+  evidence:
+  - strategy/app/market_intel/risk_gate.py
+  - strategy/tests/test_safety_filters.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-09-10
+  domain: 09 Strategy Design
+  factor: Invalidation
+  definition: condition that retires the edge
+  data_source: strategy configs
+  markets: *id001
+  threshold: '-'
+  validation: strategy spec review
+  evidence:
+  - docs/READINESS_CHECKLIST.md
+  status: 1
+  status_label: designed
+  gap: no per-strategy invalidation rule
+- id: CR-10-01
+  domain: 10 Statistical Validation
+  factor: Distribution
+  definition: return skew/kurtosis
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '-'
+  validation: statistical test report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-10-02
+  domain: 10 Statistical Validation
+  factor: Variance
+  definition: return variance
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '-'
+  validation: statistical test report
+  evidence:
+  - strategy/app/futures_backtest.py
+  status: 2
+  status_label: implemented
+  gap: used for Sharpe only
+- id: CR-10-03
+  domain: 10 Statistical Validation
+  factor: Significance
+  definition: t-stat / bootstrap p-value of mean return
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: p < 0.05
+  validation: statistical test report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-10-04
+  domain: 10 Statistical Validation
+  factor: Confidence Interval
+  definition: CI of Sharpe / win rate
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '-'
+  validation: statistical test report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-10-05
+  domain: 10 Statistical Validation
+  factor: Stationarity
+  definition: ADF/KPSS
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '-'
+  validation: statistical test report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-10-06
+  domain: 10 Statistical Validation
+  factor: Autocorrelation
+  definition: ACF of returns/residuals
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '-'
+  validation: statistical test report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-10-07
+  domain: 10 Statistical Validation
+  factor: Cointegration
+  definition: Engle-Granger (pairs)
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '-'
+  validation: statistical test report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: needed before any pairs/arb strategy
+- id: CR-10-08
+  domain: 10 Statistical Validation
+  factor: Sample Size
+  definition: min trades / signals
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '>= 100 signals (Gate 0)'
+  validation: statistical test report
+  evidence:
+  - docs/READINESS_CHECKLIST.md
+  status: 1
+  status_label: designed
+  gap: rule written, not enforced in code
+- id: CR-10-09
+  domain: 10 Statistical Validation
+  factor: Multiple Testing
+  definition: deflated Sharpe / White reality check
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '-'
+  validation: statistical test report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: grid sweep picks best variant without correction
+- id: CR-10-10
+  domain: 10 Statistical Validation
+  factor: Robustness
+  definition: profitable-window share across WF windows
+  data_source: backtest/paper results
+  markets: *id001
+  threshold: '>= 40% windows'
+  validation: statistical test report
+  evidence:
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/walk_forward_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-11-01
+  domain: 11 Backtesting
+  factor: Look-ahead Bias
+  definition: only closed bars used
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: closed_before guard
+  validation: backtest report + tests
+  evidence:
+  - strategy/app/backtester.py
+  - strategy/tests/test_grid_backtester.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-11-02
+  domain: 11 Backtesting
+  factor: Survivorship Bias
+  definition: include delisted pairs
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: backtest report + tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: universe is today's pairs
+- id: CR-11-03
+  domain: 11 Backtesting
+  factor: Overfitting
+  definition: train/test split + gate
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: backtest report + tests
+  evidence:
+  - strategy/research/walk_forward.py
+  status: 2
+  status_label: implemented
+  gap: no deflated Sharpe
+- id: CR-11-04
+  domain: 11 Backtesting
+  factor: Data Leakage
+  definition: train/test windows disjoint
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: backtest report + tests
+  evidence:
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/walk_forward_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-11-05
+  domain: 11 Backtesting
+  factor: Walk-forward
+  definition: 90d train / 30d test / 30d step
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: gate PASS
+  validation: backtest report + tests
+  evidence:
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/walk_forward_test.py
+  status: 3
+  status_label: tested
+  gap: no committed PASS report
+- id: CR-11-06
+  domain: 11 Backtesting
+  factor: Out-of-sample
+  definition: 30% OOS hold-out
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: OOS return > 0
+  validation: backtest report + tests
+  evidence:
+  - strategy/app/futures_backtest.py
+  - strategy/tests/test_futures_backtest.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-11-07
+  domain: 11 Backtesting
+  factor: Monte Carlo
+  definition: trade-order bootstrap of equity
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: 5th pct DD within budget
+  validation: backtest report + tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-11-08
+  domain: 11 Backtesting
+  factor: Cost Simulation
+  definition: fee 5 bps + slippage 2 bps + funding
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: '-'
+  validation: backtest report + tests
+  evidence:
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/futures_backtest_test.py
+  status: 3
+  status_label: tested
+  gap: slippage fixed, not size-based
+- id: CR-11-09
+  domain: 11 Backtesting
+  factor: Parameter Sensitivity
+  definition: parameter sweep
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: neighbours also profitable
+  validation: backtest report + tests
+  evidence:
+  - strategy/app/backtester.py
+  - reports/grid-bot/backtest-matrix-2026-07-04.json
+  status: 2
+  status_label: implemented
+  gap: sweep exists, stability not scored
+- id: CR-11-10
+  domain: 11 Backtesting
+  factor: Reproducibility
+  definition: fixtures + config hash
+  data_source: lake/Binance klines, funding
+  markets: *id001
+  threshold: same input -> same result
+  validation: backtest report + tests
+  evidence:
+  - strategy/research/fixtures
+  - strategy/research/tests/data_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-12-01
+  domain: 12 Risk Management
+  factor: VaR
+  definition: historical 95/99% VaR
+  data_source: positions, equity
+  markets: *id001
+  threshold: '-'
+  validation: risk tests + stress scenarios
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-12-02
+  domain: 12 Risk Management
+  factor: CVaR
+  definition: expected shortfall
+  data_source: positions, equity
+  markets: *id001
+  threshold: '-'
+  validation: risk tests + stress scenarios
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-12-03
+  domain: 12 Risk Management
+  factor: Drawdown
+  definition: peak-to-trough %
+  data_source: positions, equity
+  markets: *id001
+  threshold: 5% live grid / 25% research gate
+  validation: risk tests + stress scenarios
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_kill_switch.py
+  - docs/EVIDENCE_LOG.md
+  status: 4
+  status_label: validated
+  gap: fired on paper bot at 15.84%
+- id: CR-12-04
+  domain: 12 Risk Management
+  factor: Tail Risk
+  definition: crash scenario P&L
+  data_source: positions, equity
+  markets: *id001
+  threshold: '-'
+  validation: risk tests + stress scenarios
+  evidence: []
+  status: 0
+  status_label: none
+  gap: no stress test
+- id: CR-12-05
+  domain: 12 Risk Management
+  factor: Leverage
+  definition: max leverage
+  data_source: positions, equity
+  markets: *id001
+  threshold: hard cap; mainnet refused
+  validation: risk tests + stress scenarios
+  evidence:
+  - strategy/app/futures_bot.py
+  - strategy/tests/test_futures_safety.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-12-06
+  domain: 12 Risk Management
+  factor: Exposure
+  definition: gross/net notional
+  data_source: positions, equity
+  markets: *id001
+  threshold: max_open_orders, max order size
+  validation: risk tests + stress scenarios
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_real_grid_risk_per_trade.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-12-07
+  domain: 12 Risk Management
+  factor: Concentration
+  definition: share of balance in one asset
+  data_source: positions, equity
+  markets: *id001
+  threshold: <= 10%
+  validation: risk tests + stress scenarios
+  evidence:
+  - strategy/app/risk_manager.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-12-08
+  domain: 12 Risk Management
+  factor: Liquidity Risk
+  definition: position vs depth
+  data_source: positions, equity
+  markets: *id001
+  threshold: '-'
+  validation: risk tests + stress scenarios
+  evidence:
+  - strategy/app/market_intel/risk_gate.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-12-09
+  domain: 12 Risk Management
+  factor: Risk of Ruin
+  definition: P(equity < floor)
+  data_source: positions, equity
+  markets: *id001
+  threshold: '-'
+  validation: risk tests + stress scenarios
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-12-10
+  domain: 12 Risk Management
+  factor: Counterparty Risk
+  definition: exchange insolvency/withdrawal halt
+  data_source: positions, equity
+  markets: *id001
+  threshold: '-'
+  validation: risk tests + stress scenarios
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: no per-exchange limit
+- id: CR-13-01
+  domain: 13 Money Management
+  factor: Position Sizing
+  definition: risk-per-trade sizing
+  data_source: balance
+  markets: *id001
+  threshold: 1% of balance
+  validation: sizing tests
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_real_grid_risk_per_trade.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-13-02
+  domain: 13 Money Management
+  factor: Kelly Criterion
+  definition: fractional Kelly, cap 10%
+  data_source: balance
+  markets:
+  - polymarket
+  threshold: fraction * Kelly
+  validation: sizing tests
+  evidence:
+  - strategy/app/polymarket/paper_bot.py
+  status: 2
+  status_label: implemented
+  gap: Polymarket only, untested
+- id: CR-13-03
+  domain: 13 Money Management
+  factor: Fixed Fractional
+  definition: fixed % margin allocation
+  data_source: balance
+  markets: *id001
+  threshold: 20% margin (futures bt)
+  validation: sizing tests
+  evidence:
+  - strategy/app/futures_backtest.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-13-04
+  domain: 13 Money Management
+  factor: Risk Budget
+  definition: daily loss limit
+  data_source: balance
+  markets: *id001
+  threshold: 100 THB/day
+  validation: sizing tests
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_kill_switch.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-13-05
+  domain: 13 Money Management
+  factor: Compounding
+  definition: equity-based sizing
+  data_source: balance
+  markets: *id001
+  threshold: '-'
+  validation: sizing tests
+  evidence:
+  - strategy/app/futures_backtest.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-13-06
+  domain: 13 Money Management
+  factor: Capital Reserve
+  definition: cash kept aside
+  data_source: balance
+  markets: *id001
+  threshold: '-'
+  validation: sizing tests
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-13-07
+  domain: 13 Money Management
+  factor: Margin Buffer
+  definition: distance to liquidation
+  data_source: balance
+  markets: *id001
+  threshold: buffer check before entry
+  validation: sizing tests
+  evidence:
+  - strategy/app/futures_bot.py
+  - strategy/tests/test_futures_safety.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-13-08
+  domain: 13 Money Management
+  factor: Capital Allocation
+  definition: split across strategies
+  data_source: balance
+  markets: *id001
+  threshold: '-'
+  validation: sizing tests
+  evidence:
+  - strategy/app/portfolio/registry.py
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-13-09
+  domain: 13 Money Management
+  factor: Loss Limit
+  definition: consecutive-loss halt
+  data_source: balance
+  markets: *id001
+  threshold: 5 losses
+  validation: sizing tests
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_kill_switch.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-13-10
+  domain: 13 Money Management
+  factor: Scale Rule (added; framework listed 9)
+  definition: capital increase only after evidence
+  data_source: balance
+  markets: *id001
+  threshold: Gate G9
+  validation: sizing tests
+  evidence:
+  - docs/READINESS_CHECKLIST.md
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-14-01
+  domain: 14 Portfolio Management
+  factor: Diversification
+  definition: number of uncorrelated sleeves
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-14-02
+  domain: 14 Portfolio Management
+  factor: Asset Allocation
+  definition: target weights
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence:
+  - backend/internal/domain/service/rebalancing_service.go
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-14-03
+  domain: 14 Portfolio Management
+  factor: Rebalancing
+  definition: drift-to-target
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence:
+  - backend/internal/domain/service/rebalancing_service.go
+  status: 2
+  status_label: implemented
+  gap: no test found
+- id: CR-14-04
+  domain: 14 Portfolio Management
+  factor: Correlation
+  definition: '-'
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-14-05
+  domain: 14 Portfolio Management
+  factor: Covariance
+  definition: '-'
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-14-06
+  domain: 14 Portfolio Management
+  factor: Beta
+  definition: beta to BTC
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-14-07
+  domain: 14 Portfolio Management
+  factor: Hedging
+  definition: perp hedge of spot
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence:
+  - strategy/app/futures_bot.py
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-14-08
+  domain: 14 Portfolio Management
+  factor: Optimization
+  definition: mean-variance / risk parity
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-14-09
+  domain: 14 Portfolio Management
+  factor: Factor Exposure
+  definition: '-'
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-14-10
+  domain: 14 Portfolio Management
+  factor: Risk Parity
+  definition: '-'
+  data_source: ledger
+  markets: *id001
+  threshold: '-'
+  validation: portfolio report
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-15-01
+  domain: 15 Performance Analytics
+  factor: Sharpe
+  definition: mean/sd * sqrt(periods)
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '> 1 target, >= 0 gate'
+  validation: metric unit tests
+  evidence:
+  - strategy/research/futures_backtest.py
+  - strategy/research/tests/futures_backtest_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-15-02
+  domain: 15 Performance Analytics
+  factor: Sortino
+  definition: mean/downside sd
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '> 1.5'
+  validation: metric unit tests
+  evidence:
+  - strategy/app/futures_backtest.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-15-03
+  domain: 15 Performance Analytics
+  factor: Calmar
+  definition: CAGR / maxDD
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '> 1'
+  validation: metric unit tests
+  evidence:
+  - strategy/app/futures_backtest.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-15-04
+  domain: 15 Performance Analytics
+  factor: CAGR
+  definition: annualised return
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '-'
+  validation: metric unit tests
+  evidence:
+  - strategy/app/futures_backtest.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-15-05
+  domain: 15 Performance Analytics
+  factor: Profit Factor
+  definition: gross win / gross loss
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '> 1.5'
+  validation: metric unit tests
+  evidence:
+  - strategy/research/futures_backtest.py
+  - strategy/research/tests/futures_backtest_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-15-06
+  domain: 15 Performance Analytics
+  factor: Expectancy
+  definition: WR*avgW - (1-WR)*avgL - cost (R)
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '> 0'
+  validation: metric unit tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: not computed
+- id: CR-15-07
+  domain: 15 Performance Analytics
+  factor: Win Rate
+  definition: wins/trades
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '-'
+  validation: metric unit tests
+  evidence:
+  - strategy/app/futures_backtest.py
+  - strategy/app/trade_journal.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-15-08
+  domain: 15 Performance Analytics
+  factor: Payoff Ratio
+  definition: avg win / avg loss
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '-'
+  validation: metric unit tests
+  evidence:
+  - strategy/app/trade_journal.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-15-09
+  domain: 15 Performance Analytics
+  factor: Recovery Factor
+  definition: net profit / maxDD
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '-'
+  validation: metric unit tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-15-10
+  domain: 15 Performance Analytics
+  factor: Attribution
+  definition: P&L by strategy/signal/cost
+  data_source: trades, equity curve
+  markets: *id001
+  threshold: '-'
+  validation: metric unit tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-16-01
+  domain: 16 Execution Management
+  factor: Market Order
+  definition: '-'
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence:
+  - backend/internal/adapter/exchange/binance_th_adapter.go
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-16-02
+  domain: 16 Execution Management
+  factor: Limit Order
+  definition: grid limit orders
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence:
+  - strategy/app/real_grid_bot.py
+  - strategy/tests/test_dca_order_grid.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-16-03
+  domain: 16 Execution Management
+  factor: Stop Order
+  definition: exchange-side stop
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: stop handled in bot loop, not exchange-side
+- id: CR-16-04
+  domain: 16 Execution Management
+  factor: Slippage
+  definition: bps model
+  data_source: exchange APIs
+  markets: *id001
+  threshold: 2 bps
+  validation: paper execution tests
+  evidence:
+  - strategy/app/paper_execution.py
+  - strategy/tests/test_paper_execution.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-16-05
+  domain: 16 Execution Management
+  factor: Partial Fill
+  definition: partial fill accounting
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence:
+  - strategy/app/real_grid_bot.py
+  - strategy/tests/test_real_grid_sell_accounting.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-16-06
+  domain: 16 Execution Management
+  factor: Rejection
+  definition: rejected order handling
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence:
+  - strategy/app/paper_execution.py
+  - strategy/tests/test_paper_execution.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-16-07
+  domain: 16 Execution Management
+  factor: Routing
+  definition: best exchange choice
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence:
+  - strategy/app/arbitrage.py
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-16-08
+  domain: 16 Execution Management
+  factor: TWAP
+  definition: '-'
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-16-09
+  domain: 16 Execution Management
+  factor: VWAP Execution
+  definition: '-'
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-16-10
+  domain: 16 Execution Management
+  factor: Execution Latency
+  definition: order ack time
+  data_source: exchange APIs
+  markets: *id001
+  threshold: '-'
+  validation: paper execution tests
+  evidence:
+  - backend/internal/domain/service/metrics.go
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-17-01
+  domain: 17 Transaction Economics
+  factor: Commission
+  definition: taker/maker fee
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: 5 bps taker
+  validation: cost-inclusive backtest
+  evidence:
+  - strategy/research/walk_forward.py
+  - strategy/tests/test_alpha_cost_risk.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-17-02
+  domain: 17 Transaction Economics
+  factor: Spread Cost
+  definition: half-spread
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: '-'
+  validation: cost-inclusive backtest
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: folded into slippage
+- id: CR-17-03
+  domain: 17 Transaction Economics
+  factor: Funding
+  definition: perp funding per 8h
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: 1 bps/8h assumption or history
+  validation: cost-inclusive backtest
+  evidence:
+  - strategy/research/futures_backtest.py
+  - strategy/research/fixtures/sample_funding.csv
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-17-04
+  domain: 17 Transaction Economics
+  factor: Swap
+  definition: N/A (FX)
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: N/A
+  validation: cost-inclusive backtest
+  evidence: []
+  status: 0
+  status_label: none
+  gap: not applicable
+- id: CR-17-05
+  domain: 17 Transaction Economics
+  factor: Borrow Cost
+  definition: margin borrow
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: N/A until margin
+  validation: cost-inclusive backtest
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-17-06
+  domain: 17 Transaction Economics
+  factor: Exchange Fee
+  definition: withdrawal/network fee
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: '-'
+  validation: cost-inclusive backtest
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-17-07
+  domain: 17 Transaction Economics
+  factor: Tax
+  definition: Thai crypto tax / VAT
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: '-'
+  validation: cost-inclusive backtest
+  evidence: []
+  status: 0
+  status_label: none
+  gap: missing
+- id: CR-17-08
+  domain: 17 Transaction Economics
+  factor: Conversion Fee
+  definition: THB<->USDT
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: '-'
+  validation: cost-inclusive backtest
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-17-09
+  domain: 17 Transaction Economics
+  factor: Market Impact Cost
+  definition: size-dependent cost
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: '-'
+  validation: cost-inclusive backtest
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-17-10
+  domain: 17 Transaction Economics
+  factor: Opportunity Cost
+  definition: vs buy-and-hold spot
+  data_source: exchange fee schedules
+  markets: *id001
+  threshold: must beat spot
+  validation: cost-inclusive backtest
+  evidence:
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/walk_forward_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-18-01
+  domain: 18 Data Engineering
+  factor: Ingestion
+  definition: Bronze landing of on-chain + klines
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/app/market_intel/onchain_landing.py
+  - strategy/tests/test_onchain_landing.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-18-02
+  domain: 18 Data Engineering
+  factor: Accuracy
+  definition: cross-source price check
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-18-03
+  domain: 18 Data Engineering
+  factor: Completeness
+  definition: missing-bar detection
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/research/data.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-18-04
+  domain: 18 Data Engineering
+  factor: Freshness
+  definition: stale price guard
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '> 300 s = stale, block'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_risk_gate.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-18-05
+  domain: 18 Data Engineering
+  factor: Normalization
+  definition: common bar/quote schema
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/research/futures_backtest.py
+  - strategy/tests/test_solana_event_schema.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-18-06
+  domain: 18 Data Engineering
+  factor: Timestamp
+  definition: UTC, close-time alignment
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/research/data.py
+  - strategy/research/tests/data_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-18-07
+  domain: 18 Data Engineering
+  factor: Lineage
+  definition: provider/source recorded per row
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/app/market_intel/onchain_landing.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-18-08
+  domain: 18 Data Engineering
+  factor: Versioning
+  definition: schema version on events
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/app/market_intel/evm_event_schema.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-18-09
+  domain: 18 Data Engineering
+  factor: Deduplication
+  definition: candle/event dedup
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/app/futures_backtest.py
+  - strategy/tests/test_onchain_compaction.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-18-10
+  domain: 18 Data Engineering
+  factor: Data Recovery
+  definition: landing restore
+  data_source: R2 lake, Binance public API
+  markets: *id001
+  threshold: '-'
+  validation: data tests + lake checks
+  evidence:
+  - strategy/scripts/solana_landing_restore.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-19-01
+  domain: 19 AI & Machine Learning
+  factor: Feature Engineering
+  definition: indicator features
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence:
+  - strategy/core/service/ai_predictor.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-19-02
+  domain: 19 AI & Machine Learning
+  factor: Labeling
+  definition: 24h/7d direction labels
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence:
+  - strategy/app/market_intel/signal_logger.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-19-03
+  domain: 19 AI & Machine Learning
+  factor: Training
+  definition: '-'
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence: []
+  status: 0
+  status_label: none
+  gap: predictor is rule-based, no trained model
+- id: CR-19-04
+  domain: 19 AI & Machine Learning
+  factor: Validation
+  definition: signal accuracy 24h/7d
+  data_source: features from indicators
+  markets: *id001
+  threshold: '> 45% / > 40%'
+  validation: model card + OOS eval
+  evidence:
+  - docs/READINESS_CHECKLIST.md
+  status: 1
+  status_label: designed
+  gap: no accuracy report committed
+- id: CR-19-05
+  domain: 19 AI & Machine Learning
+  factor: Inference
+  definition: prediction API
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence:
+  - strategy/app/prediction_api.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-19-06
+  domain: 19 AI & Machine Learning
+  factor: Explainability
+  definition: '-'
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-19-07
+  domain: 19 AI & Machine Learning
+  factor: Feature Drift
+  definition: '-'
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-19-08
+  domain: 19 AI & Machine Learning
+  factor: Model Drift
+  definition: '-'
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-19-09
+  domain: 19 AI & Machine Learning
+  factor: Retraining
+  definition: '-'
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-19-10
+  domain: 19 AI & Machine Learning
+  factor: Model Registry
+  definition: '-'
+  data_source: features from indicators
+  markets: *id001
+  threshold: '-'
+  validation: model card + OOS eval
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-20-01
+  domain: 20 Trading Engineering
+  factor: OMS
+  definition: order lifecycle
+  data_source: code
+  markets: *id001
+  threshold: '-'
+  validation: unit/integration tests
+  evidence:
+  - backend/internal/domain/service/paper_engine.go
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-20-02
+  domain: 20 Trading Engineering
+  factor: EMS
+  definition: exchange adapters
+  data_source: code
+  markets: *id001
+  threshold: '-'
+  validation: unit/integration tests
+  evidence:
+  - backend/internal/adapter/exchange
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-20-03
+  domain: 20 Trading Engineering
+  factor: Risk Engine
+  definition: pre-trade check_order_allowed
+  data_source: code
+  markets: *id001
+  threshold: every order passes
+  validation: unit/integration tests
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_kill_switch.py
+  status: 3
+  status_label: tested
+  gap: lives in strategy process, not a separate service
+- id: CR-20-04
+  domain: 20 Trading Engineering
+  factor: Strategy Engine
+  definition: bots
+  data_source: code
+  markets: *id001
+  threshold: '-'
+  validation: unit/integration tests
+  evidence:
+  - strategy/app/grid_bot.py
+  - strategy/tests/test_grid_safety.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-20-05
+  domain: 20 Trading Engineering
+  factor: Event Bus
+  definition: EventBus -> AlertService
+  data_source: code
+  markets: *id001
+  threshold: '-'
+  validation: unit/integration tests
+  evidence:
+  - backend/internal/domain/service/event_bus.go
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-20-06
+  domain: 20 Trading Engineering
+  factor: Broker Adapter
+  definition: Binance TH / Bitkub / Binance futures
+  data_source: code
+  markets: *id001
+  threshold: '-'
+  validation: unit/integration tests
+  evidence:
+  - backend/internal/adapter/exchange
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-20-07
+  domain: 20 Trading Engineering
+  factor: State Management
+  definition: Redis state
+  data_source: code
+  markets: *id001
+  threshold: '-'
+  validation: unit/integration tests
+  evidence:
+  - strategy/tests/test_paper_state.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-20-08
+  domain: 20 Trading Engineering
+  factor: Idempotency
+  definition: execution ids / fingerprint
+  data_source: code
+  markets: *id001
+  threshold: no double order
+  validation: unit/integration tests
+  evidence:
+  - strategy/app/paper_execution.py
+  - strategy/tests/test_paper_execution.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-20-09
+  domain: 20 Trading Engineering
+  factor: Reconciliation
+  definition: local vs exchange position sync
+  data_source: code
+  markets: *id001
+  threshold: '-'
+  validation: unit/integration tests
+  evidence:
+  - strategy/app/grid_bot.py
+  - strategy/tests/test_grid_sync.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-20-10
+  domain: 20 Trading Engineering
+  factor: Testing
+  definition: CI pytest + go test
+  data_source: code
+  markets: *id001
+  threshold: green CI
+  validation: unit/integration tests
+  evidence:
+  - .github/workflows/ci-cd.yml
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-21-01
+  domain: 21 Infrastructure
+  factor: CPU
+  definition: '-'
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence:
+  - monitoring/prometheus.yml
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-21-02
+  domain: 21 Infrastructure
+  factor: Memory
+  definition: '-'
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence:
+  - monitoring/prometheus.yml
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-21-03
+  domain: 21 Infrastructure
+  factor: Network
+  definition: '-'
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-21-04
+  domain: 21 Infrastructure
+  factor: Latency
+  definition: API latency metric
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence:
+  - backend/internal/domain/service/metrics.go
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-21-05
+  domain: 21 Infrastructure
+  factor: Availability
+  definition: health endpoints
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence:
+  - strategy/infrastructure/api/app.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-21-06
+  domain: 21 Infrastructure
+  factor: Scalability
+  definition: '-'
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-21-07
+  domain: 21 Infrastructure
+  factor: Redundancy
+  definition: '-'
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence: []
+  status: 0
+  status_label: none
+  gap: single host
+- id: CR-21-08
+  domain: 21 Infrastructure
+  factor: Backup
+  definition: daily DB backup
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence:
+  - README.md
+  status: 1
+  status_label: designed
+  gap: README claims daily backups; no backup job found in repo
+- id: CR-21-09
+  domain: 21 Infrastructure
+  factor: Disaster Recovery
+  definition: restore drill
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-21-10
+  domain: 21 Infrastructure
+  factor: Observability
+  definition: Prometheus + alerts
+  data_source: docker compose, prometheus
+  markets: *id001
+  threshold: '-'
+  validation: ops checks
+  evidence:
+  - monitoring/prometheus.yml
+  - infra/scripts/monitor.sh
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-22-01
+  domain: 22 Security
+  factor: Authentication
+  definition: service/user auth
+  data_source: code, config
+  markets: *id001
+  threshold: required in production
+  validation: security tests
+  evidence:
+  - strategy/app/backend_auth.py
+  - strategy/tests/test_require_auth_production.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-22-02
+  domain: 22 Security
+  factor: Authorization
+  definition: route access matrix
+  data_source: code, config
+  markets: *id001
+  threshold: '-'
+  validation: security tests
+  evidence:
+  - strategy/tests/test_route_access_matrix.py
+  - strategy/tests/test_mutating_routes_auth.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-22-03
+  domain: 22 Security
+  factor: API Key
+  definition: exchange key handling
+  data_source: code, config
+  markets: *id001
+  threshold: trade-only keys
+  validation: security tests
+  evidence:
+  - backend/internal/domain/model/api_key.go
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-22-04
+  domain: 22 Security
+  factor: Secrets
+  definition: .env only, not in git
+  data_source: code, config
+  markets: *id001
+  threshold: '-'
+  validation: security tests
+  evidence:
+  - .env.example
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-22-05
+  domain: 22 Security
+  factor: Encryption
+  definition: wallet key encryption
+  data_source: code, config
+  markets: *id001
+  threshold: '-'
+  validation: security tests
+  evidence:
+  - backend/internal/domain/service/wallet_service.go
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-22-06
+  domain: 22 Security
+  factor: Audit Log
+  definition: risk events log
+  data_source: code, config
+  markets: *id001
+  threshold: '-'
+  validation: security tests
+  evidence:
+  - strategy/app/risk_manager.py
+  status: 2
+  status_label: implemented
+  gap: in-memory list, not durable
+- id: CR-22-07
+  domain: 22 Security
+  factor: IP Restriction
+  definition: exchange key IP allowlist
+  data_source: code, config
+  markets: *id001
+  threshold: '-'
+  validation: security tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: not documented
+- id: CR-22-08
+  domain: 22 Security
+  factor: Threat Detection
+  definition: '-'
+  data_source: code, config
+  markets: *id001
+  threshold: '-'
+  validation: security tests
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-22-09
+  domain: 22 Security
+  factor: Withdrawal Control
+  definition: keys without withdraw permission
+  data_source: code, config
+  markets: *id001
+  threshold: no withdraw scope
+  validation: security tests
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: policy not enforced/checked
+- id: CR-22-10
+  domain: 22 Security
+  factor: Incident Response
+  definition: '-'
+  data_source: code, config
+  markets: *id001
+  threshold: '-'
+  validation: security tests
+  evidence:
+  - strategy/RUNBOOK.md
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-23-01
+  domain: 23 Regulation & Compliance
+  factor: Licensing
+  definition: own-account trading only
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: selling signals/bots may need a licence
+- id: CR-23-02
+  domain: 23 Regulation & Compliance
+  factor: Tax
+  definition: Thai personal income tax on crypto gains
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-23-03
+  domain: 23 Regulation & Compliance
+  factor: KYC
+  definition: exchange KYC
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-23-04
+  domain: 23 Regulation & Compliance
+  factor: AML
+  definition: '-'
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-23-05
+  domain: 23 Regulation & Compliance
+  factor: Market Manipulation
+  definition: no wash/spoof behaviour
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-23-06
+  domain: 23 Regulation & Compliance
+  factor: Short-selling Rules
+  definition: '-'
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-23-07
+  domain: 23 Regulation & Compliance
+  factor: Leverage Rules
+  definition: Thai residents vs offshore perps
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: check before mainnet futures
+- id: CR-23-08
+  domain: 23 Regulation & Compliance
+  factor: Reporting
+  definition: '-'
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-23-09
+  domain: 23 Regulation & Compliance
+  factor: Jurisdiction
+  definition: TH exchanges vs Binance Global
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-23-10
+  domain: 23 Regulation & Compliance
+  factor: Exchange Rules
+  definition: API rate limits / filters
+  data_source: SEC Thailand, Revenue Dept
+  markets: *id001
+  threshold: '-'
+  validation: legal review
+  evidence:
+  - strategy/app/futures_bot.py
+  - strategy/tests/test_futures_safety.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-24-01
+  domain: 24 Trading Psychology
+  factor: FOMO
+  definition: manual override log
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: kill-switch reset requires deliberate action
+- id: CR-24-02
+  domain: 24 Trading Psychology
+  factor: Revenge Trading
+  definition: consecutive-loss halt
+  data_source: trade journal
+  markets: *id001
+  threshold: 5 losses
+  validation: journal review
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_kill_switch.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-24-03
+  domain: 24 Trading Psychology
+  factor: Overconfidence
+  definition: '-'
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-24-04
+  domain: 24 Trading Psychology
+  factor: Loss Aversion
+  definition: '-'
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-24-05
+  domain: 24 Trading Psychology
+  factor: Confirmation Bias
+  definition: '-'
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-24-06
+  domain: 24 Trading Psychology
+  factor: Recency Bias
+  definition: '-'
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-24-07
+  domain: 24 Trading Psychology
+  factor: Discipline
+  definition: observe-only default UI
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence:
+  - strategy/tests/test_monitor_decision.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-24-08
+  domain: 24 Trading Psychology
+  factor: Fatigue
+  definition: '-'
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: null
+- id: CR-24-09
+  domain: 24 Trading Psychology
+  factor: Emotional Control
+  definition: automation + gates
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence:
+  - docs/READINESS_CHECKLIST.md
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-24-10
+  domain: 24 Trading Psychology
+  factor: Decision Quality
+  definition: decision log per trade
+  data_source: trade journal
+  markets: *id001
+  threshold: '-'
+  validation: journal review
+  evidence:
+  - strategy/app/alpha/durable_journal.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-25-01
+  domain: 25 Governance & Operations
+  factor: SOP
+  definition: runbook
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence:
+  - strategy/RUNBOOK.md
+  - RUNBOOK.md
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-25-02
+  domain: 25 Governance & Operations
+  factor: Strategy Version
+  definition: config/version tag per trade
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: trades not tagged with strategy version
+- id: CR-25-03
+  domain: 25 Governance & Operations
+  factor: Approval
+  definition: gate approval, no self-approve
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence:
+  - docs/READINESS_CHECKLIST.md
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-25-04
+  domain: 25 Governance & Operations
+  factor: Change History
+  definition: git
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence:
+  - .git
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-25-05
+  domain: 25 Governance & Operations
+  factor: Incident Management
+  definition: '-'
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence:
+  - strategy/RUNBOOK.md
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-25-06
+  domain: 25 Governance & Operations
+  factor: Kill Switch
+  definition: auto-halt + gated reset
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence:
+  - strategy/app/risk_manager.py
+  - strategy/tests/test_safety_reset_auth.py
+  - docs/EVIDENCE_LOG.md
+  status: 4
+  status_label: validated
+  gap: proven in paper
+- id: CR-25-07
+  domain: 25 Governance & Operations
+  factor: Trade Journal
+  definition: journal entries
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence:
+  - strategy/app/trade_journal.py
+  - strategy/tests/test_alpha_journal.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-25-08
+  domain: 25 Governance & Operations
+  factor: Audit Trail
+  definition: trade -> signal -> data -> version
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence:
+  - strategy/app/alpha/durable_journal.py
+  status: 2
+  status_label: implemented
+  gap: no full chain to model/strategy version
+- id: CR-25-09
+  domain: 25 Governance & Operations
+  factor: Ownership
+  definition: owner per strategy
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-25-10
+  domain: 25 Governance & Operations
+  factor: Post-mortem
+  definition: after kill-switch events
+  data_source: docs, journal
+  markets: *id001
+  threshold: '-'
+  validation: evidence review
+  evidence: []
+  status: 0
+  status_label: none
+  gap: 15.84% drawdown has no post-mortem
+- id: CR-CX-01
+  domain: CX Crypto-specific
+  factor: Tokenomics
+  definition: see 03
+  data_source: exchanges, chains
+  markets: *id001
+  threshold: '-'
+  validation: market-specific tests
+  evidence:
+  - strategy/app/market_intel/risk_gate.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-CX-02
+  domain: CX Crypto-specific
+  factor: On-chain
+  definition: EVM + Solana events to lake
+  data_source: exchanges, chains
+  markets: *id001
+  threshold: '-'
+  validation: market-specific tests
+  evidence:
+  - strategy/app/market_intel/evm_provider.py
+  - strategy/tests/test_evm_provider.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-CX-03
+  domain: CX Crypto-specific
+  factor: Exchange Risk
+  definition: per-exchange exposure cap, withdrawal halts
+  data_source: exchanges, chains
+  markets: *id001
+  threshold: '-'
+  validation: market-specific tests
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: null
+- id: CR-CX-04
+  domain: CX Crypto-specific
+  factor: Funding Rate
+  definition: funding history and signal
+  data_source: exchanges, chains
+  markets:
+  - crypto_perp
+  threshold: '-'
+  validation: market-specific tests
+  evidence:
+  - strategy/app/brain/signals/funding_rate.py
+  - strategy/research/tests/futures_backtest_test.py
+  status: 3
+  status_label: tested
+  gap: null
+- id: CR-CX-05
+  domain: CX Crypto-specific
+  factor: Open Interest
+  definition: OI change
+  data_source: exchanges, chains
+  markets:
+  - crypto_perp
+  threshold: '-'
+  validation: market-specific tests
+  evidence:
+  - strategy/app/brain/signals/funding_rate.py
+  status: 2
+  status_label: implemented
+  gap: null
+- id: CR-CX-06
+  domain: CX Crypto-specific
+  factor: Liquidation
+  definition: liquidation price + maintenance margin
+  data_source: exchanges, chains
+  markets:
+  - crypto_perp
+  threshold: buffer before entry
+  validation: market-specific tests
+  evidence:
+  - strategy/app/futures_bot.py
+  - strategy/tests/test_futures_safety.py
+  status: 3
+  status_label: tested
+  gap: null

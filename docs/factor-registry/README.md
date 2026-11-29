@@ -1,0 +1,82 @@
+# Crypto Factor Registry
+
+`crypto-factor-registry.yaml` holds every factor the trading system should be checked against,
+for the markets this repository trades today: crypto spot (Binance TH, Binance Global, Bitkub),
+Binance USDⓈ-M perpetuals (paper and testnet only) and Polymarket (paper only).
+Each factor is mapped to the code, tests and docs that cover it.
+
+The universal framework has 25 audit domains with 10 factors each. The framework listed only 9 for
+Money Management, so one was added (`CR-13-10`). Equity fundamentals do not apply to tokens, so
+domain 03 holds token fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 256.
+
+## Fields
+
+| Field | Meaning |
+|---|---|
+| `id` | `CR-<domain>-<nn>`; stable, never reused |
+| `definition` | what is measured, or the formula |
+| `data_source`, `markets` | where the data comes from; which markets the factor applies to |
+| `threshold` | the limit or target used today (`-` = none set) |
+| `validation` | how the factor is meant to be proved |
+| `evidence` | repository paths that implement or test it |
+| `status` | 0 none · 1 designed/documented · 2 implemented · 3 tested · 4 validated with recorded evidence · 5 live and monitored |
+| `gap` | what is missing |
+
+## Snapshot 2026-11-29 (origin/main `db17545`)
+
+The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
+`3` means a test exists, not that it passed today.
+
+**Score 364 / 1280 (28%).** 64 factors are tested or better, 86 have nothing, and none is live (5),
+because the bot is halted in capital-protection mode.
+
+| Domain | Factors | Avg status (0–5) | Tested+ | None |
+|---|---|---|---|---|
+| 01 Market Structure | 10 | 2.1 | 4 | 1 |
+| 02 Macroeconomics | 10 | 0.0 | 0 | 10 |
+| 03 Token Fundamentals | 10 | 1.7 | 3 | 1 |
+| 04 Technical Analysis | 10 | 1.3 | 2 | 4 |
+| 05 Quantitative Factors | 10 | 0.6 | 0 | 6 |
+| 06 Market Microstructure | 10 | 1.0 | 1 | 5 |
+| 07 Sentiment Analysis | 10 | 1.3 | 1 | 4 |
+| 08 Intermarket Analysis | 10 | 1.0 | 0 | 4 |
+| 09 Strategy Design | 10 | 2.3 | 5 | 0 |
+| 10 Statistical Validation | 10 | 0.6 | 1 | 7 |
+| 11 Backtesting | 10 | 2.2 | 6 | 2 |
+| 12 Risk Management | 10 | 1.6 | 4 | 4 |
+| 13 Money Management | 10 | 2.2 | 5 | 0 |
+| 14 Portfolio Management | 10 | 0.6 | 0 | 6 |
+| 15 Performance Analytics | 10 | 1.7 | 3 | 3 |
+| 16 Execution Management | 10 | 1.7 | 4 | 2 |
+| 17 Transaction Economics | 10 | 1.1 | 3 | 5 |
+| 18 Data Engineering | 10 | 2.4 | 5 | 0 |
+| 19 AI & Machine Learning | 10 | 0.7 | 0 | 6 |
+| 20 Trading Engineering | 10 | 2.6 | 6 | 0 |
+| 21 Infrastructure | 10 | 1.0 | 0 | 3 |
+| 22 Security | 10 | 1.6 | 2 | 2 |
+| 23 Regulation & Compliance | 10 | 0.7 | 1 | 5 |
+| 24 Trading Psychology | 10 | 1.1 | 2 | 5 |
+| 25 Governance & Operations | 10 | 1.9 | 3 | 1 |
+| CX Crypto-specific | 6 | 2.3 | 3 | 0 |
+
+Strongest: trading engineering, data engineering, backtesting, money management and the kill switch
+(`CR-25-06` and `CR-12-01` are at 4: the kill switch fired at a 15.84% paper drawdown).
+Weakest: statistical validation, portfolio, macro, quant factors and ML.
+
+## Gaps that block Gate G3 (validation), in order
+
+1. `CR-10-03` / `CR-10-04` / `CR-10-09`: test whether returns are significant, put confidence
+   intervals on Sharpe and correct for the parameter sweep (deflated Sharpe).
+2. `CR-11-07`: Monte Carlo trade-order bootstrap, to get a drawdown distribution.
+3. `CR-12-01..04` / `CR-12-09`: historical VaR and CVaR, crash and regime stress scenarios, risk of ruin.
+4. `CR-01-10`: a regime detector and metrics split by regime.
+5. `CR-15-06` / `CR-15-10`: expectancy in R and P&L attribution by strategy, signal and cost.
+6. `CR-11-05`: commit a walk-forward report with the gate verdict (none is in the repository).
+7. `CR-25-10`: post-mortem of the 15.84% paper drawdown.
+8. `CR-21-08`: the README claims daily backups, but no backup job is in the repository.
+
+## Keeping it current
+
+Edit the YAML by hand and keep the ids stable. When a factor changes, update its `status`, `evidence`
+and `gap`, then refresh the table above. A factor moves to 4 only with a committed report or an
+`docs/EVIDENCE_LOG.md` entry, and to 5 only when it is monitored on a live (micro-live or production) run.
