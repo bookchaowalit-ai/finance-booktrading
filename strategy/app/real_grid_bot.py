@@ -1482,6 +1482,7 @@ class RealGridBot:
         await self._update_pnl(cfg, state)
 
         # Step 5: Detect market regime and adjust parameters
+        prev_regime = state.regime
         regime = await self._detect_regime(cfg, state)
         self._apply_regime_adjustment(cfg, state, regime)
         
@@ -1489,6 +1490,9 @@ class RealGridBot:
         if state.halted:
             await self._save_state(cfg.symbol)
             return
+
+        # Step 5.1: re-grid open BUYs when the spacing changed with the regime
+        await self._reprice_on_regime_switch(cfg, state, prev_regime, regime)
 
         # Step 5.5: Detect trend direction (bear market protection)
         bear_skip = await self._handle_bear_market(cfg, state, price)
@@ -1505,7 +1509,9 @@ class RealGridBot:
 
         # Step 6: Calculate dynamic spacing based on volatility mode
         if cfg.volatility_mode == "atr":
-            spacing_pct = await self._calculate_atr_spacing(cfg, price)
+            spacing_pct = await self._calculate_atr_spacing(
+                cfg, price, multiplier=1.5 if state.regime == "high_vol" else 1.0
+            )
             # Track ATR spacing for performance analysis
             state.last_atr_spacing_pct = spacing_pct
             state.atr_spacing_history.append(spacing_pct)
@@ -1540,6 +1546,13 @@ class RealGridBot:
                 GRID_MAX_PORTFOLIO_NOTIONAL_THB,
             )
 
+        await self._place_grid_levels(cfg, state, price, spacing)
+
+        # Persist state to Redis after each tick
+        await self._save_state(cfg.symbol)
+
+    async def _place_grid_levels(self, cfg: RealGridConfig, state: RealGridState, price: float, spacing: float):
+        """Place the grid's BUY and SELL levels around ``price``."""
         for level in range(1, cfg.grid_levels + 1):
             # Round price to tick_size (Binance TH requires prices to be multiples of tickSize)
             tick = cfg.tick_size
@@ -1551,8 +1564,10 @@ class RealGridBot:
             if total_orders >= cfg.max_open_orders:
                 break
 
-            # Place LIMIT buy if not already active at this price
-            if buy_price not in state.active_buys:
+            # Place LIMIT buy if not already active at this price. A BUY still
+            # open at another price (an older spacing or price) counts toward
+            # grid_levels, so buys never stack beyond the configured levels.
+            if buy_price not in state.active_buys and len(state.active_buys) < cfg.grid_levels:
                 await self._place_grid_order(cfg, state, "BUY", buy_price)
 
             # Place LIMIT sell only if NOT in buy-only (dip catcher) mode
@@ -1568,8 +1583,32 @@ class RealGridBot:
                 if sell_price not in state.active_sells:
                     await self._place_grid_order(cfg, state, "SELL", sell_price)
 
-        # Persist state to Redis after each tick
-        await self._save_state(cfg.symbol)
+    async def _reprice_on_regime_switch(
+        self, cfg: RealGridConfig, state: RealGridState, prev: str, regime: str
+    ):
+        """Cancel open BUYs when the regime (and so the spacing) changes.
+
+        The grid is then re-placed at the new spacing in the same tick, so a
+        BUY at the old spacing neither lingers nor stacks with a new one.
+        Uses the confirmed-cancel path of the stale-order check: an order
+        leaves local state only when the backend confirmed the cancel.
+        SELLs are exits of held lots and are left alone; a switch into
+        extreme halts trading instead.
+        """
+        if prev == regime or regime == "extreme":
+            return
+        for price, order_id in list(state.active_buys.items()):
+            if state.active_buys.get(price) != order_id:
+                continue
+            if not await self._cancel_order(cfg.symbol, order_id, close_journal=True):
+                logger.warning(
+                    "[RealGrid %s] Regime %s->%s: cancel of BUY @ %s not confirmed, keeping it tracked",
+                    cfg.symbol, prev, regime, price,
+                )
+                continue
+            state.order_times.pop(order_id, None)
+            del state.active_buys[price]
+            logger.info("[RealGrid %s] Regime %s->%s: cancelled BUY @ %s to re-grid", cfg.symbol, prev, regime, price)
 
     def _total_open_orders(self) -> int:
         """Count active orders across every configured symbol."""
@@ -2006,7 +2045,9 @@ class RealGridBot:
             logger.warning("Failed to fetch price for %s: %s", symbol, e)
         return 0.0
 
-    async def _calculate_atr_spacing(self, cfg: RealGridConfig, current_price: float) -> float:
+    async def _calculate_atr_spacing(
+        self, cfg: RealGridConfig, current_price: float, multiplier: float = 1.0
+    ) -> float:
         """Calculate dynamic grid spacing based on ATR (Average True Range).
         
         Uses klines data to calculate ATR, then converts to a percentage spacing.
@@ -2055,7 +2096,9 @@ class RealGridBot:
             atr_pct = (atr / current_price) * 100 * cfg.atr_multiplier
             
             # Clamp to min/max bounds
-            spacing_pct = max(cfg.min_spacing_pct, min(cfg.max_spacing_pct, atr_pct))
+            # high_vol widens the ATR spacing (multiplier 1.5) before the
+            # ceiling; the fixed-spacing fallbacks are already widened.
+            spacing_pct = max(cfg.min_spacing_pct, min(cfg.max_spacing_pct, atr_pct * multiplier))
             
             logger.debug(
                 "[%s] ATR=%.2f (%.2f%%) -> spacing=%.2f%% (bounds: %.1f-%.1f%%)",

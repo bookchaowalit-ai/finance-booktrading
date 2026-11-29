@@ -29,12 +29,11 @@ Notes: [what changed, why, what to watch]
 - Also: `stale_threshold_pct` is widened 1.5x in high_vol and reset to the symbol default in every other regime; without it, 9 of 10 pairs would cancel and re-place their freshly placed (1.5x wider) order every tick
 - Effect once deployed: at the 75-90th ATR percentile the grid drops one level (min 1) and places orders 1.5x wider than normal instead of trading at normal settings; extreme (>= 90th) still halts
 - Regime values now derive from a per-symbol base (the values normal has always reset to; `update_config` / `PUT /api/real-grid/config/{symbol}` replaces them), so an operator-set stale threshold or spacing is no longer overwritten each tick and low_vol does not depend on the previous regime; the high_vol ATR floor stays under `max_spacing_pct` (the fee floor still wins); stale-order bounds use float prices, so sub-baht pairs (e.g. ASTERTHB ~20 THB) are not cut by a whole baht
-- Known gap (not changed): a BUY already open when the regime switches keeps its old price until the stale or 4 h age rule reprices it
-- **Open before starting RealGrid from main (review round 4, 2026-11-29, escalated to owner):**
-  - [P1] entering high_vol with a BUY still open at the normal spacing, the grid loop sees the wider level empty and can place a second BUY even with `grid_levels` 1, so open buys grow when risk should shrink
-  - [P2] ATR pairs (e.g. ETHTHB) only get a higher floor in high_vol; when the ATR spacing is already above it, the order spacing does not widen at all
-  - Four review rounds each found a new interaction between the now-reachable high_vol branch and order handling; a decision is needed before the bot runs: gate the high_vol adjustment off until regime-switch order handling is designed, or design it now
-- Tests: `strategy/tests/test_real_grid_regime.py` (57, incl. normal-regime parity with the old reset values for every symbol, the spacing actually used for orders, and a fresh order surviving the next tick for every symbol in normal / low_vol / high_vol)
+- Regime-switch order handling (owner chose "design it now", 2026-11-29; `strategy/tests/test_real_grid_regime_orders.py`, 12 tests):
+  - open BUYs count toward `grid_levels` in every regime, so a BUY at an older spacing or price can no longer stack with a new one (this also tightens normal: a price drift smaller than the stale threshold no longer adds a second BUY)
+  - on a regime switch (not into extreme, which halts) open BUYs are cancelled through the confirmed-cancel path and the grid is re-placed at the new spacing in the same tick; an unconfirmed cancel stays tracked; SELLs are left alone
+  - high_vol widens the ATR spacing 1.5x before the `max_spacing_pct` ceiling; the fixed-spacing fallback is not widened twice
+  - partial fills of a cancelled BUY follow the existing stale-cancel path (sync reconciles them); no new cancel semantics were added
 - Decision: **WAIT** — nothing to deploy: the owner confirmed on 2026-11-29 that RealGrid is not running anywhere. The change takes effect the next time the bot is started from main
 - Deploy path not usable yet: the repository has no `PRODUCTION_HOST` / `PRODUCTION_USER` / `SSH_PRIVATE_KEY` secrets and `deploy_production` has never run; its script ends with `docker system prune -af --volumes`, which deletes every unused Docker volume on the host — review that before the first real deploy
 
