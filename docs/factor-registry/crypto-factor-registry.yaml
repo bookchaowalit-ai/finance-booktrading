@@ -3324,10 +3324,16 @@ factors:
   - crypto_perp
   threshold: '-'
   validation: evidence review
-  evidence: []
-  status: 0
-  status_label: none
-  gap: 15.84% Polymarket drawdown has no post-mortem
+  evidence:
+  - docs/postmortems/2026-11-29-polymarket-paper-drawdown.md
+  - docs/EVIDENCE_LOG.md
+  status: 1
+  status_label: designed
+  gap: 'Polymarket post-mortem written (2026-11-29) from the records that exist; it finds the 15.84% is cash drawdown incl. open stakes and the trigger was not recorded; actions 3-6 open (mark-to-market drawdown needs owner approval); spot and perp have no kill event yet, only the template'
+  status_by_market:
+    polymarket: 4
+    crypto_spot: 1
+    crypto_perp: 1
 - id: CR-25-11
   domain: 25 Governance & Operations
   factor: Kill-switch Reset

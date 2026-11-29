@@ -28,8 +28,8 @@ fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of 
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 383 / 1275 (30%)** over 255 scored factors (2 more are marked `n/a` and not scored).
-60 factors are tested or better and 75 have nothing. No factor is at 5: nothing here is evidenced as
+**Score 384 / 1275 (30%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+60 factors are tested or better and 74 have nothing. No factor is at 5: nothing here is evidenced as
 monitored on a live run. The latest recorded Polymarket paper-bot state is halted by its kill switch (`docs/EVIDENCE_LOG.md`, 2026-08-11, a local Redis reconstruction, not a check of a deployment); the current live state
 of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
@@ -62,7 +62,7 @@ gives each one; for example the kill switch is tested (3) on the Polymarket pape
 | 22 Security | 10 | 1.6 | 2 | 2 |
 | 23 Regulation & Compliance | 10 | 0.7 | 1 | 5 |
 | 24 Trading Psychology | 10 | 1.0 | 1 | 5 |
-| 25 Governance & Operations | 11 | 1.8 | 3 | 1 |
+| 25 Governance & Operations | 11 | 1.9 | 3 | 0 |
 | CX Crypto-specific | 6 | 1.8 | 0 | 0 |
 
 Strongest: trading engineering, data engineering, execution and backtesting. The kill-switch
@@ -108,7 +108,9 @@ Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals 
    on 3 years of real BTCUSDT data. Verdict **FAIL**: no variant is significant (select p 0.98; best fixed
    variant p 0.15, deflated Sharpe P 0.26 over 90 trials) and none passes the gate. The EMA/ADX research
    strategy is not cleared; the grid bots are not covered.
-7. `CR-25-10`: post-mortem of the 15.84% paper drawdown.
+7. ~~`CR-25-10`~~ done 2026-11-29 for Polymarket: [`docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`](../postmortems/2026-11-29-polymarket-paper-drawdown.md).
+   The 15.84% is cash drawdown that counts open stakes as loss, and the kill trigger was never recorded.
+   Open: mark-to-market drawdown (owner approval), recording the kill reason, a trade-level journal.
 8. `CR-21-08`: the README claims daily backups, but no backup job is in the repository (backups are a project Gate 4 item).
 9. `CR-20-03`: the Go `TradeHandler.PlaceOrder` path does not pass the Python pre-trade risk check.
 10. `CR-12-07`: the 10% per-asset cap is declared but not enforced.

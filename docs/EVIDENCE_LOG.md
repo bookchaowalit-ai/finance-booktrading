@@ -22,6 +22,13 @@ Notes: [what changed, why, what to watch]
 
 ## Log
 
+### 2026-11-29 — Post-mortem: Polymarket paper halt at "15.84% drawdown" (docs only)
+
+- Report: `docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`
+- Finding: the bot's drawdown is on cash after stakes, so open positions count as loss; the 5% limit can fire with no realized loss. The kill trigger (`_kill_reason`) was never recorded; four rules could have fired it (daily loss, 3 consecutive losses, drawdown, API failures)
+- Open actions: mark-to-market drawdown (needs owner approval), record the kill reason on every trigger, trade-level journal, no direct Redis edits of `poly_paper:state`
+- Decision: **WAIT** — no state changed
+
 ### 2026-11-29 — RealGrid high_vol regime threshold 90 → 75 (owner-approved code change, not deployed)
 
 - Change: `REGIME_THRESHOLDS["high_vol"]` 90 → 75 in `strategy/app/real_grid_bot.py`. At 90 it equalled `extreme`, so `high_vol` was unreachable and the 75-90th ATR percentile was treated as normal
