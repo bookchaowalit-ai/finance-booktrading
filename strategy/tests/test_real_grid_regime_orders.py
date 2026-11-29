@@ -669,23 +669,78 @@ async def test_confirmed_buy_cancel_is_noted_for_running_syncs():
 
 
 @pytest.mark.asyncio
-async def test_sync_adopts_a_bot_buy_whose_post_timed_out():
+async def test_sync_never_infers_ownership_from_price():
     cfg = _cfg_for("BNBTHB")
     bot, state = _bot(cfg, owned=())
-    now = real_grid_bot.time.time()
-    bot._uncertain_submissions.append({"symbol": "BNBTHB", "side": "BUY", "price": 9_700.0, "at": now - 5})
+    bot._uncertain_submissions.append(
+        {"symbol": "BNBTHB", "side": "BUY", "price": 9_700.0, "at": real_grid_bot.time.time() - 5}
+    )
     bot._http = MagicMock()
     bot._http.get = AsyncMock(
-        return_value=_sync_resp(
-            [
-                {"orderId": "late", "status": "NEW", "price": "9700", "side": "BUY", "time": int(now * 1000)},
-                {"orderId": "manual", "status": "NEW", "price": "9500", "side": "BUY", "time": int(now * 1000)},
-            ]
-        )
+        return_value=_sync_resp([{"orderId": "x", "status": "NEW", "price": "9700", "side": "BUY"}])
     )
     await bot._sync_open_orders_pass(cfg, state, set())
-    assert "late" in bot._owned(cfg.symbol)
-    assert "manual" not in bot._owned(cfg.symbol)
+    assert "x" not in bot._owned(cfg.symbol)
+
+
+@pytest.mark.asyncio
+async def test_confirmed_cancel_frees_its_slot_in_the_same_tick():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_800.0: "b1"}
+    bot._open_buy_ids["BNBTHB"] = {"b1"}
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._cancel_and_book_buy(cfg, state, 9_800.0, "b1")
+    assert bot._open_buy_count("BNBTHB", state) == 0
+
+
+@pytest.mark.asyncio
+async def test_over_cap_counts_order_ids():
+    cfg = _cfg_for("BNBTHB", grid_levels=1)
+    bot, state = _bot(cfg, owned=("b1",))
+    state.active_buys = {9_700.0: "b1"}
+    bot._open_buy_ids["BNBTHB"] = {"b1", "m1"}  # manual order at the same price
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._reprice_on_regime_switch(cfg, state, "normal", "normal")
+    bot._cancel_order.assert_awaited_once_with(cfg.symbol, "b1", close_journal=False)
+
+
+@pytest.mark.asyncio
+async def test_sync_records_the_request_time_not_the_response_time():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    times = iter([1000.0, 2000.0, 2000.0, 2000.0])
+    real_time = real_grid_bot.time.time
+    real_grid_bot.time.time = lambda: next(times, 2000.0)
+    try:
+        bot._http = MagicMock()
+        bot._http.get = AsyncMock(return_value=_sync_resp([]))
+        await bot._sync_open_orders_pass(cfg, state, set())
+    finally:
+        real_grid_bot.time.time = real_time
+    assert bot._last_sync_ok["BNBTHB"] == 1000.0
+
+
+@pytest.mark.asyncio
+async def test_sub_baht_stop_loss_keeps_its_decimal_price():
+    cfg = _cfg_for("VELOTHB")
+    bot, state = _bot(cfg)
+    state.lot_qty = {0.13: 100.0}
+    state.filled_buy_prices = {0.13: 0.13} if hasattr(state, "filled_buy_prices") else {}
+    sent = []
+
+    async def place(cfg_, state_, side, price, quantity=None):
+        sent.append((side, price))
+        return False
+
+    bot._place_grid_order = AsyncMock(side_effect=place)
+    await bot._check_stop_loss(cfg, state, 0.11)
+    assert sent, "stop-loss should fire"
+    assert all(p > 0 for _, p in sent)
 
 
 @pytest.mark.asyncio
