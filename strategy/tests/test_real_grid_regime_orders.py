@@ -761,3 +761,48 @@ async def test_buy_cap_counts_order_ids_not_prices():
     assert len(state.active_buys) == 1  # two orders, one price key
     await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
     bot._place_grid_order.assert_not_awaited()
+
+
+# ── review: mark-to-market round ───────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_buy_slot_is_rechecked_right_before_the_post():
+    cfg = _cfg_for("BNBTHB", grid_levels=2)
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="BNBTHB")
+    bot.states[cfg.symbol] = state
+    state.active_buys = {9_800.0: "b1"}
+
+    async def can_buy(*a, **k):
+        cfg.grid_levels = 1  # lowered while the placement awaited balances
+        return True
+
+    bot._can_place_buy = AsyncMock(side_effect=can_buy)
+    bot._fetch_balances = AsyncMock(return_value={"THB": 10_000.0, "BNB": 0.0})
+    bot._risk = MagicMock()
+    bot._risk.check_order_allowed = MagicMock(return_value=(True, ""))
+    bot._risk.config.max_open_orders = 10
+    bot._http = MagicMock()
+    bot._http.post = AsyncMock()
+    assert await bot._place_grid_order(cfg, state, "BUY", 9_600.0) is False
+    bot._http.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_restored_regime_is_applied_before_the_first_stale_check():
+    import json
+
+    cfg = _cfg_for("SOLTHB")
+    bot = RealGridBot(configs=[cfg])
+    bot.states[cfg.symbol] = RealGridState(symbol="SOLTHB")
+    base_stale = cfg.stale_threshold_pct
+    data = {"active_buys": {}, "active_sells": {}, "regime": "high_vol"}
+
+    class R:
+        async def get(self, key):
+            return json.dumps(data)
+
+    bot._redis = R()
+    assert await bot._load_state("SOLTHB")
+    assert cfg.stale_threshold_pct == pytest.approx(base_stale * 1.5)

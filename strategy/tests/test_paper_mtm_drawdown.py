@@ -117,3 +117,59 @@ def test_persisted_state_summary_uses_equity():
 
 def test_limit_constant_is_unchanged():
     assert MAX_DRAWDOWN_PCT == pytest.approx(0.05)
+
+
+# ── review fixes ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_drawdown_is_checked_once_after_the_whole_snapshot():
+    """A +4.60 and a -4.60 move in one snapshot leave equity unchanged."""
+    bot = _bot(bankroll=80.0)
+    bot.peak_equity = 100.0
+    bot.positions["up"] = _pos("up", size=10.0, entry=0.5, current=0.5)
+    bot.positions["down"] = _pos("down", size=10.0, entry=0.5, current=0.5)
+    events = [
+        {"markets": [{"conditionId": "m_up", "outcomePrices": '["0.73", "0.27"]'}]},
+        {"markets": [{"conditionId": "m_down", "outcomePrices": '["0.27", "0.73"]'}]},
+    ]
+    seen = []
+    real = bot._check_drawdown
+
+    def spy():
+        seen.append(bot.equity())
+        real()
+
+    bot._check_drawdown = spy
+    bot._check_exit = lambda pos: _noop()
+    await bot._update_positions(events)
+    assert len(seen) == 1
+    assert seen[0] == pytest.approx(100.0)
+    assert bot._kill_switch_active is False
+
+
+async def _noop():
+    return None
+
+
+@pytest.mark.asyncio
+async def test_restored_peak_is_at_least_the_restored_equity():
+    import json
+
+    bot = PolymarketPaperBot()
+    bot.positions = {}
+    data = {
+        "bankroll": 90.0,
+        "peak_bankroll": 100.0,
+        "positions": {"p": _pos("p", size=10.0, entry=0.5, current=1.1).to_dict()},
+        "trades": [],
+    }
+
+    class R:
+        async def get(self, key):
+            return json.dumps(data)
+
+    bot._redis = R()
+    assert await bot._restore_state()
+    assert bot.peak_equity == pytest.approx(max(100.0, bot.equity()))
+    assert bot.peak_equity == pytest.approx(90.0 + 22.0)

@@ -512,6 +512,10 @@ class PolymarketPaperBot:
         await self._update_positions(events)
 
         for opp in scored:
+            # The price update above can trip the kill switch (drawdown on
+            # open positions): never open a position after it.
+            if self._kill_switch_active:
+                break
             if opp["confidence"] >= MIN_ENTRY_CONFIDENCE:
                 # Check diversity cap: don't over-concentrate on one signal type
                 primary_signal = opp["signals"][0] if opp["signals"] else "unknown"
@@ -1070,7 +1074,20 @@ class PolymarketPaperBot:
         return True
 
     async def _update_positions(self, events: List[Dict]):
-        """Update current prices and P&L for all open positions."""
+        """Update current prices and P&L for all open positions.
+
+        Drawdown is evaluated once, after every price in this snapshot is
+        applied: a close in the middle of the loop must not mix new and old
+        prices of different positions.
+        """
+        self._defer_drawdown = True
+        try:
+            await self._update_positions_inner(events)
+        finally:
+            self._defer_drawdown = False
+        self._check_drawdown()
+
+    async def _update_positions_inner(self, events: List[Dict]):
         price_map: Dict[str, Dict[str, float]] = {}
         for event in events:
             for market in event.get("markets", []):
@@ -1121,10 +1138,6 @@ class PolymarketPaperBot:
 
         # Update total P&L
         self.total_pnl = sum(p.pnl for p in self.positions.values())
-
-        # Open-position losses count toward the drawdown limit too, not only
-        # realized ones at a close.
-        self._check_drawdown()
 
     async def _check_exit(self, position: PaperPosition):
         """Check if position should be closed (take profit / stop loss / time)."""
@@ -1323,7 +1336,8 @@ class PolymarketPaperBot:
             self._trigger_kill_switch(
                 f"Consecutive losses: {self._consecutive_losses} (max: {MAX_CONSECUTIVE_LOSSES})"
             )
-        else:
+        elif not getattr(self, "_defer_drawdown", False):
+            # Inside a price update the check runs once at its end.
             self._check_drawdown()
 
     # ── Mark-to-market equity (post-mortem 2026-11-29, CR-25-10) ──────────
@@ -1643,8 +1657,12 @@ class PolymarketPaperBot:
             self.opportunities_found = data.get("opportunities_found", 0)
             self.bankroll = data.get("bankroll", self.bankroll)
             self.peak_bankroll = data.get("peak_bankroll", self.bankroll)
-            # Older state has no equity peak: start from the cash peak.
+            # Older state has no equity peak: start from the larger of the
+            # cash peak and the restored positions' equity (see below).
             self.peak_equity = data.get("peak_equity", self.peak_bankroll)
+            # Positions and cash are restored above: the peak is never below
+            # the equity they are worth now.
+            self.peak_equity = max(self.peak_equity, self.equity())
             # Restore signal PnL tracking (backward compatible)
             self.signal_pnl = data.get("signal_pnl", {sig: 0.0 for sig in SIGNAL_WEIGHTS})
             self.signal_trade_count = data.get("signal_trade_count", {sig: 0 for sig in SIGNAL_WEIGHTS})

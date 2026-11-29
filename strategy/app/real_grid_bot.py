@@ -549,6 +549,11 @@ class RealGridBot:
             self._grid_owned[symbol] = set(data.get("grid_owned", []))
             self._uncertain_buy_cancels[symbol] = set(data.get("uncertain_buy_cancels", []))
             state.regime = data.get("regime", state.regime)
+            # Apply the restored regime's parameters now, so the first tick's
+            # stale check uses this regime's threshold, not the defaults.
+            cfg = self._config_for(symbol)
+            if cfg is not None and state.regime != "extreme":
+                self._apply_regime_adjustment(cfg, state, state.regime)
             for u in data.get("uncertain_submissions", []):
                 if u not in self._uncertain_submissions:
                     self._uncertain_submissions.append(dict(u))
@@ -1681,17 +1686,7 @@ class RealGridBot:
             # grid_levels, so buys never stack beyond the configured levels.
             # BUY submissions with an unknown outcome (timeout / 5xx) may be
             # live: they hold a slot until sync would have imported them.
-            # A slot is released only once a successful open-orders sync after
-            # the grace period would have listed a live order.
-            synced = self._last_sync_ok.get(cfg.symbol, 0.0)
-            pending_buys = sum(
-                1
-                for u in self._uncertain_submissions
-                if u["symbol"] == cfg.symbol and u.get("side") == "BUY" and synced <= u["at"] + self.UNCERTAIN_GRACE_SEC
-            )
-            # Count open BUY order ids, not price keys: two orders can share one price.
-            open_buys = self._open_buy_count(cfg.symbol, state)
-            if buy_price not in state.active_buys and open_buys + pending_buys < cfg.grid_levels:
+            if buy_price not in state.active_buys and self._buy_slot_free(cfg, state):
                 if await self._place_grid_order(cfg, state, "BUY", buy_price):
                     oid = state.active_buys.get(buy_price)
                     if oid:
@@ -1841,6 +1836,19 @@ class RealGridBot:
     def _end_sync_tracking(self, cancelled: Set[str]):
         # By identity: another sync's set can compare equal (both empty).
         self._sync_cancel_sets = [(sym, s) for sym, s in self._sync_cancel_sets if s is not cancelled]
+
+    def _buy_slot_free(self, cfg: RealGridConfig, state: RealGridState) -> bool:
+        """True when open BUYs (by order id) plus unknown-outcome BUY POSTs
+        are below grid_levels. A POST's slot is released only once a
+        successful open-orders sync after the grace period would have listed
+        a live order."""
+        synced = self._last_sync_ok.get(cfg.symbol, 0.0)
+        pending_buys = sum(
+            1
+            for u in self._uncertain_submissions
+            if u["symbol"] == cfg.symbol and u.get("side") == "BUY" and synced <= u["at"] + self.UNCERTAIN_GRACE_SEC
+        )
+        return self._open_buy_count(cfg.symbol, state) + pending_buys < cfg.grid_levels
 
     def _open_buy_count(self, symbol: str, state: RealGridState) -> int:
         """Open BUY orders by id (tracked plus the last sync's listing)."""
@@ -3158,6 +3166,12 @@ class RealGridBot:
         # risk check; never submit after it.
         if not self._enabled:
             logger.warning("[RealGrid %s] %s @ %.2f dropped: bot killed mid-placement", cfg.symbol, side, price)
+            return False
+        # grid_levels may have been lowered (or another BUY landed) while this
+        # placement awaited balances: re-check the slot right before the POST.
+        # Grid BUYs pass no quantity; stop-loss and other sized orders do.
+        if side == "BUY" and quantity is None and not self._buy_slot_free(cfg, state):
+            logger.info("[RealGrid %s] BUY @ %s dropped: no grid slot left at submit time", cfg.symbol, price)
             return False
 
         try:
