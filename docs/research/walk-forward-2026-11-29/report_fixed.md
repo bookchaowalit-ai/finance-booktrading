@@ -489,6 +489,19 @@ Risk of ruin: share of paths whose equity falls below 50% of the start.
 | ema20/50-adx30-long_short-futuresx3 | 5.96% | -51.60% | -100.31% | -100.04% | 112.45% | 2 |
 | ema20/50-adx30-long_short-futuresx5 | 8.92% | -99.99% | -100.57% | -100.59% | 201.23% | 3 |
 
+## Returns by market regime (per OOS window)
+
+Causal label per bar over 720 bars: crash = 20% below the lookback high; bull / bear = lookback return >= +10% / <= -10%; else range. A window takes its most common label. Windows: bull 7, range 23, bear 2, crash 1.
+
+| Variant | bull: mean / worst / win% | range: mean / worst / win% | bear: mean / worst / win% | crash: mean / worst / win% |
+|---|---|---|---|---|
+| spot-buy-and-hold-after-costs | 19.98% / 0.61% / 100% | -0.12% / -17.23% / 52% | -6.62% / -9.44% / 0% | -27.99% / -27.99% / 0% |
+| ema20/50-adx20-long_only-spot | 9.76% / -2.86% / 71% | -0.02% / -8.32% / 43% | 4.50% / -1.10% / 50% | -8.43% / -8.43% / 0% |
+| ema20/50-adx20-long_short-spot | 9.76% / -2.86% / 71% | -0.02% / -8.32% / 43% | 4.50% / -1.10% / 50% | -8.43% / -8.43% / 0% |
+| ema20/50-adx20-long_only-futuresx1 | 9.24% / -2.99% / 71% | -0.16% / -8.36% / 35% | 4.45% / -1.17% / 50% | -8.43% / -8.43% / 0% |
+| ema20/50-adx20-long_only-futuresx2 | 18.17% / -6.35% / 71% | -0.51% / -16.15% / 35% | 9.08% / -2.79% / 50% | -16.46% / -16.46% / 0% |
+| ema20/50-adx20-long_only-futuresx3 | 26.73% / -10.02% / 71% | -1.04% / -23.41% / 35% | 13.91% / -4.86% / 50% | -24.08% / -24.08% / 0% |
+
 ## Gate failure reasons
 
 - `ema9/21-adx20-long_only-spot`: median OOS return -2.27% does not beat spot baseline 1.66%

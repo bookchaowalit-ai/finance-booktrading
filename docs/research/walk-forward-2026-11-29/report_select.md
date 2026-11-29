@@ -44,6 +44,15 @@ Risk of ruin: share of paths whose equity falls below 50% of the start.
 |---|---|---|---|---|---|---|
 | select-best-on-train | 5.14% | -16.69% | -31.43% | -25.90% | 39.41% | 0 |
 
+## Returns by market regime (per OOS window)
+
+Causal label per bar over 720 bars: crash = 20% below the lookback high; bull / bear = lookback return >= +10% / <= -10%; else range. A window takes its most common label. Windows: bull 7, range 23, bear 2, crash 1.
+
+| Variant | bull: mean / worst / win% | range: mean / worst / win% | bear: mean / worst / win% | crash: mean / worst / win% |
+|---|---|---|---|---|
+| spot-buy-and-hold-after-costs | 19.98% / 0.61% / 100% | -0.12% / -17.23% / 52% | -6.62% / -9.44% / 0% | -27.99% / -27.99% / 0% |
+| select-best-on-train | 12.30% / -41.18% / 57% | -5.25% / -45.88% / 43% | 21.74% / -22.85% / 50% | -4.14% / -4.14% / 0% |
+
 ## Gate failure reasons
 
 - `select-best-on-train`: median OOS return -1.78% does not beat spot baseline 1.66%; max drawdown 55.08% exceeds limit 25.00%

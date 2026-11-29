@@ -26,6 +26,7 @@ import json
 import math
 import statistics
 import sys
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,7 @@ from futures_backtest import (  # noqa: E402
     sharpe_ratio,
 )
 from monte_carlo import trade_bootstrap  # noqa: E402
+from regimes import RegimeConfig, label_bars, regime_breakdown, window_regime  # noqa: E402
 from risk_metrics import daily_returns, stress_test, var_cvar  # noqa: E402
 
 # Risk of ruin (CR-12-09): equity falling below half of the start.
@@ -429,7 +431,18 @@ def run_walk_forward(
             }
         )
     stride = independent_stride(wf)
+    # Regime labels (CR-01-10): causal per-bar trend/crash label over a
+    # 30-day lookback; each OOS window takes its most common label.
+    regime_cfg = RegimeConfig(lookback_bars=max(1, round(30 * 86_400_000 / interval)))
+    bar_labels = label_bars(bars, regime_cfg)
+    window_labels = [window_regime(bar_labels[ts:te]) for _, _, ts, te in windows]
+
+    def by_regime(rows):
+        rets = [r["metrics"]["total_return_pct"] for r in rows[::stride]]
+        return regime_breakdown(rets, window_labels[::stride])
+
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
+    baseline["by_regime"] = by_regime(baseline_rows)
     # Stress scenarios (CR-12-04) run on the most recent OOS test slice.
     last_test = bars[windows[-1][2] : windows[-1][3]]
     baseline["name"] = "spot-buy-and-hold-after-costs"
@@ -448,6 +461,7 @@ def run_walk_forward(
             rows = _window_metrics(bars, windows, variant, funding)
             row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
             row["name"] = variant.name
+            row["by_regime"] = by_regime(rows)
             row["monte_carlo"] = _bootstrap(rows, wf, gate)
             row["stress"] = stress_test(last_test, variant.cfg, funding)
             rets = independent_returns(rows, stride)
@@ -472,6 +486,7 @@ def run_walk_forward(
         row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
+        row["by_regime"] = by_regime(rows)
         row["monte_carlo"] = _bootstrap(rows, wf, gate)
         # Stress the rule as it stands at the end: the last window's choice.
         row["stress"] = stress_test(last_test, chosen.cfg, funding)
@@ -509,6 +524,12 @@ def run_walk_forward(
         },
         "num_windows": len(windows),
         "num_trials": num_trials,
+        "regime_config": {
+            "lookback_bars": regime_cfg.lookback_bars,
+            "trend_pct": regime_cfg.trend_pct,
+            "crash_drawdown_pct": regime_cfg.crash_drawdown_pct,
+        },
+        "window_regimes": window_labels,
         "grid_size": len(grid),
         "baseline": baseline,
         "variants": variants_out,
@@ -669,6 +690,7 @@ def render_markdown(report: dict) -> str:
         ]
         liq = sum(s["liquidations"] for s in st["scenarios"])
         lines.append(f"| {v['name']} | {_fmt_pct(st['base_return_pct'])} | " + " | ".join(cells) + f" | {liq} |")
+    lines += _regime_lines(report)
     lines.append("")
     lines.append("## Gate failure reasons")
     lines.append("")
@@ -693,6 +715,42 @@ def render_markdown(report: dict) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _regime_lines(report: dict) -> list[str]:
+    """Per-regime table: baseline plus the reported rows (fixed mode: the five
+    with the highest deflated Sharpe probability; all rows are in the JSON)."""
+    rc = report.get("regime_config")
+    if not rc:
+        return []
+    counts = Counter(report["window_regimes"])
+    order = [r for r in ("bull", "range", "bear", "crash", "unlabelled") if r in counts]
+    rows = report["variants"]
+    if report["mode"] == "fixed":
+        rows = sorted(rows, key=lambda v: -((v.get("deflated_sharpe") or {}).get("probability") or 0.0))[:5]
+    lines = [
+        "",
+        "## Returns by market regime (per OOS window)",
+        "",
+        f"Causal label per bar over {rc['lookback_bars']} bars: crash = {rc['crash_drawdown_pct']:g}% below the "
+        f"lookback high; bull / bear = lookback return >= +{rc['trend_pct']:g}% / <= -{rc['trend_pct']:g}%; "
+        "else range. A window takes its most common label. Windows: "
+        + ", ".join(f"{r} {counts[r]}" for r in order)
+        + ".",
+        "",
+        "| Variant | " + " | ".join(f"{r}: mean / worst / win%" for r in order) + " |",
+        "|---|" + "---|" * len(order),
+    ]
+    for v in [report["baseline"], *rows]:
+        br = v.get("by_regime") or {}
+        cells = []
+        for r in order:
+            g = br.get(r)
+            cells.append(
+                f"{g['mean_return_pct']:.2f}% / {g['worst_return_pct']:.2f}% / {g['pct_profitable']:.0f}%" if g else "-"
+            )
+        lines.append(f"| {v['name']} | " + " | ".join(cells) + " |")
+    return lines
 
 
 def _gate_txt(x):

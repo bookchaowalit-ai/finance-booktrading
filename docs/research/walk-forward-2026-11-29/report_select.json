@@ -21,6 +21,46 @@
   },
   "num_windows": 33,
   "num_trials": 1,
+  "regime_config": {
+    "lookback_bars": 720,
+    "trend_pct": 10.0,
+    "crash_drawdown_pct": 20.0
+  },
+  "window_regimes": [
+    "bull",
+    "bull",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "bull",
+    "bull",
+    "range",
+    "range",
+    "bear",
+    "range",
+    "bull",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "bear",
+    "range",
+    "crash",
+    "range",
+    "range",
+    "bull",
+    "range",
+    "range",
+    "range",
+    "bull",
+    "range"
+  ],
   "grid_size": 90,
   "baseline": {
     "num_windows": 33,
@@ -62,6 +102,36 @@
         0.4080726333731245,
         0.7276440336658979
       ]
+    },
+    "by_regime": {
+      "bull": {
+        "windows": 7,
+        "mean_return_pct": 19.98123724343332,
+        "median_return_pct": 14.493981653749444,
+        "worst_return_pct": 0.6104483483640344,
+        "pct_profitable": 100.0
+      },
+      "range": {
+        "windows": 23,
+        "mean_return_pct": -0.12201417838638129,
+        "median_return_pct": 0.4245896510000513,
+        "worst_return_pct": -17.230515344338958,
+        "pct_profitable": 52.17391304347826
+      },
+      "bear": {
+        "windows": 2,
+        "mean_return_pct": -6.615071145031809,
+        "median_return_pct": -6.615071145031809,
+        "worst_return_pct": -9.435574568085837,
+        "pct_profitable": 0.0
+      },
+      "crash": {
+        "windows": 1,
+        "mean_return_pct": -27.985557161860097,
+        "median_return_pct": -27.985557161860097,
+        "worst_return_pct": -27.985557161860097,
+        "pct_profitable": 0.0
+      }
     },
     "name": "spot-buy-and-hold-after-costs"
   },
@@ -143,6 +213,36 @@
         "ema20/50-adx20-long_short-futuresx1",
         "ema20/50-adx20-long_only-spot"
       ],
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 12.300333140347997,
+          "median_return_pct": 4.924830398701441,
+          "worst_return_pct": -41.178699962836916,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -5.253742126982473,
+          "median_return_pct": -3.8351296409140034,
+          "worst_return_pct": -45.884086930844006,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 21.74171234084563,
+          "median_return_pct": 21.74171234084563,
+          "worst_return_pct": -22.85434590518607,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -4.139447805717733,
+          "median_return_pct": -4.139447805717733,
+          "worst_return_pct": -4.139447805717733,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 398,
         "n_sims": 1000,

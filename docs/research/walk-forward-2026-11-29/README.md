@@ -22,6 +22,11 @@ Research only, not investment advice. Read-only tooling: public market data, no 
 - Stress (last OOS window, shock while holding a position): the best fixed variant (spot-style) loses
   16.7% in a -20% crash and 31.4% in a -35% crash. Every 5x futures variant is liquidated once (about -100%, fees take it slightly below) in all
   three crash scenarios; 36 of 90 variants liquidate in at least one scenario.
+- By market regime (causal 30-day label; windows: bull 7, range 23, bear 2, crash 1): the best fixed
+  variant (spot-style) makes +9.76% per bull window and about 0% (-0.02%) in range windows, which are 70% of
+  the sample; in the one crash window it loses 8.43% against 27.99% for buy-and-hold. The train-selected rule
+  loses 5.25% per range window on average (worst -45.9%). Two bear and one crash window are too few to judge
+  those regimes.
 - Lag-1 autocorrelation between windows is slightly negative for these rows, so the corrected and plain
   p-values are equal here.
 

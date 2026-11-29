@@ -370,6 +370,17 @@ class SignificanceInReportTest(unittest.TestCase):
         verdict = evaluate_gate(row, self._row([0.0] * 12), self._gate(max_p_value=None, min_deflated_sharpe_prob=0.5))
         self.assertIn("not positive", "; ".join(verdict["reasons"]))
 
+    def test_rows_carry_regime_breakdown(self):
+        for mode in ("fixed", "select"):
+            report = run_walk_forward(
+                self.bars, self.wf, RiskGateConfig(), mode=mode, grid=small_grid(self.wf)
+            )
+            self.assertEqual(len(report["window_regimes"]), report["num_windows"])
+            for v in [report["baseline"], *report["variants"]]:
+                total = sum(g["windows"] for g in v["by_regime"].values())
+                self.assertEqual(total, report["num_windows"])
+                self.assertTrue(set(v["by_regime"]) <= {"bull", "bear", "range", "crash", "unlabelled"})
+
     def test_json_report_is_strict_json(self):
         import json
 

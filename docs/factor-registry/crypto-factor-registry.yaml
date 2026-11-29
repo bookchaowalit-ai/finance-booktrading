@@ -149,12 +149,16 @@ factors:
   validation: replay on lake/Binance klines; regime-split metrics
   evidence:
   - strategy/app/real_grid_bot.py
-  status: 0
-  status_label: none
-  gap: no bull/bear/crash labels, no test, no per-regime reporting
+  - strategy/tests/test_real_grid_regime.py
+  - strategy/research/regimes.py
+  - strategy/research/tests/regimes_test.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 3
+  status_label: tested
+  gap: 'RealGrid ATR regime is tested but its high_vol branch is dead (REGIME_THRESHOLDS high_vol = 90 = extreme), so 75-90th percentile is treated as normal; trend/crash labels exist in research only, the grid bot does not use them; real-data report has 2 bear and 1 crash window'
   status_by_market:
-    crypto_spot: 2
-    crypto_perp: 0
+    crypto_spot: 3
+    crypto_perp: 4
 - id: CR-02-01
   domain: 02 Macroeconomics
   factor: GDP

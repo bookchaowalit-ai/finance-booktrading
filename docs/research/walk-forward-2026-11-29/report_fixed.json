@@ -21,6 +21,46 @@
   },
   "num_windows": 33,
   "num_trials": 81,
+  "regime_config": {
+    "lookback_bars": 720,
+    "trend_pct": 10.0,
+    "crash_drawdown_pct": 20.0
+  },
+  "window_regimes": [
+    "bull",
+    "bull",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "bull",
+    "bull",
+    "range",
+    "range",
+    "bear",
+    "range",
+    "bull",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "range",
+    "bear",
+    "range",
+    "crash",
+    "range",
+    "range",
+    "bull",
+    "range",
+    "range",
+    "range",
+    "bull",
+    "range"
+  ],
   "grid_size": 90,
   "baseline": {
     "num_windows": 33,
@@ -62,6 +102,36 @@
         0.4080726333731245,
         0.7276440336658979
       ]
+    },
+    "by_regime": {
+      "bull": {
+        "windows": 7,
+        "mean_return_pct": 19.98123724343332,
+        "median_return_pct": 14.493981653749444,
+        "worst_return_pct": 0.6104483483640344,
+        "pct_profitable": 100.0
+      },
+      "range": {
+        "windows": 23,
+        "mean_return_pct": -0.12201417838638129,
+        "median_return_pct": 0.4245896510000513,
+        "worst_return_pct": -17.230515344338958,
+        "pct_profitable": 52.17391304347826
+      },
+      "bear": {
+        "windows": 2,
+        "mean_return_pct": -6.615071145031809,
+        "median_return_pct": -6.615071145031809,
+        "worst_return_pct": -9.435574568085837,
+        "pct_profitable": 0.0
+      },
+      "crash": {
+        "windows": 1,
+        "mean_return_pct": -27.985557161860097,
+        "median_return_pct": -27.985557161860097,
+        "worst_return_pct": -27.985557161860097,
+        "pct_profitable": 0.0
+      }
     },
     "name": "spot-buy-and-hold-after-costs"
   },
@@ -108,6 +178,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.921232223342054,
+          "median_return_pct": 4.7549272641798535,
+          "worst_return_pct": -5.858383505164855,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.2451064100747415,
+          "median_return_pct": -2.986456958091077,
+          "worst_return_pct": -11.213671346375865,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.438415044385829,
+          "median_return_pct": 4.438415044385829,
+          "worst_return_pct": -3.530380844214853,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -10.563282605201563,
+          "median_return_pct": -10.563282605201563,
+          "worst_return_pct": -10.563282605201563,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 433,
         "n_sims": 1000,
@@ -219,6 +319,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.425522425623989,
+          "median_return_pct": 4.345688440847195,
+          "worst_return_pct": -5.970365088321106,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.3933389135036147,
+          "median_return_pct": -3.0942139900954735,
+          "worst_return_pct": -11.231228362448187,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.378353156384645,
+          "median_return_pct": 4.378353156384645,
+          "worst_return_pct": -3.615169399899265,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -10.56942838757353,
+          "median_return_pct": -10.56942838757353,
+          "worst_return_pct": -10.56942838757353,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 433,
         "n_sims": 1000,
@@ -330,6 +460,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 10.067941248078265,
+          "median_return_pct": 8.569101285487712,
+          "worst_return_pct": -12.015315555527417,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.8774428463164967,
+          "median_return_pct": -6.205987470912355,
+          "worst_return_pct": -22.036174068915702,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 8.666582399222811,
+          "median_return_pct": 8.666582399222811,
+          "worst_return_pct": -7.925236762856636,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -20.17698486003584,
+          "median_return_pct": -20.17698486003584,
+          "worst_return_pct": -20.17698486003584,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 433,
         "n_sims": 1000,
@@ -442,6 +602,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 13.908662021301884,
+          "median_return_pct": 9.091830108192545,
+          "worst_return_pct": -18.051059994952034,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -4.438116417326513,
+          "median_return_pct": -9.328814074832191,
+          "worst_return_pct": -32.24277829278515,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 12.891902548179463,
+          "median_return_pct": 12.891902548179463,
+          "worst_return_pct": -12.813112498250733,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -28.895731065582396,
+          "median_return_pct": -28.895731065582396,
+          "worst_return_pct": -28.895731065582396,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 433,
         "n_sims": 1000,
@@ -555,6 +745,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 19.172926611798935,
+          "median_return_pct": 10.98905031814601,
+          "worst_return_pct": -29.829390197684415,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -7.744599242167368,
+          "median_return_pct": -15.583069260346205,
+          "worst_return_pct": -50.410331163869145,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 21.23510768044894,
+          "median_return_pct": 21.23510768044894,
+          "worst_return_pct": -23.86755522597944,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -43.937359260832174,
+          "median_return_pct": -43.937359260832174,
+          "worst_return_pct": -43.937359260832174,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 433,
         "n_sims": 1000,
@@ -668,6 +888,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.921232223342054,
+          "median_return_pct": 4.7549272641798535,
+          "worst_return_pct": -5.858383505164855,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.2451064100747415,
+          "median_return_pct": -2.986456958091077,
+          "worst_return_pct": -11.213671346375865,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.438415044385829,
+          "median_return_pct": 4.438415044385829,
+          "worst_return_pct": -3.530380844214853,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -10.563282605201563,
+          "median_return_pct": -10.563282605201563,
+          "worst_return_pct": -10.563282605201563,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 433,
         "n_sims": 1000,
@@ -779,6 +1029,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -3.48543977307298,
+          "median_return_pct": -3.6729486676467027,
+          "worst_return_pct": -14.49993293539581,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.1190260406297083,
+          "median_return_pct": -3.101120563860804,
+          "worst_return_pct": -13.731334655714111,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 2.5855341046148563,
+          "median_return_pct": 2.5855341046148563,
+          "worst_return_pct": -16.46310694996861,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 7.114371517175644,
+          "median_return_pct": 7.114371517175644,
+          "worst_return_pct": 7.114371517175644,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 867,
         "n_sims": 1000,
@@ -893,6 +1173,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -8.132803155747217,
+          "median_return_pct": -9.51436619324566,
+          "worst_return_pct": -27.366756880196874,
+          "pct_profitable": 28.57142857142857
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -6.3059122709001185,
+          "median_return_pct": -7.10866375869651,
+          "worst_return_pct": -26.114358194283703,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 6.66332694017499,
+          "median_return_pct": 6.66332694017499,
+          "worst_return_pct": -31.18785518964814,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 12.41208272670351,
+          "median_return_pct": 12.41208272670351,
+          "worst_return_pct": 12.41208272670351,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 867,
         "n_sims": 1000,
@@ -1007,6 +1317,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -13.598233483608363,
+          "median_return_pct": -14.863973503486072,
+          "worst_return_pct": -38.678485169129196,
+          "pct_profitable": 14.285714285714285
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -9.502961816151933,
+          "median_return_pct": -11.882748433726631,
+          "worst_return_pct": -38.165724421220325,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 11.921160525050286,
+          "median_return_pct": 11.921160525050286,
+          "worst_return_pct": -44.12046922586881,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 15.852077253245955,
+          "median_return_pct": 15.852077253245955,
+          "worst_return_pct": 15.852077253245955,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 867,
         "n_sims": 1000,
@@ -1121,6 +1461,36 @@
         ]
       },
       "name": "ema9/21-adx20-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -25.82541274465634,
+          "median_return_pct": -26.28209236911986,
+          "worst_return_pct": -57.06563425542509,
+          "pct_profitable": 14.285714285714285
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -15.767738017021577,
+          "median_return_pct": -23.086403825412695,
+          "worst_return_pct": -59.90657235305985,
+          "pct_profitable": 26.08695652173913
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 24.187480643477016,
+          "median_return_pct": 24.187480643477016,
+          "worst_return_pct": -64.76026282851525,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 17.317315963901446,
+          "median_return_pct": 17.317315963901446,
+          "worst_return_pct": 17.317315963901446,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 867,
         "n_sims": 1000,
@@ -1235,6 +1605,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 4.702517533223014,
+          "median_return_pct": 4.924830398701441,
+          "worst_return_pct": -5.766956298645853,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.8255909207727306,
+          "median_return_pct": -2.7967644030988947,
+          "worst_return_pct": -17.436874231702514,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -3.1587532033429397,
+          "median_return_pct": -3.1587532033429397,
+          "worst_return_pct": -6.111368040168596,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -10.354472272283989,
+          "median_return_pct": -10.354472272283989,
+          "worst_return_pct": -10.354472272283989,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 355,
         "n_sims": 1000,
@@ -1348,6 +1748,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 4.331304208411573,
+          "median_return_pct": 3.9003432438542207,
+          "worst_return_pct": -5.72066867011658,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.9283602578948327,
+          "median_return_pct": -2.816053811839425,
+          "worst_return_pct": -17.451398973787068,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -3.1954333173480514,
+          "median_return_pct": -3.1954333173480514,
+          "worst_return_pct": -6.157121581118242,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -10.34306385529784,
+          "median_return_pct": -10.34306385529784,
+          "worst_return_pct": -10.34306385529784,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 355,
         "n_sims": 1000,
@@ -1461,6 +1891,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 8.110907020556734,
+          "median_return_pct": 7.6555509282802525,
+          "worst_return_pct": -11.211701981553501,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.8083587331497855,
+          "median_return_pct": -5.729580089146824,
+          "worst_return_pct": -32.40258599101033,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.523955838741657,
+          "median_return_pct": -6.523955838741657,
+          "worst_return_pct": -12.41055262158034,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -19.749271169628514,
+          "median_return_pct": -19.749271169628514,
+          "worst_return_pct": -19.749271169628514,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 355,
         "n_sims": 1000,
@@ -1575,6 +2035,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 11.32614387819091,
+          "median_return_pct": 9.800627177422761,
+          "worst_return_pct": -16.47602830952254,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -5.647224752682765,
+          "median_return_pct": -8.72728931874468,
+          "worst_return_pct": -45.106514916271145,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -9.961156832695572,
+          "median_return_pct": -9.961156832695572,
+          "worst_return_pct": -18.71405848285249,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -28.2917762456931,
+          "median_return_pct": -28.2917762456931,
+          "worst_return_pct": -28.2917762456931,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 355,
         "n_sims": 1000,
@@ -1689,6 +2179,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 16.021014775959475,
+          "median_return_pct": 5.903523475088801,
+          "worst_return_pct": -26.338299874878178,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -9.23005516118297,
+          "median_return_pct": -14.923237711393323,
+          "worst_return_pct": -64.7522248960432,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -17.067377427504915,
+          "median_return_pct": -17.067377427504915,
+          "worst_return_pct": -31.29548556745394,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -43.05440183957647,
+          "median_return_pct": -43.05440183957647,
+          "worst_return_pct": -43.05440183957647,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 355,
         "n_sims": 1000,
@@ -1803,6 +2323,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 4.702517533223014,
+          "median_return_pct": 4.924830398701441,
+          "worst_return_pct": -5.766956298645853,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.8255909207727306,
+          "median_return_pct": -2.7967644030988947,
+          "worst_return_pct": -17.436874231702514,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -3.1587532033429397,
+          "median_return_pct": -3.1587532033429397,
+          "worst_return_pct": -6.111368040168596,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -10.354472272283989,
+          "median_return_pct": -10.354472272283989,
+          "worst_return_pct": -10.354472272283989,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 355,
         "n_sims": 1000,
@@ -1916,6 +2466,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -1.5806323323584814,
+          "median_return_pct": -3.027621613686393,
+          "worst_return_pct": -13.063914384194664,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.353924043496549,
+          "median_return_pct": -4.013500945074389,
+          "worst_return_pct": -17.598052846850585,
+          "pct_profitable": 26.08695652173913
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.038983525111329,
+          "median_return_pct": 4.038983525111329,
+          "worst_return_pct": -6.9887659503169886,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 7.5174228737443505,
+          "median_return_pct": 7.5174228737443505,
+          "worst_return_pct": 7.5174228737443505,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 667,
         "n_sims": 1000,
@@ -2030,6 +2610,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -4.144126110620729,
+          "median_return_pct": -6.531275614966003,
+          "worst_return_pct": -24.60089110622724,
+          "pct_profitable": 28.57142857142857
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -6.709086082448164,
+          "median_return_pct": -8.163705683802814,
+          "worst_return_pct": -33.08186351117831,
+          "pct_profitable": 26.08695652173913
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 8.300674145554577,
+          "median_return_pct": 8.300674145554577,
+          "worst_return_pct": -14.007369421011372,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 13.743566784001215,
+          "median_return_pct": 13.743566784001215,
+          "worst_return_pct": 13.743566784001215,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 667,
         "n_sims": 1000,
@@ -2144,6 +2754,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -7.533666613536149,
+          "median_return_pct": -10.427444536398433,
+          "worst_return_pct": -34.765598378491745,
+          "pct_profitable": 28.57142857142857
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -10.021030740543017,
+          "median_return_pct": -12.585952185759542,
+          "worst_return_pct": -46.48215514413805,
+          "pct_profitable": 26.08695652173913
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 12.722384045950275,
+          "median_return_pct": 12.722384045950275,
+          "worst_return_pct": -20.997236032439346,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 18.62232444953671,
+          "median_return_pct": 18.62232444953671,
+          "worst_return_pct": 18.62232444953671,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 667,
         "n_sims": 1000,
@@ -2258,6 +2898,36 @@
         ]
       },
       "name": "ema9/21-adx25-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -16.19272870870386,
+          "median_return_pct": -21.425325783237238,
+          "worst_return_pct": -51.53403250153038,
+          "pct_profitable": 14.285714285714285
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -16.411915536313114,
+          "median_return_pct": -21.501421884069426,
+          "worst_return_pct": -67.45192575256331,
+          "pct_profitable": 21.73913043478261
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 21.76251376357365,
+          "median_return_pct": 21.76251376357365,
+          "worst_return_pct": -34.675706051064395,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 24.28796032742291,
+          "median_return_pct": 24.28796032742291,
+          "worst_return_pct": 24.28796032742291,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 667,
         "n_sims": 1000,
@@ -2372,6 +3042,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.296984062522924,
+          "median_return_pct": 2.847744007841091,
+          "worst_return_pct": -4.540580253722004,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.43035855728739675,
+          "median_return_pct": -1.334872772806961,
+          "worst_return_pct": -10.862288532633446,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -5.055812520505459,
+          "median_return_pct": -5.055812520505459,
+          "worst_return_pct": -7.10424432845379,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -0.46505103303142725,
+          "median_return_pct": -0.46505103303142725,
+          "worst_return_pct": -0.46505103303142725,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 240,
         "n_sims": 1000,
@@ -2484,6 +3184,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.0098225975547885,
+          "median_return_pct": 2.072931613497575,
+          "worst_return_pct": -4.503435138324163,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.5009752830665688,
+          "median_return_pct": -1.3519088224008158,
+          "worst_return_pct": -10.880647170720458,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -5.0719755878198995,
+          "median_return_pct": -5.0719755878198995,
+          "worst_return_pct": -7.122205034686047,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -0.44416134900447934,
+          "median_return_pct": -0.44416134900447934,
+          "worst_return_pct": -0.44416134900447934,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 240,
         "n_sims": 1000,
@@ -2596,6 +3326,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 9.524070360694854,
+          "median_return_pct": 4.048684676065251,
+          "worst_return_pct": -8.872876293932242,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.9815849072335169,
+          "median_return_pct": -2.7594184858832693,
+          "worst_return_pct": -20.86119515470488,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -10.0308823343288,
+          "median_return_pct": -10.0308823343288,
+          "worst_return_pct": -14.007972179202277,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -0.9186612911959657,
+          "median_return_pct": -0.9186612911959657,
+          "worst_return_pct": -0.9186612911959657,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 240,
         "n_sims": 1000,
@@ -2708,6 +3468,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 13.546768092452819,
+          "median_return_pct": 5.926540328650054,
+          "worst_return_pct": -13.110478153229177,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.4465144215313315,
+          "median_return_pct": -4.2188036352081015,
+          "worst_return_pct": -29.990184778762718,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -14.867256260754063,
+          "median_return_pct": -14.867256260754063,
+          "worst_return_pct": -20.63962657588737,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -1.4236908676724447,
+          "median_return_pct": -1.4236908676724447,
+          "worst_return_pct": -1.4236908676724447,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 240,
         "n_sims": 1000,
@@ -2821,6 +3611,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 20.13886306684388,
+          "median_return_pct": 9.385950959990641,
+          "worst_return_pct": -21.198857470028198,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.3487217940904794,
+          "median_return_pct": -7.635279925913219,
+          "worst_return_pct": -45.884086930844006,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -24.142192025769,
+          "median_return_pct": -24.142192025769,
+          "worst_return_pct": -33.085086643733284,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -2.5260984199703684,
+          "median_return_pct": -2.5260984199703684,
+          "worst_return_pct": -2.5260984199703684,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 240,
         "n_sims": 1000,
@@ -2934,6 +3754,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.296984062522924,
+          "median_return_pct": 2.847744007841091,
+          "worst_return_pct": -4.540580253722004,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.43035855728739675,
+          "median_return_pct": -1.334872772806961,
+          "worst_return_pct": -10.862288532633446,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -5.055812520505459,
+          "median_return_pct": -5.055812520505459,
+          "worst_return_pct": -7.10424432845379,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -0.46505103303142725,
+          "median_return_pct": -0.46505103303142725,
+          "worst_return_pct": -0.46505103303142725,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 240,
         "n_sims": 1000,
@@ -3046,6 +3896,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -0.034839016234337015,
+          "median_return_pct": -0.5715977954114493,
+          "worst_return_pct": -9.062778596064403,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.2644979121888549,
+          "median_return_pct": -2.5051745135195036,
+          "worst_return_pct": -10.851335970357233,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -2.4197590012511148,
+          "median_return_pct": -2.4197590012511148,
+          "worst_return_pct": -4.654202554895237,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 15.116261127225105,
+          "median_return_pct": 15.116261127225105,
+          "worst_return_pct": 15.116261127225105,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 454,
         "n_sims": 1000,
@@ -3159,6 +4039,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -0.8606736165302115,
+          "median_return_pct": -4.049882719799303,
+          "worst_return_pct": -17.4248093998417,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.612358807756308,
+          "median_return_pct": -5.0692725597210275,
+          "worst_return_pct": -21.138450974767785,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -5.507710380962012,
+          "median_return_pct": -5.507710380962012,
+          "worst_return_pct": -9.22224212054491,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 30.836586153362177,
+          "median_return_pct": 30.836586153362177,
+          "worst_return_pct": 30.836586153362177,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 454,
         "n_sims": 1000,
@@ -3273,6 +4183,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -2.353241307207779,
+          "median_return_pct": -9.55538846868188,
+          "worst_return_pct": -25.130886130635265,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -4.029725869791047,
+          "median_return_pct": -7.685316962111644,
+          "worst_return_pct": -30.770462639960694,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -9.190651890617346,
+          "median_return_pct": -9.190651890617346,
+          "worst_return_pct": -13.701070555329697,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 46.970509346700595,
+          "median_return_pct": 46.970509346700595,
+          "worst_return_pct": 46.970509346700595,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 454,
         "n_sims": 1000,
@@ -3387,6 +4327,36 @@
         ]
       },
       "name": "ema9/21-adx30-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -6.916445413519793,
+          "median_return_pct": -23.968871829215477,
+          "worst_return_pct": -38.743329007790685,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -7.0433483422870395,
+          "median_return_pct": -13.046020087826104,
+          "worst_return_pct": -47.8586424085598,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -18.00739222811658,
+          "median_return_pct": -18.00739222811658,
+          "worst_return_pct": -22.379961214859545,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 79.55633860758059,
+          "median_return_pct": 79.55633860758059,
+          "worst_return_pct": 79.55633860758059,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 454,
         "n_sims": 1000,
@@ -3501,6 +4471,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 6.724236647723148,
+          "median_return_pct": 5.267839089431425,
+          "worst_return_pct": -3.3339852822740434,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.6964979251779461,
+          "median_return_pct": -2.342764007817355,
+          "worst_return_pct": -10.810477919911177,
+          "pct_profitable": 47.82608695652174
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 1.7958597732101236,
+          "median_return_pct": 1.7958597732101236,
+          "worst_return_pct": -4.561434888581683,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.849531720927971,
+          "median_return_pct": -7.849531720927971,
+          "worst_return_pct": -7.849531720927971,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 364,
         "n_sims": 1000,
@@ -3612,6 +4612,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 6.222747139735915,
+          "median_return_pct": 3.8076500398236846,
+          "worst_return_pct": -3.451488742786113,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.8459058329556831,
+          "median_return_pct": -2.356235314549626,
+          "worst_return_pct": -11.021681247499071,
+          "pct_profitable": 47.82608695652174
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 1.7380361229199224,
+          "median_return_pct": 1.7380361229199224,
+          "worst_return_pct": -4.643421436839656,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.84107802405879,
+          "median_return_pct": -7.84107802405879,
+          "worst_return_pct": -7.84107802405879,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 364,
         "n_sims": 1000,
@@ -3723,6 +4753,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 11.557804193784136,
+          "median_return_pct": 7.503013300005801,
+          "worst_return_pct": -7.233856643317937,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.8220528555224693,
+          "median_return_pct": -5.4909677331705815,
+          "worst_return_pct": -20.98804172706801,
+          "pct_profitable": 47.82608695652174
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 3.3558839828857945,
+          "median_return_pct": 3.3558839828857945,
+          "worst_return_pct": -9.83758891473877,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -15.25826902231776,
+          "median_return_pct": -15.25826902231776,
+          "worst_return_pct": -15.25826902231776,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 364,
         "n_sims": 1000,
@@ -3835,6 +4895,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 16.004760348354438,
+          "median_return_pct": 11.07938217048343,
+          "worst_return_pct": -11.274355626565423,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.9198866064165627,
+          "median_return_pct": -9.304467841566222,
+          "worst_return_pct": -29.985574504271117,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.904756967546571,
+          "median_return_pct": 4.904756967546571,
+          "worst_return_pct": -15.462021154497984,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -22.26672572300782,
+          "median_return_pct": -22.26672572300782,
+          "worst_return_pct": -22.26672572300782,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 364,
         "n_sims": 1000,
@@ -3947,6 +5037,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 22.279351188625366,
+          "median_return_pct": 8.173114161435379,
+          "worst_return_pct": -19.87319563762806,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -5.4489995469779045,
+          "median_return_pct": -16.293724596351623,
+          "worst_return_pct": -45.39075411228845,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 7.975751834610051,
+          "median_return_pct": 7.975751834610051,
+          "worst_return_pct": -27.551475652413792,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -35.11662405622747,
+          "median_return_pct": -35.11662405622747,
+          "worst_return_pct": -35.11662405622747,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 364,
         "n_sims": 1000,
@@ -4059,6 +5179,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 6.724236647723148,
+          "median_return_pct": 5.267839089431425,
+          "worst_return_pct": -3.3339852822740434,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.6964979251779461,
+          "median_return_pct": -2.342764007817355,
+          "worst_return_pct": -10.810477919911177,
+          "pct_profitable": 47.82608695652174
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 1.7958597732101236,
+          "median_return_pct": 1.7958597732101236,
+          "worst_return_pct": -4.561434888581683,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.849531720927971,
+          "median_return_pct": -7.849531720927971,
+          "worst_return_pct": -7.849531720927971,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 364,
         "n_sims": 1000,
@@ -4170,6 +5320,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -2.113369193563471,
+          "median_return_pct": -2.693068639636853,
+          "worst_return_pct": -9.701397902521435,
+          "pct_profitable": 28.57142857142857
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.9357711651451717,
+          "median_return_pct": -3.334284136801413,
+          "worst_return_pct": -14.314859379182653,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -2.9428316994814843,
+          "median_return_pct": -2.9428316994814843,
+          "worst_return_pct": -18.153504344777204,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 13.418603765425875,
+          "median_return_pct": 13.418603765425875,
+          "worst_return_pct": 13.418603765425875,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 722,
         "n_sims": 1000,
@@ -4284,6 +5464,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -5.677580057671425,
+          "median_return_pct": -6.945284983455535,
+          "worst_return_pct": -18.952197881636646,
+          "pct_profitable": 28.57142857142857
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.9611984197036145,
+          "median_return_pct": -7.6175359154118105,
+          "worst_return_pct": -26.86812783521393,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -5.109732960480775,
+          "median_return_pct": -5.109732960480775,
+          "worst_return_pct": -33.94419006259311,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 25.861924904325818,
+          "median_return_pct": 25.861924904325818,
+          "worst_return_pct": 25.861924904325818,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 722,
         "n_sims": 1000,
@@ -4398,6 +5608,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -10.351317681045552,
+          "median_return_pct": -13.858671975149118,
+          "worst_return_pct": -27.674940792931622,
+          "pct_profitable": 14.285714285714285
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -6.06494954796249,
+          "median_return_pct": -12.69404529375634,
+          "worst_return_pct": -37.828457199106595,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.666601895663472,
+          "median_return_pct": -6.666601895663472,
+          "worst_return_pct": -47.450586936928765,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 37.00889248371506,
+          "median_return_pct": 37.00889248371506,
+          "worst_return_pct": 37.00889248371506,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 722,
         "n_sims": 1000,
@@ -4512,6 +5752,36 @@
         ]
       },
       "name": "ema12/26-adx20-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -21.850506747606154,
+          "median_return_pct": -30.258331444770683,
+          "worst_return_pct": -44.01201680006861,
+          "pct_profitable": 14.285714285714285
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -10.457760852550416,
+          "median_return_pct": -24.585617683698224,
+          "worst_return_pct": -55.60500146204818,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -8.698737192209876,
+          "median_return_pct": -8.698737192209876,
+          "worst_return_pct": -68.22505987896022,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 54.352416016308446,
+          "median_return_pct": 54.352416016308446,
+          "worst_return_pct": 54.352416016308446,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 722,
         "n_sims": 1000,
@@ -4626,6 +5896,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.2854536095656615,
+          "median_return_pct": 3.435084637823449,
+          "worst_return_pct": -4.966169472604365,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.2299475047319997,
+          "median_return_pct": -2.4749874828297824,
+          "worst_return_pct": -7.721993914303571,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.67016260082474,
+          "median_return_pct": -4.67016260082474,
+          "worst_return_pct": -6.2971539427424394,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.11339970165753,
+          "median_return_pct": -7.11339970165753,
+          "worst_return_pct": -7.11339970165753,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 304,
         "n_sims": 1000,
@@ -4739,6 +6039,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 4.9203483761967055,
+          "median_return_pct": 2.4785644340534763,
+          "worst_return_pct": -4.907704900799892,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.3330413047557825,
+          "median_return_pct": -2.5559252958794465,
+          "worst_return_pct": -7.73326160448714,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.703259495114754,
+          "median_return_pct": -4.703259495114754,
+          "worst_return_pct": -6.336456725917683,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.096766463086768,
+          "median_return_pct": -7.096766463086768,
+          "worst_return_pct": -7.096766463086768,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 304,
         "n_sims": 1000,
@@ -4852,6 +6182,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 9.311771884775466,
+          "median_return_pct": 4.878662767538344,
+          "worst_return_pct": -9.823767350568502,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.7500466641422774,
+          "median_return_pct": -5.165692144838574,
+          "worst_return_pct": -15.31710606602421,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -9.525642640583259,
+          "median_return_pct": -9.525642640583259,
+          "worst_return_pct": -12.709226401642903,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -13.795702802071407,
+          "median_return_pct": -13.795702802071407,
+          "worst_return_pct": -13.795702802071407,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 304,
         "n_sims": 1000,
@@ -4965,6 +6325,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 13.147900836745366,
+          "median_return_pct": 7.196107966838072,
+          "worst_return_pct": -14.919036989856737,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -4.243297361321764,
+          "median_return_pct": -7.948438183616524,
+          "worst_return_pct": -22.69744096238887,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -14.445184928350606,
+          "median_return_pct": -14.445184928350606,
+          "worst_return_pct": -19.082001903688283,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -20.11360442254705,
+          "median_return_pct": -20.11360442254705,
+          "worst_return_pct": -20.11360442254705,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 304,
         "n_sims": 1000,
@@ -5079,6 +6469,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 19.03916877935628,
+          "median_return_pct": 11.567144441036259,
+          "worst_return_pct": -25.371754229162114,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -7.429567763600272,
+          "median_return_pct": -14.106306704482453,
+          "worst_return_pct": -36.6681406220951,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -24.490554247656032,
+          "median_return_pct": -24.490554247656032,
+          "worst_return_pct": -31.688530992181395,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -31.671042370437476,
+          "median_return_pct": -31.671042370437476,
+          "worst_return_pct": -31.671042370437476,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 304,
         "n_sims": 1000,
@@ -5193,6 +6613,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.2854536095656615,
+          "median_return_pct": 3.435084637823449,
+          "worst_return_pct": -4.966169472604365,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.2299475047319997,
+          "median_return_pct": -2.4749874828297824,
+          "worst_return_pct": -7.721993914303571,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.67016260082474,
+          "median_return_pct": -4.67016260082474,
+          "worst_return_pct": -6.2971539427424394,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.11339970165753,
+          "median_return_pct": -7.11339970165753,
+          "worst_return_pct": -7.11339970165753,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 304,
         "n_sims": 1000,
@@ -5306,6 +6756,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -0.4468375976541135,
+          "median_return_pct": -2.406183950479557,
+          "worst_return_pct": -11.310963483098623,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.0547484428426066,
+          "median_return_pct": -3.3961798742850657,
+          "worst_return_pct": -13.907266945369024,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 0.2660903326492603,
+          "median_return_pct": 0.2660903326492603,
+          "worst_return_pct": -7.596668164996956,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 15.372418212651407,
+          "median_return_pct": 15.372418212651407,
+          "worst_return_pct": 15.372418212651407,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 562,
         "n_sims": 1000,
@@ -5418,6 +6898,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -1.9022743522784733,
+          "median_return_pct": -5.0741492913900395,
+          "worst_return_pct": -21.60737355678014,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -4.249175383934557,
+          "median_return_pct": -7.005045594822679,
+          "worst_return_pct": -26.872810414323034,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -0.07575106588842395,
+          "median_return_pct": -0.07575106588842395,
+          "worst_return_pct": -15.08740491618098,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 30.959680750352227,
+          "median_return_pct": 30.959680750352227,
+          "worst_return_pct": 30.959680750352227,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 562,
         "n_sims": 1000,
@@ -5532,6 +7042,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -4.257163413241986,
+          "median_return_pct": -7.9737070238137475,
+          "worst_return_pct": -30.941851087811422,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -6.5627056689742576,
+          "median_return_pct": -10.790779812530161,
+          "worst_return_pct": -38.78090456244875,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -1.0493639581717336,
+          "median_return_pct": -1.0493639581717336,
+          "worst_return_pct": -22.427863876938957,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 46.55121649304659,
+          "median_return_pct": 46.55121649304659,
+          "worst_return_pct": 46.55121649304659,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 562,
         "n_sims": 1000,
@@ -5646,6 +7186,36 @@
         ]
       },
       "name": "ema12/26-adx25-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -11.223400914202134,
+          "median_return_pct": -14.349233096529733,
+          "worst_return_pct": -46.950996988932644,
+          "pct_profitable": 28.57142857142857
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -11.45974583753654,
+          "median_return_pct": -18.754272179017427,
+          "worst_return_pct": -59.15255847829163,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.926148010150383,
+          "median_return_pct": -4.926148010150383,
+          "worst_return_pct": -36.499251660254,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 76.92540032055166,
+          "median_return_pct": 76.92540032055166,
+          "worst_return_pct": 76.92540032055166,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 562,
         "n_sims": 1000,
@@ -5760,6 +7330,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.411956145967017,
+          "median_return_pct": 1.859757369890458,
+          "worst_return_pct": -5.008258956419742,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.3075324853400741,
+          "median_return_pct": -1.2413114067109765,
+          "worst_return_pct": -6.351983428079199,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.164064039804867,
+          "median_return_pct": -6.164064039804867,
+          "worst_return_pct": -9.539510739805534,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -1.7531714707770485,
+          "median_return_pct": -1.7531714707770485,
+          "worst_return_pct": -1.7531714707770485,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 206,
         "n_sims": 1000,
@@ -5872,6 +7472,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.1353017780714065,
+          "median_return_pct": 1.7768882101843797,
+          "worst_return_pct": -5.2010931597372245,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.3760494349247634,
+          "median_return_pct": -1.2558426226377595,
+          "worst_return_pct": -6.453781311518836,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.179825158133945,
+          "median_return_pct": -6.179825158133945,
+          "worst_return_pct": -9.557076233062467,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -1.7324905379687672,
+          "median_return_pct": -1.7324905379687672,
+          "worst_return_pct": -1.7324905379687672,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 206,
         "n_sims": 1000,
@@ -5984,6 +7614,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 9.862877977506756,
+          "median_return_pct": 3.3845025385118577,
+          "worst_return_pct": -10.774400227155635,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.7647175552231701,
+          "median_return_pct": -2.507769240183677,
+          "worst_return_pct": -12.697091177566577,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -12.164456399968854,
+          "median_return_pct": -12.164456399968854,
+          "worst_return_pct": -18.70084595703092,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -3.483696320426677,
+          "median_return_pct": -3.483696320426677,
+          "worst_return_pct": -3.483696320426677,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 206,
         "n_sims": 1000,
@@ -6096,6 +7756,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 14.185547513127023,
+          "median_return_pct": 4.8238814487899795,
+          "worst_return_pct": -16.68748944449322,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.1682036254301784,
+          "median_return_pct": -3.755776275349143,
+          "worst_return_pct": -18.72858088102838,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -17.94485971653014,
+          "median_return_pct": -17.94485971653014,
+          "worst_return_pct": -27.414336547813512,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -5.253675487587694,
+          "median_return_pct": -5.253675487587694,
+          "worst_return_pct": -5.253675487587694,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 206,
         "n_sims": 1000,
@@ -6209,6 +7899,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 21.636832180781962,
+          "median_return_pct": 7.202086870428404,
+          "worst_return_pct": -29.406979292561243,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.029191048890781,
+          "median_return_pct": -6.369934626853368,
+          "worst_return_pct": -30.152348325361356,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -28.866675529058213,
+          "median_return_pct": -28.866675529058213,
+          "worst_return_pct": -43.50219958870364,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -8.850186536874737,
+          "median_return_pct": -8.850186536874737,
+          "worst_return_pct": -8.850186536874737,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 206,
         "n_sims": 1000,
@@ -6322,6 +8042,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.411956145967017,
+          "median_return_pct": 1.859757369890458,
+          "worst_return_pct": -5.008258956419742,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.3075324853400741,
+          "median_return_pct": -1.2413114067109765,
+          "worst_return_pct": -6.351983428079199,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.164064039804867,
+          "median_return_pct": -6.164064039804867,
+          "worst_return_pct": -9.539510739805534,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -1.7531714707770485,
+          "median_return_pct": -1.7531714707770485,
+          "worst_return_pct": -1.7531714707770485,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 206,
         "n_sims": 1000,
@@ -6434,6 +8184,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 0.1750382628607812,
+          "median_return_pct": 1.499132120304636,
+          "worst_return_pct": -12.828026073807862,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.0028551320268393,
+          "median_return_pct": -2.7878421665267883,
+          "worst_return_pct": -11.982629283130585,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.949386626529795,
+          "median_return_pct": -4.949386626529795,
+          "worst_return_pct": -5.545181989008219,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 12.28157060237356,
+          "median_return_pct": 12.28157060237356,
+          "worst_return_pct": 12.28157060237356,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 394,
         "n_sims": 1000,
@@ -6546,6 +8326,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -0.23235839079954687,
+          "median_return_pct": 1.7627333137645973,
+          "worst_return_pct": -24.50010457321937,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.0703453863775394,
+          "median_return_pct": -5.701310537714177,
+          "worst_return_pct": -22.984276332932996,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -10.583616658836505,
+          "median_return_pct": -10.583616658836505,
+          "worst_return_pct": -12.522170246771624,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 24.554077534320463,
+          "median_return_pct": 24.554077534320463,
+          "worst_return_pct": 24.554077534320463,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 394,
         "n_sims": 1000,
@@ -6659,6 +8469,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -1.126705539220961,
+          "median_return_pct": -1.10698531782073,
+          "worst_return_pct": -35.069845424658276,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.209644728388402,
+          "median_return_pct": -8.727356663462649,
+          "worst_return_pct": -33.02341660710234,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -16.677194828132397,
+          "median_return_pct": -16.677194828132397,
+          "worst_return_pct": -20.483333728353813,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 36.62084006786781,
+          "median_return_pct": 36.62084006786781,
+          "worst_return_pct": 36.62084006786781,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 394,
         "n_sims": 1000,
@@ -6773,6 +8613,36 @@
         ]
       },
       "name": "ema12/26-adx30-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": -4.039210407780547,
+          "median_return_pct": -11.425257613128359,
+          "worst_return_pct": -53.12094455348762,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -5.7329500734533125,
+          "median_return_pct": -15.065571645267706,
+          "worst_return_pct": -50.3319486105346,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -29.473420796205424,
+          "median_return_pct": -29.473420796205424,
+          "worst_return_pct": -37.8328051012477,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 59.28275961687972,
+          "median_return_pct": 59.28275961687972,
+          "worst_return_pct": 59.28275961687972,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 394,
         "n_sims": 1000,
@@ -6887,6 +8757,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 9.756798606020165,
+          "median_return_pct": 8.070358142052081,
+          "worst_return_pct": -2.8581258628512463,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.021193280651736698,
+          "median_return_pct": -1.8973837764188262,
+          "worst_return_pct": -8.320541007700545,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.495303934925587,
+          "median_return_pct": 4.495303934925587,
+          "worst_return_pct": -1.099168975779885,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -8.426386669599218,
+          "median_return_pct": -8.426386669599218,
+          "worst_return_pct": -8.426386669599218,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 298,
         "n_sims": 1000,
@@ -6998,6 +8898,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 9.243210377192032,
+          "median_return_pct": 6.54130019466761,
+          "worst_return_pct": -2.990006683543611,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.1615202850150126,
+          "median_return_pct": -2.1040490875539164,
+          "worst_return_pct": -8.35506764098345,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.448874199012232,
+          "median_return_pct": 4.448874199012232,
+          "worst_return_pct": -1.1674132446051644,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -8.432511298187606,
+          "median_return_pct": -8.432511298187606,
+          "worst_return_pct": -8.432511298187606,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 298,
         "n_sims": 1000,
@@ -7109,6 +9039,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 18.167622910072193,
+          "median_return_pct": 12.974454802591605,
+          "worst_return_pct": -6.352094295805111,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.5094434673808277,
+          "median_return_pct": -4.439431843092567,
+          "worst_return_pct": -16.147853490561882,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 9.075515381265188,
+          "median_return_pct": 9.075515381265188,
+          "worst_return_pct": -2.7926670942262755,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -16.457733261880513,
+          "median_return_pct": -16.457733261880513,
+          "worst_return_pct": -16.457733261880513,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 298,
         "n_sims": 1000,
@@ -7221,6 +9181,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 26.729510547356675,
+          "median_return_pct": 19.267837947393684,
+          "worst_return_pct": -10.016976184761772,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.0369508671744725,
+          "median_return_pct": -6.974782094313559,
+          "worst_return_pct": -23.40727761519443,
+          "pct_profitable": 34.78260869565217
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 13.91194114735459,
+          "median_return_pct": 13.91194114735459,
+          "worst_return_pct": -4.863385815813159,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -24.080543888240193,
+          "median_return_pct": -24.080543888240193,
+          "worst_return_pct": -24.080543888240193,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 298,
         "n_sims": 1000,
@@ -7333,6 +9323,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 42.62536708294518,
+          "median_return_pct": 31.313965459189074,
+          "worst_return_pct": -18.00572889403457,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.5992764969030104,
+          "median_return_pct": -12.528806453723828,
+          "worst_return_pct": -36.43652720742039,
+          "pct_profitable": 30.434782608695656
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 24.35355745968417,
+          "median_return_pct": 24.35355745968417,
+          "worst_return_pct": -10.28156422097003,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -38.13855498616603,
+          "median_return_pct": -38.13855498616603,
+          "worst_return_pct": -38.13855498616603,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 298,
         "n_sims": 1000,
@@ -7446,6 +9466,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 9.756798606020165,
+          "median_return_pct": 8.070358142052081,
+          "worst_return_pct": -2.8581258628512463,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.021193280651736698,
+          "median_return_pct": -1.8973837764188262,
+          "worst_return_pct": -8.320541007700545,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.495303934925587,
+          "median_return_pct": 4.495303934925587,
+          "worst_return_pct": -1.099168975779885,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -8.426386669599218,
+          "median_return_pct": -8.426386669599218,
+          "worst_return_pct": -8.426386669599218,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 298,
         "n_sims": 1000,
@@ -7557,6 +9607,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 3.5231413440989043,
+          "median_return_pct": 2.726684179179162,
+          "worst_return_pct": -10.067510227567933,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.7125177243125012,
+          "median_return_pct": -0.7996225442237104,
+          "worst_return_pct": -19.775576238346037,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 0.848372415760906,
+          "median_return_pct": 0.848372415760906,
+          "worst_return_pct": -12.134710560766038,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 7.169982898559035,
+          "median_return_pct": 7.169982898559035,
+          "worst_return_pct": 7.169982898559035,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 563,
         "n_sims": 1000,
@@ -7668,6 +9748,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.653441934038556,
+          "median_return_pct": 4.5499889121910275,
+          "worst_return_pct": -19.881463586288795,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.582188576521457,
+          "median_return_pct": -4.396479145775278,
+          "worst_return_pct": -37.0031648953909,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 2.3264856732759966,
+          "median_return_pct": 2.3264856732759966,
+          "worst_return_pct": -23.80680993012091,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 12.299850664067735,
+          "median_return_pct": 12.299850664067735,
+          "worst_return_pct": 12.299850664067735,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 563,
         "n_sims": 1000,
@@ -7779,6 +9889,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 6.459779234053906,
+          "median_return_pct": 5.683234703693363,
+          "worst_return_pct": -29.28916408174832,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.595849100594378,
+          "median_return_pct": -10.20845902770714,
+          "worst_return_pct": -51.66841544170193,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 4.490507321751853,
+          "median_return_pct": 4.490507321751853,
+          "worst_return_pct": -34.8284622971455,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 15.311428245476954,
+          "median_return_pct": 15.311428245476954,
+          "worst_return_pct": 15.311428245476954,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 563,
         "n_sims": 1000,
@@ -7890,6 +10030,36 @@
         ]
       },
       "name": "ema20/50-adx20-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 4.478377533094283,
+          "median_return_pct": 7.428540059545408,
+          "worst_return_pct": -46.46126685622144,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -5.012182270053271,
+          "median_return_pct": -18.696410763048966,
+          "worst_return_pct": -73.73738192431203,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": 10.954712381697007,
+          "median_return_pct": 10.954712381697007,
+          "worst_return_pct": -54.38197944799788,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 15.067429759125872,
+          "median_return_pct": 15.067429759125872,
+          "worst_return_pct": 15.067429759125872,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 563,
         "n_sims": 1000,
@@ -8003,6 +10173,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 7.188104403210763,
+          "median_return_pct": 5.908182877220258,
+          "worst_return_pct": -4.669862528740909,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.9811874657721144,
+          "median_return_pct": -2.596290897803233,
+          "worst_return_pct": -8.043055692345769,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.114525064710644,
+          "median_return_pct": -4.114525064710644,
+          "worst_return_pct": -4.249947089662875,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.759010652081766,
+          "median_return_pct": -7.759010652081766,
+          "worst_return_pct": -7.759010652081766,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 252,
         "n_sims": 1000,
@@ -8114,6 +10314,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 6.81581327095323,
+          "median_return_pct": 4.890080165539001,
+          "worst_return_pct": -4.796827230341227,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.0797779735235928,
+          "median_return_pct": -2.7211596524917003,
+          "worst_return_pct": -8.23830707460207,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.142949135486812,
+          "median_return_pct": -4.142949135486812,
+          "worst_return_pct": -4.275890711227126,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.752764618718533,
+          "median_return_pct": -7.752764618718533,
+          "worst_return_pct": -7.752764618718533,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 252,
         "n_sims": 1000,
@@ -8225,6 +10455,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 13.319798020360093,
+          "median_return_pct": 9.564005131701524,
+          "worst_return_pct": -9.621064338245144,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.2481845372627363,
+          "median_return_pct": -5.540208657857981,
+          "worst_return_pct": -16.563339001404852,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -8.457165208043971,
+          "median_return_pct": -8.457165208043971,
+          "worst_return_pct": -8.774591452749448,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -15.11307205120358,
+          "median_return_pct": -15.11307205120358,
+          "worst_return_pct": -15.11307205120358,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 252,
         "n_sims": 1000,
@@ -8337,6 +10597,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 19.48072631446322,
+          "median_return_pct": 14.006157503371952,
+          "worst_return_pct": -14.4411218248914,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.4985578396715202,
+          "median_return_pct": -8.381354319943535,
+          "worst_return_pct": -24.886262480782186,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -12.932259061715667,
+          "median_return_pct": -12.932259061715667,
+          "worst_return_pct": -13.484124142600361,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -22.091808530760716,
+          "median_return_pct": -22.091808530760716,
+          "worst_return_pct": -22.091808530760716,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 252,
         "n_sims": 1000,
@@ -8450,6 +10740,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 30.62806348622896,
+          "median_return_pct": 21.8973451353111,
+          "worst_return_pct": -23.959129405735645,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -6.2187236834935185,
+          "median_return_pct": -14.182328787851805,
+          "worst_return_pct": -41.181869896300924,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -22.322032148200954,
+          "median_return_pct": -22.322032148200954,
+          "worst_return_pct": -23.486626680764545,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -34.94748474858935,
+          "median_return_pct": -34.94748474858935,
+          "worst_return_pct": -34.94748474858935,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 252,
         "n_sims": 1000,
@@ -8564,6 +10884,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 7.188104403210763,
+          "median_return_pct": 5.908182877220258,
+          "worst_return_pct": -4.669862528740909,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.9811874657721144,
+          "median_return_pct": -2.596290897803233,
+          "worst_return_pct": -8.043055692345769,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.114525064710644,
+          "median_return_pct": -4.114525064710644,
+          "worst_return_pct": -4.249947089662875,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -7.759010652081766,
+          "median_return_pct": -7.759010652081766,
+          "worst_return_pct": -7.759010652081766,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 252,
         "n_sims": 1000,
@@ -8675,6 +11025,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 3.02789134351859,
+          "median_return_pct": -3.136042743981504,
+          "worst_return_pct": -4.743394474583895,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.8434419747101158,
+          "median_return_pct": -4.3068492889925425,
+          "worst_return_pct": -19.894190895215125,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -0.7356415738232758,
+          "median_return_pct": -0.7356415738232758,
+          "worst_return_pct": -4.077649306172004,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 9.025813484316902,
+          "median_return_pct": 9.025813484316902,
+          "worst_return_pct": 9.025813484316902,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 478,
         "n_sims": 1000,
@@ -8787,6 +11167,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.036870796122339,
+          "median_return_pct": -6.85329343257175,
+          "worst_return_pct": -9.552957833519482,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.7407205302025472,
+          "median_return_pct": -8.613485382238684,
+          "worst_return_pct": -37.00881207136925,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -2.2341825909419413,
+          "median_return_pct": -2.2341825909419413,
+          "worst_return_pct": -8.43551746205734,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 16.912491737486878,
+          "median_return_pct": 16.912491737486878,
+          "worst_return_pct": 16.912491737486878,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 478,
         "n_sims": 1000,
@@ -8900,6 +11310,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 6.05817566654884,
+          "median_return_pct": -10.687369192442508,
+          "worst_return_pct": -14.428079102194769,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -5.699188928836959,
+          "median_return_pct": -12.906694110241201,
+          "worst_return_pct": -51.47400569086875,
+          "pct_profitable": 43.47826086956522
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -4.487262725280704,
+          "median_return_pct": -4.487262725280704,
+          "worst_return_pct": -13.040858343150962,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 23.53288741143402,
+          "median_return_pct": 23.53288741143402,
+          "worst_return_pct": 23.53288741143402,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 478,
         "n_sims": 1000,
@@ -9013,6 +11453,36 @@
         ]
       },
       "name": "ema20/50-adx25-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.30838275009063,
+          "median_return_pct": -18.40377411889964,
+          "worst_return_pct": -26.908964167384575,
+          "pct_profitable": 42.857142857142854
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -9.82531619250696,
+          "median_return_pct": -21.402216175210974,
+          "worst_return_pct": -73.20763766593981,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -11.162299058402326,
+          "median_return_pct": -11.162299058402326,
+          "worst_return_pct": -22.85434590518607,
+          "pct_profitable": 50.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 32.62419788032047,
+          "median_return_pct": 32.62419788032047,
+          "worst_return_pct": 32.62419788032047,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 478,
         "n_sims": 1000,
@@ -9126,6 +11596,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_only-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 7.015021092570931,
+          "median_return_pct": 2.349409957901649,
+          "worst_return_pct": -2.0347887624624805,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.43548801320980657,
+          "median_return_pct": -1.2442712645653553,
+          "worst_return_pct": -6.601559345530239,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.028778973020043,
+          "median_return_pct": -6.028778973020043,
+          "worst_return_pct": -9.576620117378297,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -4.139447805717733,
+          "median_return_pct": -4.139447805717733,
+          "worst_return_pct": -4.139447805717733,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 183,
         "n_sims": 1000,
@@ -9237,6 +11737,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_only-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 6.736153120811542,
+          "median_return_pct": 1.7768882101843797,
+          "worst_return_pct": -1.9881143410350188,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.501444261999406,
+          "median_return_pct": -1.2514371116902123,
+          "worst_return_pct": -6.721053711212388,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.042732608363482,
+          "median_return_pct": -6.042732608363482,
+          "worst_return_pct": -9.590526470783622,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -4.1359184410412535,
+          "median_return_pct": -4.1359184410412535,
+          "worst_return_pct": -4.1359184410412535,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 183,
         "n_sims": 1000,
@@ -9348,6 +11878,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_only-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 13.235416855912053,
+          "median_return_pct": 3.3845025385118577,
+          "worst_return_pct": -4.047473597153273,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.0349814949765168,
+          "median_return_pct": -2.5267412516073673,
+          "worst_return_pct": -13.271973638300006,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -11.957942209643301,
+          "median_return_pct": -11.957942209643301,
+          "worst_return_pct": -18.887099323428778,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -8.254450022900151,
+          "median_return_pct": -8.254450022900151,
+          "worst_return_pct": -8.254450022900151,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 183,
         "n_sims": 1000,
@@ -9460,6 +12020,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_only-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 19.48629499738441,
+          "median_return_pct": 4.8238814487899795,
+          "worst_return_pct": -6.816171006130012,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.6023358004040384,
+          "median_return_pct": -3.958877469902722,
+          "worst_return_pct": -19.65040847400452,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -17.731225729354342,
+          "median_return_pct": -17.731225729354342,
+          "worst_return_pct": -27.861646482287284,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -12.355594745576559,
+          "median_return_pct": -12.355594745576559,
+          "worst_return_pct": -12.355594745576559,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 183,
         "n_sims": 1000,
@@ -9572,6 +12162,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_only-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 31.204882104544136,
+          "median_return_pct": 7.202086870428404,
+          "worst_return_pct": -13.796355068232879,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -2.8452806124228167,
+          "median_return_pct": -7.1325538868521114,
+          "worst_return_pct": -31.881805931794172,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -28.8031811795254,
+          "median_return_pct": -28.8031811795254,
+          "worst_return_pct": -44.74993138635577,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -20.505723613382255,
+          "median_return_pct": -20.505723613382255,
+          "worst_return_pct": -20.505723613382255,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 183,
         "n_sims": 1000,
@@ -9684,6 +12304,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_short-spot",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 7.015021092570931,
+          "median_return_pct": 2.349409957901649,
+          "worst_return_pct": -2.0347887624624805,
+          "pct_profitable": 71.42857142857143
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -0.43548801320980657,
+          "median_return_pct": -1.2442712645653553,
+          "worst_return_pct": -6.601559345530239,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.028778973020043,
+          "median_return_pct": -6.028778973020043,
+          "worst_return_pct": -9.576620117378297,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": -4.139447805717733,
+          "median_return_pct": -4.139447805717733,
+          "worst_return_pct": -4.139447805717733,
+          "pct_profitable": 0.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 183,
         "n_sims": 1000,
@@ -9795,6 +12445,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_short-futuresx1",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 3.161755659606821,
+          "median_return_pct": 1.499132120304636,
+          "worst_return_pct": -7.880082464955207,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -1.6266786530692314,
+          "median_return_pct": -3.2216998281092257,
+          "worst_return_pct": -12.405231674699312,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -6.68966214463616,
+          "median_return_pct": -6.68966214463616,
+          "worst_return_pct": -8.778163962783747,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 3.2283584887749406,
+          "median_return_pct": 3.2283584887749406,
+          "worst_return_pct": 3.2283584887749406,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 363,
         "n_sims": 1000,
@@ -9907,6 +12587,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_short-futuresx2",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 5.773161353423005,
+          "median_return_pct": 2.7801513786980925,
+          "worst_return_pct": -15.77726270009816,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -3.3089491584715036,
+          "median_return_pct": -6.437816774196126,
+          "worst_return_pct": -23.72414604379881,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -13.664530965042491,
+          "median_return_pct": -13.664530965042491,
+          "worst_return_pct": -18.219675544216805,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 5.332347878053523,
+          "median_return_pct": 5.332347878053523,
+          "worst_return_pct": 5.332347878053523,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 363,
         "n_sims": 1000,
@@ -10020,6 +12730,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_short-futuresx3",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 7.868846207678776,
+          "median_return_pct": 3.8432544460190954,
+          "worst_return_pct": -23.621469361716386,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -5.055567125745997,
+          "median_return_pct": -9.643105542526186,
+          "worst_return_pct": -34.002671740773415,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -20.74843592383861,
+          "median_return_pct": -20.74843592383861,
+          "worst_return_pct": -27.973748630230922,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 6.28739921424919,
+          "median_return_pct": 6.28739921424919,
+          "worst_return_pct": 6.28739921424919,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 363,
         "n_sims": 1000,
@@ -10133,6 +12873,36 @@
         ]
       },
       "name": "ema20/50-adx30-long_short-futuresx5",
+      "by_regime": {
+        "bull": {
+          "windows": 7,
+          "mean_return_pct": 10.650999818128847,
+          "median_return_pct": 5.318257968673179,
+          "worst_return_pct": -38.893271858158215,
+          "pct_profitable": 57.14285714285714
+        },
+        "range": {
+          "windows": 23,
+          "mean_return_pct": -8.770823251907142,
+          "median_return_pct": -16.00110955470052,
+          "worst_return_pct": -51.6363452499492,
+          "pct_profitable": 39.130434782608695
+        },
+        "bear": {
+          "windows": 2,
+          "mean_return_pct": -34.65803834929692,
+          "median_return_pct": -34.65803834929692,
+          "worst_return_pct": -47.25445186561911,
+          "pct_profitable": 0.0
+        },
+        "crash": {
+          "windows": 1,
+          "mean_return_pct": 4.753513514982877,
+          "median_return_pct": 4.753513514982877,
+          "worst_return_pct": 4.753513514982877,
+          "pct_profitable": 100.0
+        }
+      },
       "monte_carlo": {
         "num_trades": 363,
         "n_sims": 1000,
