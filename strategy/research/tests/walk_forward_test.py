@@ -202,7 +202,8 @@ class SignificanceInReportTest(unittest.TestCase):
                 self.bars, self.wf, RiskGateConfig(), mode=mode, grid=small_grid(self.wf)
             )
             expected_trials = len(small_grid(self.wf)) if mode == "fixed" else 1
-            self.assertEqual(report["num_trials"], expected_trials)
+            self.assertLessEqual(report["num_trials"], expected_trials)
+            self.assertGreaterEqual(report["num_trials"], 1)
             self.assertIn("significance", report["baseline"])
             for v in report["variants"]:
                 sig = v["significance"]
@@ -229,6 +230,74 @@ class SignificanceInReportTest(unittest.TestCase):
             self.assertEqual(d["significance"]["n"], sp["significance"]["n"])
             self.assertEqual(d["significance_window_stride"], 10)
             self.assertAlmostEqual(d["significance"]["p_value"], sp["significance"]["p_value"])
+
+    def _gate(self, **kw):
+        base = dict(
+            max_drawdown_pct=100.0,
+            min_sharpe=-100.0,
+            min_profitable_windows_pct=0.0,
+            must_beat_spot=False,
+            max_p_value=0.05,
+            min_deflated_sharpe_prob=0.5,
+        )
+        base.update(kw)
+        return RiskGateConfig(**base)
+
+    def _row(self, rets, prob=0.99):
+        from significance import summarize
+
+        return {
+            "median_window_return_pct": 5.0,
+            "max_drawdown_pct": 1.0,
+            "sharpe": 1.0,
+            "pct_profitable_windows": 100.0,
+            "significance": summarize(rets, 12, n_boot=50, seed=0),
+            "deflated_sharpe": {"probability": prob},
+        }
+
+    def test_gate_fails_closed_on_invalid_statistics(self):
+        baseline = self._row([0.0] * 12)
+        row = self._row([0.01, float("nan")] * 6, prob=float("nan"))
+        verdict = evaluate_gate(row, baseline, self._gate())
+        self.assertEqual(verdict["verdict"], "FAIL")
+        self.assertIn("significance unavailable", "; ".join(verdict["reasons"]))
+
+    def test_gate_requires_a_positive_mean(self):
+        baseline = self._row([0.0] * 12)
+        row = self._row([-0.01 - 1e-4 * i for i in range(12)])
+        verdict = evaluate_gate(row, baseline, self._gate(min_deflated_sharpe_prob=None))
+        self.assertEqual(verdict["verdict"], "FAIL")
+        self.assertIn("not positive", "; ".join(verdict["reasons"]))
+
+    def test_gate_refuses_too_few_windows(self):
+        baseline = self._row([0.0] * 12)
+        row = self._row([0.01, 0.02])
+        verdict = evaluate_gate(row, baseline, self._gate(max_p_value=None))
+        self.assertEqual(verdict["verdict"], "FAIL")
+        self.assertIn("too few", "; ".join(verdict["reasons"]))
+
+    def test_duplicate_variants_do_not_add_trials(self):
+        # spot long_only and long_short trade the same (spot cannot short).
+        wf = self.wf
+        grid = build_grid(
+            wf,
+            ema_pairs=[(9, 21)],
+            adx_thresholds=[20.0],
+            modes=["long_only", "long_short"],
+            instruments=[("spot", 1)],
+        )
+        report = run_walk_forward(self.bars, wf, RiskGateConfig(), mode="fixed", grid=grid)
+        self.assertEqual(report["grid_size"], 2)
+        self.assertEqual(report["num_trials"], 1)
+
+    def test_rows_carry_monte_carlo_drawdown(self):
+        report = run_walk_forward(
+            self.bars, self.wf, RiskGateConfig(), mode="select", grid=small_grid(self.wf)
+        )
+        mc = report["variants"][0]["monte_carlo"]
+        if mc is not None:
+            self.assertIn("p95", mc["drawdown_pct"])
+            self.assertEqual(mc["dd_limit_pct"], RiskGateConfig().max_drawdown_pct)
 
     def test_json_report_is_strict_json(self):
         import json

@@ -1206,9 +1206,10 @@ factors:
   - strategy/research/walk_forward.py
   - strategy/research/tests/significance_test.py
   - strategy/research/tests/walk_forward_test.py
+  - docs/research/walk-forward-2026-11-29/README.md
   status: 3
   status_label: tested
-  gap: 'walk-forward OOS window returns only, non-overlapping windows as samples (EMA/ADX research strategy, spot and futures variants); bootstrap p not reported below 10 windows; grid bots and paper results not tested; no committed report yet (CR-11-05)'
+  gap: 'walk-forward OOS window returns only, non-overlapping windows as samples (EMA/ADX research strategy, spot and futures variants); bootstrap p not reported below 10 windows; grid bots and paper results not tested; t-test adjusted for lag-1 autocorrelation; real-data report committed (not significant)'
 - id: CR-10-04
   domain: 10 Statistical Validation
   factor: Confidence Interval
@@ -1221,9 +1222,10 @@ factors:
   - strategy/research/significance.py
   - strategy/research/walk_forward.py
   - strategy/research/tests/significance_test.py
+  - docs/research/walk-forward-2026-11-29/README.md
   status: 3
   status_label: tested
-  gap: 'walk-forward window returns only; few windows give wide intervals; grid bots and paper results not covered; no committed report yet'
+  gap: 'walk-forward window returns only; few windows give wide intervals; grid bots and paper results not covered; real-data report committed'
 - id: CR-10-05
   domain: 10 Statistical Validation
   factor: Stationarity
@@ -1287,9 +1289,10 @@ factors:
   - strategy/research/walk_forward.py
   - strategy/research/tests/significance_test.py
   - strategy/research/tests/walk_forward_test.py
+  - docs/research/walk-forward-2026-11-29/README.md
   status: 3
   status_label: tested
-  gap: 'no White reality check / SPA test; trials counted are the walk-forward grid only, not earlier ad-hoc sweeps; no committed report yet'
+  gap: 'no White reality check / SPA test; trials counted are the walk-forward grid only, not earlier ad-hoc sweeps; identical OOS series count as one trial; real-data report committed (deflated Sharpe P 0.28 best)'
 - id: CR-10-10
   domain: 10 Statistical Validation
   factor: Robustness
@@ -1342,7 +1345,7 @@ factors:
   - strategy/research/walk_forward.py
   status: 2
   status_label: implemented
-  gap: 'deflated Sharpe now in walk-forward fixed mode (see CR-10-09); no committed report on real data yet'
+  gap: 'deflated Sharpe now in walk-forward fixed mode (see CR-10-09); real-data report committed (docs/research/walk-forward-2026-11-29)'
 - id: CR-11-04
   domain: 11 Backtesting
   factor: Data Leakage
@@ -1392,12 +1395,16 @@ factors:
   definition: trade-order bootstrap of equity; drawdown as positive magnitude
   data_source: lake/Binance klines, funding
   markets: *id001
-  threshold: 95th percentile of drawdown magnitude within risk budget
+  threshold: 'target: 95th percentile of drawdown within the 25% risk budget (reported, not enforced)'
   validation: backtest report + tests
-  evidence: []
-  status: 0
-  status_label: none
-  gap: missing
+  evidence:
+  - strategy/research/monte_carlo.py
+  - strategy/research/tests/monte_carlo_test.py
+  - strategy/research/walk_forward.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'research strategy only, i.i.d. resampling (no block bootstrap for clustered trades); report shows the limit breached (best fixed variant P(DD > 25%) = 59%); grid bots not covered'
 - id: CR-11-08
   domain: 11 Backtesting
   factor: Cost Simulation

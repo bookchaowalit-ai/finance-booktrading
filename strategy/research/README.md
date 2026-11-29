@@ -21,7 +21,8 @@ is ever considered.
 | `futures_backtest.py` | Core EMA/ADX backtest engine (importable + CLI) |
 | `data.py` | CSV cache + public Binance fetch (the only network code) |
 | `walk_forward.py` | Phase 4 walk-forward validator (importable + CLI) |
-| `significance.py` | t-test, bootstrap p-value, Sharpe and win-rate CIs, deflated Sharpe (registry CR-10-03/04/09) |
+| `significance.py` | t-test (autocorrelation-adjusted), bootstrap p-value, Sharpe and win-rate CIs, deflated Sharpe (registry CR-10-03/04/09) |
+| `monte_carlo.py` | trade-order bootstrap of drawdown and final return (registry CR-11-07) |
 | `fixtures.py` | Deterministic synthetic data generator (seed 42) |
 | `fixtures/sample_1h.csv` | Committed 9000-bar 1h fixture (3 regimes + crash) |
 | `fixtures/sample_funding.csv` | Committed 8h funding-rate fixture |

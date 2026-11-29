@@ -33,8 +33,13 @@
     "significance_window_stride": 1,
     "significance": {
       "n": 33,
+      "valid": true,
+      "mean": 0.029044434893703862,
       "t_stat": 1.10296740938825,
       "p_value": 0.27826736370505045,
+      "p_value_iid": 0.27826736370505045,
+      "lag1_autocorr": -0.0053411173937511335,
+      "effective_n": 33.0,
       "bootstrap_p_value": 0.23888055972013994,
       "sharpe_ci": {
         "sharpe": 0.6697172958168026,
@@ -63,8 +68,13 @@
       "significance_window_stride": 1,
       "significance": {
         "n": 33,
+        "valid": true,
+        "mean": 0.0013970424053977631,
         "t_stat": 0.02474670911381476,
         "p_value": 0.9804106768344028,
+        "p_value_iid": 0.9804106768344028,
+        "lag1_autocorr": -0.13052602264852528,
+        "effective_n": 33.0,
         "bootstrap_p_value": 0.9800099950024987,
         "sharpe_ci": {
           "sharpe": 0.01502610046951547,
@@ -115,6 +125,25 @@
         "ema20/50-adx20-long_short-futuresx1",
         "ema20/50-adx20-long_only-spot"
       ],
+      "monte_carlo": {
+        "num_trades": 398,
+        "n_sims": 1000,
+        "seed": 0,
+        "dd_limit_pct": 25.0,
+        "observed_drawdown_pct": 96.26758247118782,
+        "observed_return_pct": -87.75014493814864,
+        "drawdown_pct": {
+          "p50": 95.68702077343144,
+          "p95": 99.67535764487062,
+          "p99": 99.90176106122925
+        },
+        "final_return_pct": {
+          "p5": -99.4113409039171,
+          "p50": -85.30518377398565,
+          "p95": 282.0399962109019
+        },
+        "prob_drawdown_over_limit": 1.0
+      },
       "deflated_sharpe": {
         "sharpe_per_period": 0.004307849115150378,
         "benchmark_per_period": 0.0,

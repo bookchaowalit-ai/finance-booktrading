@@ -16,10 +16,18 @@
 
 Deflated Sharpe corrects for 1 OOS-compared trial(s) (grid of 90). Samples: every 1. window (non-overlapping). Significance gate: max p off, min deflated Sharpe P off. Few windows give wide intervals; treat a non-significant result as unproven, not as zero edge.
 
-| Variant | t | p (t) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |
-|---|---|---|---|---|---|---|
-| spot-buy-and-hold-after-costs | 1.10 | 0.278 | 0.239 | -0.44 .. 1.78 | 41%..73% | - |
-| select-best-on-train | 0.02 | 0.980 | 0.980 | -1.19 .. 1.22 | 30%..62% | 0.510 |
+p (t) is corrected for lag-1 autocorrelation between windows; p (iid) is not.
+
+| Variant | t | p (t) | p (iid) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |
+|---|---|---|---|---|---|---|---|
+| spot-buy-and-hold-after-costs | 1.10 | 0.278 | 0.278 | 0.239 | -0.44 .. 1.78 | 41%..73% | - |
+| select-best-on-train | 0.02 | 0.980 | 0.980 | 0.980 | -1.19 .. 1.22 | 30%..62% | 0.510 |
+
+## Monte Carlo drawdown (trade-order bootstrap, 1000 paths)
+
+| Variant | Trades | Observed DD | DD p50 | DD p95 | DD p99 | P(DD > limit) | Final return p5..p95 |
+|---|---|---|---|---|---|---|---|
+| select-best-on-train | 398 | 96.27% | 95.69% | 99.68% | 99.90% | 100.0% (limit 25%) | -99.41%..282.04% |
 
 ## Gate failure reasons
 

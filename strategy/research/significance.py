@@ -33,6 +33,8 @@ EULER_GAMMA = 0.5772156649015329
 # Below this many samples the bootstrap null is too coarse to calibrate
 # (e.g. two same-sign returns always give p ~ 0), so it is not reported.
 MIN_BOOTSTRAP_N = 10
+# A significance or deflated-Sharpe gate never passes on fewer samples.
+MIN_GATE_SAMPLES = 10
 _NORMAL = NormalDist()
 
 
@@ -258,21 +260,85 @@ def deflated_sharpe(returns: Sequence[float], trial_sharpes: Sequence[float]) ->
 # ---------------------------------------------------------------------------
 
 
+def lag1_autocorr(returns: Sequence[float]) -> float:
+    """Lag-1 autocorrelation; 0 below 3 samples or with zero variance."""
+    n = len(returns)
+    if n < 3:
+        return 0.0
+    mean = sum(returns) / n
+    den = sum((r - mean) ** 2 for r in returns)
+    if den <= 0.0:
+        return 0.0
+    num = sum((returns[i] - mean) * (returns[i - 1] - mean) for i in range(1, n))
+    return max(-1.0, min(1.0, num / den))
+
+
+def autocorr_adjusted_t_test(returns: Sequence[float]) -> dict:
+    """t-test with an AR(1) correction for positively autocorrelated samples.
+
+    Consecutive OOS windows in one market regime are not independent. With
+    lag-1 autocorrelation rho > 0 the variance of the mean grows by
+    (1 + rho) / (1 - rho), so t shrinks by sqrt((1 - rho) / (1 + rho)) and
+    the effective sample size is n (1 - rho) / (1 + rho). Negative rho is
+    not used to make a result look stronger.
+    """
+    base = t_test_mean(returns)
+    n = len(returns)
+    rho = lag1_autocorr(returns)
+    if n < 2 or rho <= 0.0 or math.isinf(base["t_stat"]):
+        return {**base, "p_value_iid": base["p_value"], "lag1_autocorr": rho, "effective_n": float(n)}
+    rho = min(rho, 0.99)
+    factor = (1.0 - rho) / (1.0 + rho)
+    n_eff = max(2.0, n * factor)
+    t_adj = base["t_stat"] * math.sqrt(factor)
+    return {
+        "t_stat": t_adj,
+        "df": n_eff - 1.0,
+        "p_value": student_t_two_sided_p(t_adj, n_eff - 1.0),
+        "p_value_iid": base["p_value"],
+        "lag1_autocorr": rho,
+        "effective_n": n_eff,
+    }
+
+
 def summarize(
     returns: Sequence[float],
     periods_per_year: float,
     n_boot: int = 2000,
     seed: int = 0,
 ) -> dict:
-    """Significance + CIs for one return series (fractions, not percent)."""
+    """Significance + CIs for one return series (fractions, not percent).
+
+    ``p_value`` is the autocorrelation-adjusted t-test; ``p_value_iid`` the
+    plain one. Non-finite input gives ``valid: False`` and no statistics.
+    """
     n = len(returns)
-    t = t_test_mean(returns)
+    if not all(math.isfinite(r) for r in returns):
+        return {
+            "n": n,
+            "valid": False,
+            "t_stat": None,
+            "p_value": None,
+            "p_value_iid": None,
+            "lag1_autocorr": None,
+            "effective_n": None,
+            "bootstrap_p_value": None,
+            "sharpe_ci": None,
+            "win_rate": None,
+            "win_rate_ci": None,
+        }
+    t = autocorr_adjusted_t_test(returns)
     wins = sum(1 for r in returns if r > 0)
     low, high = wilson_interval(wins, n)
     return {
         "n": n,
+        "valid": True,
+        "mean": sum(returns) / n if n else 0.0,
         "t_stat": t["t_stat"],
         "p_value": t["p_value"],
+        "p_value_iid": t["p_value_iid"],
+        "lag1_autocorr": t["lag1_autocorr"],
+        "effective_n": t["effective_n"],
         "bootstrap_p_value": bootstrap_mean_pvalue(returns, n_boot, seed),
         "sharpe_ci": sharpe_ci(returns, periods_per_year),
         "win_rate": wins / n if n else 0.0,

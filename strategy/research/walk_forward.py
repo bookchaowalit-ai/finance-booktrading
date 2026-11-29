@@ -43,7 +43,13 @@ from futures_backtest import (  # noqa: E402
     run_backtest,
     sharpe_ratio,
 )
-from significance import deflated_sharpe, per_period_sharpe, summarize  # noqa: E402
+from monte_carlo import trade_bootstrap  # noqa: E402
+from significance import (  # noqa: E402
+    MIN_GATE_SAMPLES,
+    deflated_sharpe,
+    per_period_sharpe,
+    summarize,
+)
 
 DISCLAIMER = (
     "Research tooling only — not investment advice. Read-only: "
@@ -216,6 +222,16 @@ def independent_stride(cfg: WalkForwardConfig) -> int:
     return math.ceil(cfg.test_bars / cfg.step_bars)
 
 
+def trade_returns(rows: list[dict], initial_equity: float) -> list[float]:
+    """Net closed-trade results (after fees and funding) as fractions of the
+    window's starting equity, in time order (Monte Carlo input, CR-11-07)."""
+    out = []
+    for r in rows:
+        for t in r["trades"]:
+            out.append((t.pnl - t.fees - t.funding_paid) / initial_equity)
+    return out
+
+
 def independent_returns(rows: list[dict], stride: int) -> list[float]:
     """Window returns of non-overlapping windows only (significance samples)."""
     return window_returns(rows[::stride])
@@ -272,6 +288,39 @@ def select_variant(
     return best
 
 
+def _finite(x) -> bool:
+    return isinstance(x, int | float) and math.isfinite(x)
+
+
+def _significance_reasons(report_row: dict, gate: RiskGateConfig) -> list[str]:
+    """Fail closed: unusable statistics, too few windows or a non-positive
+    mean never pass a significance gate."""
+    sig = report_row.get("significance") or {}
+    if not sig.get("valid", False):
+        return ["significance unavailable (non-finite returns)"]
+    reasons = []
+    if sig.get("n", 0) < MIN_GATE_SAMPLES:
+        reasons.append(
+            f"too few independent windows for a significance gate: {sig.get('n', 0)} < {MIN_GATE_SAMPLES}"
+        )
+    if gate.max_p_value is not None:
+        p = sig.get("p_value")
+        if not _finite(p):
+            reasons.append("significance unavailable (no p-value)")
+        else:
+            if not sig.get("mean", 0.0) > 0.0:
+                reasons.append("mean window return is not positive")
+            if p > gate.max_p_value:
+                reasons.append(f"mean window return not significant: p {p:.3f} > {gate.max_p_value:.3f}")
+    if gate.min_deflated_sharpe_prob is not None:
+        prob = (report_row.get("deflated_sharpe") or {}).get("probability")
+        if not _finite(prob):
+            reasons.append("significance unavailable (no deflated Sharpe)")
+        elif prob < gate.min_deflated_sharpe_prob:
+            reasons.append(f"deflated Sharpe probability {prob:.3f} below {gate.min_deflated_sharpe_prob:.3f}")
+    return reasons
+
+
 def evaluate_gate(report_row: dict, baseline_row: dict, gate: RiskGateConfig) -> dict:
     """Return {"verdict": "PASS"|"FAIL", "reasons": [...]}."""
     reasons = []
@@ -298,20 +347,8 @@ def evaluate_gate(report_row: dict, baseline_row: dict, gate: RiskGateConfig) ->
             f"profitable windows {report_row['pct_profitable_windows']:.1f}%"
             f" below minimum {gate.min_profitable_windows_pct:.1f}%"
         )
-    if gate.max_p_value is not None:
-        p = report_row["significance"]["p_value"]
-        if p > gate.max_p_value:
-            reasons.append(
-                f"mean window return not significant: p {p:.3f} > {gate.max_p_value:.3f}"
-            )
-    if gate.min_deflated_sharpe_prob is not None:
-        dsr = report_row.get("deflated_sharpe")
-        prob = dsr["probability"] if dsr else 0.0
-        if prob < gate.min_deflated_sharpe_prob:
-            reasons.append(
-                f"deflated Sharpe probability {prob:.3f} below "
-                f"{gate.min_deflated_sharpe_prob:.3f}"
-            )
+    if gate.max_p_value is not None or gate.min_deflated_sharpe_prob is not None:
+        reasons += _significance_reasons(report_row, gate)
     return {"verdict": "PASS" if not reasons else "FAIL", "reasons": reasons}
 
 
@@ -353,13 +390,26 @@ def run_walk_forward(
     if mode == "fixed":
         # Fixed mode compares every grid variant OOS, so the deflated Sharpe
         # (CR-10-09) corrects for all of them.
-        trial_rows = [_window_metrics(bars, windows, v, funding) for v in grid]
-        trial_sharpes = [per_period_sharpe(independent_returns(r, stride)) for r in trial_rows]
-        num_trials = len(grid)
-        for variant, rows in zip(grid, trial_rows, strict=True):
+        # Summarize each variant at once and keep only its row and returns
+        # (not every trade of every variant). Variants with an identical OOS
+        # return series (e.g. spot long_only vs long_short: spot cannot
+        # short) count as one trial.
+        pending = []
+        distinct = {}
+        for variant in grid:
+            rows = _window_metrics(bars, windows, variant, funding)
             row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
             row["name"] = variant.name
-            row["deflated_sharpe"] = deflated_sharpe(independent_returns(rows, stride), trial_sharpes)
+            row["monte_carlo"] = trade_bootstrap(
+                trade_returns(rows, wf.initial_equity), dd_limit_pct=gate.max_drawdown_pct
+            )
+            rets = independent_returns(rows, stride)
+            distinct.setdefault(tuple(round(r, 12) for r in rets), per_period_sharpe(rets))
+            pending.append((row, rets))
+        trial_sharpes = list(distinct.values())
+        num_trials = len(trial_sharpes)
+        for row, rets in pending:
+            row["deflated_sharpe"] = deflated_sharpe(rets, trial_sharpes)
             row["gate"] = evaluate_gate(row, baseline, gate)
             variants_out.append(row)
     else:  # select
@@ -373,6 +423,9 @@ def run_walk_forward(
         row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
+        row["monte_carlo"] = trade_bootstrap(
+            trade_returns(rows, wf.initial_equity), dd_limit_pct=gate.max_drawdown_pct
+        )
         # Select mode reports ONE rule (pick on train, freeze, test OOS); no
         # OOS result is compared across variants, so there is one trial and
         # the deflated Sharpe equals the probabilistic Sharpe vs 0.
@@ -481,20 +534,45 @@ def render_markdown(report: dict) -> str:
         f"min deflated Sharpe P {_gate_txt(report['gate'].get('min_deflated_sharpe_prob'))}. "
         "Few windows give wide intervals; treat a non-significant result as unproven, not as zero edge.",
         "",
-        "| Variant | t | p (t) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |",
-        "|---|---|---|---|---|---|---|",
+        "p (t) is corrected for lag-1 autocorrelation between windows; p (iid) is not.",
+        "",
+        "| Variant | t | p (t) | p (iid) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for v in [report["baseline"]] + report["variants"]:
         sig = v["significance"]
+        if not sig.get("valid", True):
+            lines.append(f"| {v['name']} | n/a (non-finite returns) | | | | | | |")
+            continue
         ci = sig["sharpe_ci"]
         ci_txt = f"{ci['low']:.2f} .. {ci['high']:.2f}" if ci else "n/a"
         wr = sig["win_rate_ci"]
         dsr = v.get("deflated_sharpe")
-        dsr_txt = f"{dsr['probability']:.3f}" if dsr else "-"
+        dsr_txt = _fmt_p(dsr["probability"]) if dsr else "-"
         lines.append(
-            f"| {v['name']} | {sig['t_stat']:.2f} | {sig['p_value']:.3f} "
-            f"| {_fmt_p(sig['bootstrap_p_value'])} | {ci_txt} "
+            f"| {v['name']} | {sig['t_stat']:.2f} | {_fmt_p(sig['p_value'])} "
+            f"| {_fmt_p(sig['p_value_iid'])} | {_fmt_p(sig['bootstrap_p_value'])} | {ci_txt} "
             f"| {wr[0] * 100:.0f}%..{wr[1] * 100:.0f}% | {dsr_txt} |"
+        )
+    lines += [
+        "",
+        "## Monte Carlo drawdown (trade-order bootstrap, 1000 paths)",
+        "",
+        "| Variant | Trades | Observed DD | DD p50 | DD p95 | DD p99 | P(DD > limit) | Final return p5..p95 |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for v in report["variants"]:
+        mc = v.get("monte_carlo")
+        if not mc:
+            lines.append(f"| {v['name']} | too few trades | | | | | | |")
+            continue
+        dd = mc["drawdown_pct"]
+        fr = mc["final_return_pct"]
+        lines.append(
+            f"| {v['name']} | {mc['num_trades']} | {_fmt_pct(mc['observed_drawdown_pct'])} "
+            f"| {_fmt_pct(dd['p50'])} | {_fmt_pct(dd['p95'])} | {_fmt_pct(dd['p99'])} "
+            f"| {mc['prob_drawdown_over_limit'] * 100:.1f}% (limit {mc['dd_limit_pct']:g}%) "
+            f"| {_fmt_pct(fr['p5'])}..{_fmt_pct(fr['p95'])} |"
         )
     lines.append("")
     lines.append("## Gate failure reasons")
@@ -527,7 +605,7 @@ def _gate_txt(x):
 
 
 def _fmt_p(x):
-    return "n/a" if x is None else f"{x:.3f}"
+    return "n/a" if x is None or not math.isfinite(x) else f"{x:.3f}"
 
 
 def _strict_json(obj):

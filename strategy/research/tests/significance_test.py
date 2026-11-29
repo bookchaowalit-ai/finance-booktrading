@@ -163,12 +163,40 @@ class DeflatedSharpeTest(unittest.TestCase):
         self.assertLess(res["probability"], 0.9)
 
 
+class RobustnessTest(unittest.TestCase):
+    def test_non_finite_returns_are_invalid(self):
+        out = summarize([0.01, float("nan"), 0.02], periods_per_year=12, n_boot=50, seed=0)
+        self.assertFalse(out["valid"])
+        self.assertIsNone(out["p_value"])
+
+    def test_autocorrelated_regimes_raise_p(self):
+        # 5 regimes, each repeating one return 8 windows in a row: the
+        # windows are not independent, so the corrected p must be larger.
+        regimes = [0.02, -0.005, 0.03, 0.01, -0.01]
+        rets = [r + 1e-6 * i for r in regimes for i in range(8)]
+        out = summarize(rets, periods_per_year=12, n_boot=50, seed=0)
+        self.assertGreater(out["lag1_autocorr"], 0.5)
+        self.assertLess(out["p_value_iid"], 0.05)
+        self.assertGreater(out["p_value"], out["p_value_iid"])
+        self.assertLess(out["effective_n"], out["n"])
+
+    def test_negative_autocorrelation_is_not_rewarded(self):
+        rets = [0.02, -0.01] * 10
+        out = summarize(rets, periods_per_year=12, n_boot=50, seed=0)
+        self.assertLess(out["lag1_autocorr"], 0.0)
+        self.assertAlmostEqual(out["p_value"], out["p_value_iid"])
+
+
 class SummarizeTest(unittest.TestCase):
     def test_summary_fields(self):
         rets = [0.01, -0.005, 0.02, 0.0, 0.012, -0.003]
         out = summarize(rets, periods_per_year=12, n_boot=200, seed=0)
         for key in (
             "n",
+            "valid",
+            "effective_n",
+            "lag1_autocorr",
+            "p_value_iid",
             "t_stat",
             "p_value",
             "bootstrap_p_value",
