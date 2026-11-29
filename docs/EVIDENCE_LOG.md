@@ -36,7 +36,10 @@ Notes: [what changed, why, what to watch]
   - a cancelled BUY's partial fill is booked as a lot (`_book_cancelled_buy`) on both the regime re-grid and the stale-order paths; before, the stale path dropped a partially filled BUY without booking it (pre-existing bug, fixed); if the final fill is unknown the order stays tracked for sync
   - a re-grid cancel that is not confirmed is retried on later ticks; a failed regime measurement keeps the current regime instead of falling back to normal, so a data outage never re-grids
   - the stale threshold is never narrower than the widest level just placed (x1.25), so a fresh deeper level (e.g. low_vol level 2) is not churned
-  - the regime base keeps a stale threshold passed in the constructed config; `grid_levels` must be a whole number >= 1 (2.0 is stored as 2, 2.5 is rejected)
+  - the regime base keeps a stale threshold passed in the constructed config; `grid_levels` must be a whole number >= 1 (2.0 is stored as 2; 2.5, "2.0", 0 or a bool are rejected with HTTP 422 and nothing in that request is applied)
+  - safety mode (`BINANCE_TH_USE_TESTNET` not `false`): the regime re-grid sends no cancels, like order placement; the kill path keeps its own cancels
+  - a cancelled BUY whose final fill is unknown is recorded in `_unresolved_cancels`, so sync waits for the real outcome instead of assuming a full fill
+  - the stale check uses the distance each open order was placed at (x1.25), not the latest computed spacing, so a shrinking ATR spacing does not cancel a deep open order; pending re-grids and these distances are saved with the Redis state
 - Decision: **WAIT** — nothing to deploy: the owner confirmed on 2026-11-29 that RealGrid is not running anywhere. The change takes effect the next time the bot is started from main
 - Deploy path not usable yet: the repository has no `PRODUCTION_HOST` / `PRODUCTION_USER` / `SSH_PRIVATE_KEY` secrets and `deploy_production` has never run; its script ends with `docker system prune -af --volumes`, which deletes every unused Docker volume on the host — review that before the first real deploy
 

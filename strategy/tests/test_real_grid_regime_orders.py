@@ -18,6 +18,13 @@ import app.real_grid_bot as real_grid_bot
 from app.real_grid_bot import RealGridBot, RealGridConfig, RealGridState
 
 
+@pytest.fixture(autouse=True)
+def _mainnet(monkeypatch):
+    """Order-handling tests exercise the mainnet path (the guard is tested
+    separately); nothing reaches an exchange, every call is mocked."""
+    monkeypatch.setattr(real_grid_bot, "BINANCE_TH_MAINNET", True)
+
+
 def _cfg_for(symbol, **over):
     defaults = real_grid_bot.SYMBOL_DEFAULTS[symbol]
     kw = {k: v for k, v in defaults.items() if hasattr(RealGridConfig, k)}
@@ -203,19 +210,85 @@ async def test_regime_detection_failure_keeps_the_previous_regime():
 @pytest.mark.parametrize("symbol", sorted(real_grid_bot.SYMBOL_DEFAULTS))
 @pytest.mark.parametrize("regime", ["normal", "low_vol", "high_vol"])
 async def test_every_fresh_grid_level_survives_the_next_tick(symbol, regime):
-    cfg = _cfg_for(symbol)
+    cfg = _cfg_for(symbol, buy_only=True, max_open_orders=10)
     bot, state = _bot(cfg)
     bot._apply_regime_adjustment(cfg, state, regime)
     price = 1_000_000.0
     spacing_pct = bot._apply_fee_floor(cfg, cfg.grid_spacing_pct)
-    bot._note_grid_extent(cfg, spacing_pct)
-    state.active_buys = {
-        price * (1 - spacing_pct * level / 100.0): f"b{level}" for level in range(1, cfg.grid_levels + 1)
-    }
-    state.order_times = {oid: real_grid_bot.time.time() for oid in state.active_buys.values()}
+
+    async def accept(cfg_, state_, side, p):
+        book = state_.active_buys if side == "BUY" else state_.active_sells
+        book[p] = f"{side}-{p}"
+        state_.order_times[f"{side}-{p}"] = real_grid_bot.time.time()
+        return True
+
+    bot._place_grid_order = AsyncMock(side_effect=accept)
+    await bot._place_grid_levels(cfg, state, price, price * spacing_pct / 100.0)
+    assert len(state.active_buys) == cfg.grid_levels
     bot._cancel_order = AsyncMock(return_value=True)
     await bot._cancel_stale_orders(cfg, state, price)
     bot._cancel_order.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_spacing_shrinking_later_does_not_cancel_a_deep_open_order():
+    """SOLTHB placed 2 levels on the 3% fallback; ATR later gives 1%."""
+    cfg = _cfg_for("SOLTHB", buy_only=True, grid_levels=2, max_open_orders=10)
+    bot, state = _bot(cfg)
+
+    async def accept(cfg_, state_, side, p):
+        state_.active_buys[p] = f"b-{p}"
+        state_.order_times[f"b-{p}"] = real_grid_bot.time.time()
+        return True
+
+    bot._place_grid_order = AsyncMock(side_effect=accept)
+    await bot._place_grid_levels(cfg, state, 1_000_000.0, 30_000.0)  # 3% and 6%
+    cfg.stale_threshold_pct = 3.5
+    bot._cancel_order = AsyncMock(return_value=True)
+    await bot._cancel_stale_orders(cfg, state, 1_000_000.0)
+    bot._cancel_order.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_no_regrid_cancels_in_safety_mode(monkeypatch):
+    monkeypatch.setattr(real_grid_bot, "BINANCE_TH_MAINNET", False)
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_800.0: "b1"}
+    bot._cancel_order = AsyncMock(return_value=True)
+    await bot._reprice_on_regime_switch(cfg, state, "normal", "high_vol")
+    bot._cancel_order.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unknown_fill_after_cancel_is_recorded_unresolved_not_assumed():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_800.0: "b1"}
+    bot._cancel_order = AsyncMock(return_value=True)
+    bot._final_executed_qty = AsyncMock(return_value=None)
+    await bot._reprice_on_regime_switch(cfg, state, "normal", "high_vol")
+    assert bot._unresolved_cancels[(cfg.symbol, "b1")] == ("BUY", 9_800.0, None)
+
+
+@pytest.mark.asyncio
+async def test_pending_regrid_and_extents_survive_a_restart():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    store = {}
+    redis = MagicMock()
+    redis.set = AsyncMock(side_effect=lambda k, v: store.__setitem__(k, v))
+    redis.get = AsyncMock(side_effect=lambda k: store.get(k))
+    bot._redis = redis
+    bot._pending_regrid[cfg.symbol] = {"b1"}
+    bot._extents(cfg.symbol, "BUY")[9_800.0] = 2.0
+    state.active_buys = {9_800.0: "b1"}
+    await bot._save_state(cfg.symbol)
+    fresh, _ = _bot(cfg)
+    fresh._redis = redis
+    assert await fresh._load_state(cfg.symbol)
+    assert fresh._pending_regrid[cfg.symbol] == {"b1"}
+    assert fresh._extents(cfg.symbol, "BUY") == {9_800.0: 2.0}
 
 
 def test_stale_base_comes_from_the_constructed_config():
@@ -231,6 +304,8 @@ def test_grid_levels_must_be_a_whole_number():
     assert bot.update_config("BNBTHB", grid_levels=2.0)
     bot._apply_regime_adjustment(cfg, state, "normal")
     assert cfg.grid_levels == 2 and isinstance(cfg.grid_levels, int)
-    bot.update_config("BNBTHB", grid_levels=2.5)
-    bot._apply_regime_adjustment(cfg, state, "normal")
+    for bad in (2.5, "2.0", 0, True, None):
+        with pytest.raises(ValueError):
+            bot.update_config("BNBTHB", grid_levels=bad, grid_spacing_pct=9.9)
     assert cfg.grid_levels == 2
+    assert cfg.grid_spacing_pct != 9.9  # a rejected call changes nothing

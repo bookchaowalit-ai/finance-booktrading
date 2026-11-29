@@ -1567,7 +1567,10 @@ def register_routes(app: FastAPI):
         """
         from app.real_grid_bot import get_real_grid_bot
         bot = get_real_grid_bot()
-        success = bot.update_config(symbol.upper(), **body)
+        try:
+            success = bot.update_config(symbol.upper(), **body)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         if success:
             return {"status": "updated", "symbol": symbol.upper(), "config": body}
         raise HTTPException(status_code=404, detail=f"Symbol {symbol} not found")
