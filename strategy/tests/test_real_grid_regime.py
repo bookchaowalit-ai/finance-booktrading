@@ -1,12 +1,10 @@
-"""RealGridBot._detect_regime: ATR-percentile volatility regime (registry CR-01-10).
-
-Behaviour is pinned as it is; these tests change no trading logic.
-"""
+"""RealGridBot._detect_regime and _apply_regime_adjustment (registry CR-01-10)."""
 
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+import app.real_grid_bot as real_grid_bot
 from app.real_grid_bot import RealGridBot, RealGridConfig, RealGridState
 
 
@@ -68,13 +66,40 @@ async def test_exception_falls_back_to_normal():
 
 
 @pytest.mark.asyncio
-async def test_known_defect_high_vol_is_never_returned():
-    """Docstring says 75-90th percentile is high_vol, but REGIME_THRESHOLDS
-    sets high_vol to 90 (== extreme), so the bot reports normal there.
-    Pinned so a fix is a deliberate, reviewed change (factor registry CR-01-10)."""
+async def test_75th_to_90th_percentile_is_high_vol():
+    """REGIME_THRESHOLDS["high_vol"] is 75 (was 90 == extreme, a dead branch)."""
     widths = [0.5 + 1.5 * i / 88 if i <= 88 else 1.8 for i in range(100)]
     klines = [_kline(i, 100.0, 100.0 + w, 100.0 - w, 100.0) for i, w in enumerate(widths)]
     bot, cfg, state = _bot(klines)
     regime = await bot._detect_regime(cfg, state)
     assert 75.0 <= state.atr_percentile < 90.0
-    assert regime == "normal"
+    assert regime == "high_vol"
+
+
+def test_high_vol_adjustment_does_not_compound_across_ticks():
+    cfg = RealGridConfig(symbol="ETHTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="ETHTHB")
+    defaults = real_grid_bot.SYMBOL_DEFAULTS.get("ETHTHB", {})
+    base_min = defaults.get("min_spacing_pct", 1.0)
+    base_spacing = defaults.get("grid_spacing_pct", 1.5)
+    base_levels = defaults.get("grid_levels", 2)
+    for _ in range(5):  # regime detection runs every tick
+        bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.min_spacing_pct == pytest.approx(base_min * 1.5)
+    assert cfg.grid_spacing_pct == pytest.approx(base_spacing)
+    assert cfg.grid_levels == max(base_levels - 1, 1)
+    assert not state.halted
+
+
+def test_high_vol_after_low_vol_drops_the_tightening():
+    cfg = RealGridConfig(symbol="ETHTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="ETHTHB")
+    defaults = real_grid_bot.SYMBOL_DEFAULTS.get("ETHTHB", {})
+    bot._apply_regime_adjustment(cfg, state, "low_vol")
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.grid_spacing_pct == pytest.approx(defaults.get("grid_spacing_pct", 1.5))
+    assert cfg.min_spacing_pct == pytest.approx(defaults.get("min_spacing_pct", 1.0) * 1.5)
+    bot._apply_regime_adjustment(cfg, state, "normal")
+    assert cfg.min_spacing_pct == pytest.approx(defaults.get("min_spacing_pct", 1.0))

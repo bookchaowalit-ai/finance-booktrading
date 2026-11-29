@@ -287,7 +287,7 @@ REGIME_THRESHOLDS = {
     "low_vol": 25,     # ATR < 25th percentile
     "normal_low": 50,  # 25th-50th
     "normal_high": 75, # 50th-75th
-    "high_vol": 90,    # 75th-90th
+    "high_vol": 75,    # 75th-90th (was 90 == extreme, which made high_vol unreachable)
     "extreme": 90,     # > 90th percentile
 }
 
@@ -2226,10 +2226,20 @@ class RealGridBot:
             logger.info("[%s] LOW_VOL regime: levels=%d, spacing=%.1f%% (tighter for more fills)", cfg.symbol, cfg.grid_levels, cfg.grid_spacing_pct)
             
         elif regime == "high_vol":
-            # Widen: fewer levels, wider spacing to avoid getting stuck
+            # Widen: fewer levels, wider spacing to avoid getting stuck.
+            # Derived from the symbol defaults, not the current value: this
+            # runs every tick, so multiplying the current value would grow
+            # the spacing without bound while the regime lasts.
+            defaults = SYMBOL_DEFAULTS.get(cfg.symbol, {})
             cfg.grid_levels = max(base_levels - 1, 1)
-            cfg.min_spacing_pct = cfg.min_spacing_pct * 1.5
-            logger.info("[%s] HIGH_VOL regime: levels=%d, wider spacing", cfg.symbol, cfg.grid_levels)
+            cfg.grid_spacing_pct = defaults.get("grid_spacing_pct", 1.5)
+            cfg.min_spacing_pct = defaults.get("min_spacing_pct", 1.0) * 1.5
+            logger.info(
+                "[%s] HIGH_VOL regime: levels=%d, min spacing=%.2f%% (1.5x default)",
+                cfg.symbol,
+                cfg.grid_levels,
+                cfg.min_spacing_pct,
+            )
             
         elif regime == "extreme":
             # HALT — too dangerous to trade

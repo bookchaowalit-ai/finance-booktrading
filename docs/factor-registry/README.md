@@ -94,10 +94,11 @@ Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals 
    crashes), VaR on live or paper positions, and the grid bots.
 4. ~~`CR-01-10`~~ done 2026-11-29: `strategy/research/regimes.py` labels bars bull / bear / range / crash
    (causal, 30-day lookback) and every walk-forward report breaks returns down by regime; RealGrid's ATR
-   regime now has tests (`strategy/tests/test_real_grid_regime.py`). Found: RealGrid's `high_vol` branch is
-   dead (`REGIME_THRESHOLDS["high_vol"]` = 90 = `extreme`), so the 75-90th percentile is treated as normal;
-   pinned by a test, not changed (a trading-logic change needs owner approval). Still open: the grid bot does
-   not use the trend/crash labels; 2 bear and 1 crash window are too few to judge those regimes.
+   regime now has tests (`strategy/tests/test_real_grid_regime.py`). Found and fixed with owner approval
+   (2026-11-29): RealGrid's `high_vol` branch was dead (`REGIME_THRESHOLDS["high_vol"]` = 90 = `extreme`), so
+   the 75-90th percentile was treated as normal; it is now 75, and the high_vol spacing (1.5x the symbol
+   default) no longer compounds every tick. Not deployed yet. Still open: the grid bot does not use the
+   trend/crash labels; 2 bear and 1 crash window are too few to judge those regimes.
 5. `CR-15-06` / `CR-15-10`: expectancy in R and P&L attribution by strategy, signal and cost.
 6. ~~`CR-11-05`~~ done 2026-11-29: [`docs/research/walk-forward-2026-11-29/`](../research/walk-forward-2026-11-29/README.md)
    on 3 years of real BTCUSDT data. Verdict **FAIL**: no variant is significant (select p 0.98; best fixed

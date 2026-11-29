@@ -155,7 +155,7 @@ factors:
   - docs/research/walk-forward-2026-11-29/README.md
   status: 3
   status_label: tested
-  gap: 'RealGrid ATR regime is tested but its high_vol branch is dead (REGIME_THRESHOLDS high_vol = 90 = extreme), so 75-90th percentile is treated as normal; trend/crash labels exist in research only, the grid bot does not use them; real-data report has 2 bear and 1 crash window'
+  gap: 'RealGrid high_vol threshold fixed to 75 on 2026-11-29 (was 90 = extreme, a dead branch) and its spacing no longer compounds per tick; not deployed yet; trend/crash labels exist in research only, the grid bot does not use them; real-data report has 2 bear and 1 crash window'
   status_by_market:
     crypto_spot: 3
     crypto_perp: 4

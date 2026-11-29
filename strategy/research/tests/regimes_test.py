@@ -113,15 +113,14 @@ class AtrPercentileTest(unittest.TestCase):
         self.assertEqual(regime, "low_vol")
         self.assertLess(pct, 25.0)
 
-    def test_high_vol_matches_the_bot_unless_asked(self):
+    def test_75th_to_90th_percentile_is_high_vol(self):
         # Ranges widen for 88 bars then settle at 1.8: the latest ATR ranks
         # in the top quarter but below the 90th percentile (about 84th).
         widths = [0.5 + 1.5 * i / 88 if i <= 88 else 1.8 for i in range(100)]
         bars = [Bar(i * HOUR, 100.0, 100.0 + w, 100.0 - w, 100.0, 1.0) for i, w in enumerate(widths)]
-        regime_bot, pct = atr_percentile_regime(bars)
+        regime, pct = atr_percentile_regime(bars)
         self.assertTrue(75.0 <= pct < 90.0, pct)
-        self.assertEqual(regime_bot, "normal")  # the bot never says high_vol
-        self.assertEqual(atr_percentile_regime(bars, high_vol_pct=75.0)[0], "high_vol")
+        self.assertEqual(regime, "high_vol")
 
     def test_too_little_data_is_normal(self):
         self.assertEqual(atr_percentile_regime(bars_from_closes([100.0] * 10))[0], "normal")

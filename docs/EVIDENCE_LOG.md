@@ -22,6 +22,14 @@ Notes: [what changed, why, what to watch]
 
 ## Log
 
+### 2026-11-29 — RealGrid high_vol regime threshold 90 → 75 (owner-approved code change, not deployed)
+
+- Change: `REGIME_THRESHOLDS["high_vol"]` 90 → 75 in `strategy/app/real_grid_bot.py`. At 90 it equalled `extreme`, so `high_vol` was unreachable and the 75-90th ATR percentile was treated as normal
+- Also: the high_vol adjustment set `min_spacing_pct *= 1.5` on every tick (unbounded growth once reachable); it is now 1.5x the symbol default, and grid spacing resets to the default
+- Effect once deployed: at the 75-90th ATR percentile the grid drops one level (min 1) and widens min spacing to 1.5x default instead of trading at normal settings; extreme (>= 90th) still halts
+- Tests: `strategy/tests/test_real_grid_regime.py` (8), full strategy suite 813 passed
+- Decision: **WAIT** for an explicit deploy (`deploy_production` workflow_dispatch); no live state changed
+
 ### 2026-11-29 — Walk-forward + significance on real BTCUSDT data (research, no trading)
 
 - Scope: EMA/ADX research strategy only (`strategy/research`), BTCUSDT perpetual 1h, 2023-11-01..2026-10-31, 33 OOS windows

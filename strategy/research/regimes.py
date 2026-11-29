@@ -17,13 +17,9 @@ Spec (factor registry CR-01-10):
   ``RealGridBot._detect_regime`` (ATR percentile of the latest bar among
   the rolling ATRs of the last 100 bars), so research and the bot speak the
   same volatility labels. It does not replace or change the bot's own code.
-  Known bot defect, mirrored on purpose: the bot's docstring says high_vol
-  is 75-90, but ``REGIME_THRESHOLDS["high_vol"]`` is 90, the same as
-  ``extreme``, so the bot never returns high_vol. ``high_vol_pct`` defaults
-  to 90 to match what the bot does; pass 75 for the documented intent.
-
-Python standard library only. Places no orders, uses no credentials, gives
-no investment advice.
+  The bot's high_vol threshold was 90 (equal to extreme, so high_vol was
+  unreachable) until 2026-11-29; it is now 75, which ``high_vol_pct``
+  defaults to.
 """
 
 from __future__ import annotations
@@ -100,7 +96,7 @@ def regime_breakdown(window_returns_pct: Sequence[float], window_labels: Sequenc
 
 
 def atr_percentile_regime(
-    bars: Sequence[Bar], atr_period: int = 14, history: int = 100, high_vol_pct: float = 90.0
+    bars: Sequence[Bar], atr_period: int = 14, history: int = 100, high_vol_pct: float = 75.0
 ) -> tuple[str, float]:
     """Volatility regime of the last bar, as RealGridBot._detect_regime does."""
     recent = list(bars[-history:])
