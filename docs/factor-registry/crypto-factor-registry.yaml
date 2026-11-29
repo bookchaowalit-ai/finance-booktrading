@@ -140,17 +140,21 @@ factors:
 - id: CR-01-10
   domain: 01 Market Structure
   factor: Market Regime
-  definition: regime label (bull/bear/range/high-vol/crash)
+  definition: volatility regime from ATR percentile (RealGrid _detect_regime adjusts params / halts on extreme)
   data_source: Binance/Bitkub klines, order book
-  markets: *id001
-  threshold: metrics reported per regime
+  markets:
+  - crypto_spot
+  - crypto_perp
+  threshold: '-'
   validation: replay on lake/Binance klines; regime-split metrics
   evidence:
-  - strategy/config/config.py
-  - strategy/research/fixtures.py
-  status: 1
-  status_label: designed
-  gap: regime field exists, no detector or per-regime report
+  - strategy/app/real_grid_bot.py
+  status: 0
+  status_label: none
+  gap: no bull/bear/crash labels, no test, no per-regime reporting
+  status_by_market:
+    crypto_spot: 2
+    crypto_perp: 0
 - id: CR-02-01
   domain: 02 Macroeconomics
   factor: GDP
@@ -169,7 +173,7 @@ factors:
   definition: US CPI surprise vs consensus
   data_source: FRED / Yahoo (macro source)
   markets: *id001
-  threshold: no-trade window around release
+  threshold: 'target: no-trade window around release (not enforced)'
   validation: event study around releases
   evidence: []
   status: 0
@@ -265,7 +269,7 @@ factors:
   definition: FOMC dates
   data_source: FRED / Yahoo (macro source)
   markets: *id001
-  threshold: no-trade window
+  threshold: 'target: no-trade window (not enforced)'
   validation: event study around releases
   evidence: []
   status: 0
@@ -279,11 +283,10 @@ factors:
   markets: *id001
   threshold: '-'
   validation: screen + risk gate veto
-  evidence:
-  - strategy/app/market_intel/risk_gate.py
-  status: 2
-  status_label: implemented
-  gap: null
+  evidence: []
+  status: 1
+  status_label: designed
+  gap: no supply or emission metric is measured
 - id: CR-03-02
   domain: 03 Token Fundamentals (replaces equity fundamentals)
   factor: Unlock Schedule
@@ -305,10 +308,10 @@ factors:
   threshold: '-'
   validation: screen + risk gate veto
   evidence:
-  - strategy/app/alpha/world_snapshot.py
-  status: 2
-  status_label: implemented
-  gap: null
+  - strategy/app/market_intel/sources/degen.py
+  status: 1
+  status_label: designed
+  gap: DexScreener fdv is stored; FDV/MCap is not computed
 - id: CR-03-04
   domain: 03 Token Fundamentals (replaces equity fundamentals)
   factor: Holder Concentration
@@ -827,9 +830,9 @@ factors:
   validation: signal tracker accuracy 24h/7d
   evidence:
   - strategy/app/brain/signals/funding_rate.py
-  status: 2
-  status_label: implemented
-  gap: null
+  status: 1
+  status_label: designed
+  gap: only the current OI is read; no long/short ratio
 - id: CR-07-05
   domain: 07 Sentiment Analysis
   factor: Fund Flow
@@ -1259,10 +1262,11 @@ factors:
   threshold: '>= 100 signals (Gate 0)'
   validation: statistical test report
   evidence:
+  - strategy/infrastructure/api/app.py
   - docs/READINESS_CHECKLIST.md
-  status: 1
-  status_label: designed
-  gap: rule written, not enforced in code
+  status: 2
+  status_label: implemented
+  gap: command-center adds a blocker below 100 signals; no minimum trade count for backtests
 - id: CR-10-09
   domain: 10 Statistical Validation
   factor: Multiple Testing
@@ -1362,14 +1366,14 @@ factors:
   definition: 30% OOS hold-out
   data_source: lake/Binance klines, funding
   markets: *id001
-  threshold: OOS return > 0
+  threshold: 'target: OOS return > 0 (report ranks variants, no pass/fail)'
   validation: backtest report + tests
   evidence:
   - strategy/app/futures_backtest.py
   - strategy/tests/test_futures_backtest.py
   status: 3
   status_label: tested
-  gap: null
+  gap: OOS threshold not enforced
 - id: CR-11-07
   domain: 11 Backtesting
   factor: Monte Carlo
@@ -1413,7 +1417,7 @@ factors:
 - id: CR-11-10
   domain: 11 Backtesting
   factor: Reproducibility
-  definition: fixtures + config hash
+  definition: fixed CSV fixtures for research runs
   data_source: lake/Binance klines, funding
   markets: *id001
   threshold: same input -> same result
@@ -1421,9 +1425,9 @@ factors:
   evidence:
   - strategy/research/fixtures
   - strategy/research/tests/data_test.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: no config hash in walk-forward reports; test covers CSV round-trip only
 - id: CR-12-01
   domain: 12 Risk Management
   factor: VaR
@@ -1495,7 +1499,8 @@ factors:
   factor: Leverage
   definition: max leverage
   data_source: positions, equity
-  markets: *id001
+  markets:
+  - crypto_perp
   threshold: hard cap; mainnet refused
   validation: risk tests + stress scenarios
   evidence:
@@ -1664,7 +1669,8 @@ factors:
   factor: Margin Buffer
   definition: distance to liquidation
   data_source: balance
-  markets: *id001
+  markets:
+  - crypto_perp
   threshold: measured after entry by the watchdog
   validation: sizing tests
   evidence:
@@ -2003,14 +2009,16 @@ factors:
   factor: Stop Order
   definition: exchange-side STOP_MARKET protection order
   data_source: exchange APIs
-  markets: *id001
+  markets:
+  - crypto_perp
   threshold: placed after entry in futures testnet
   validation: paper execution tests
   evidence:
   - strategy/app/futures_bot.py
   status: 2
   status_label: implemented
-  gap: no test checks the STOP_MARKET placement; paper mode and spot grid stop in the bot loop
+  gap: no test checks the STOP_MARKET placement; futures paper mode stops in the bot loop; spot grid has its own
+    bot-side stop
 - id: CR-16-04
   domain: 16 Execution Management
   factor: Slippage
@@ -2521,14 +2529,15 @@ factors:
   definition: pre-trade check_order_allowed
   data_source: code
   markets: *id001
-  threshold: RealGrid orders pass it
+  threshold: Python RealGridBot orders pass it
   validation: unit/integration tests
   evidence:
   - strategy/app/risk_manager.py
   - strategy/tests/test_real_grid_risk_per_trade.py
   status: 2
   status_label: implemented
-  gap: Go TradeHandler.PlaceOrder -> PlaceOrderOn bypasses it; not a separate service
+  gap: Go TradeHandler.PlaceOrder -> PlaceOrderOn and the Go live grid liveGridExchange.place() bypass it; not a
+    separate service
 - id: CR-20-04
   domain: 20 Trading Engineering
   factor: Strategy Engine
@@ -3206,13 +3215,14 @@ factors:
   - strategy/tests/test_kill_switch.py
   - strategy/tests/test_real_grid_kill.py
   - docs/EVIDENCE_LOG.md
-  status: 3
-  status_label: tested
-  gap: halt proven only on Polymarket paper
+  status: 2
+  status_label: implemented
+  gap: trigger proven only on Polymarket paper; grid and futures tests check behaviour after a halt, not the limit
+    trigger
   status_by_market:
     polymarket: 4
-    crypto_spot: 3
-    crypto_perp: 3
+    crypto_spot: 2
+    crypto_perp: 2
 - id: CR-25-07
   domain: 25 Governance & Operations
   factor: Trade Journal
@@ -3270,20 +3280,19 @@ factors:
 - id: CR-25-11
   domain: 25 Governance & Operations
   factor: Kill-switch Reset
-  definition: gated reset after a halt
+  definition: gated reset after a halt (API routes for Polymarket and spot grid)
   data_source: docs, journal
   markets:
   - polymarket
   - crypto_spot
-  - crypto_perp
-  threshold: auth token required; readiness criteria per READINESS_CHECKLIST Gate 2
+  threshold: auth token required; Gate 2 evidence applies to the paper kill switch
   validation: evidence review
   evidence:
   - strategy/infrastructure/api/app.py
   - strategy/tests/test_safety_reset_auth.py
   status: 2
   status_label: implemented
-  gap: reset checks auth only, not readiness criteria
+  gap: reset checks auth only, not readiness criteria; futures has no reset route
 - id: CR-CX-01
   domain: CX Crypto-specific
   factor: Tokenomics
@@ -3326,22 +3335,22 @@ factors:
 - id: CR-CX-04
   domain: CX Crypto-specific
   factor: Funding Rate
-  definition: funding history and signal
+  definition: funding cost in backtests; Bybit funding signal adjusts grid spacing
   data_source: exchanges, chains
   markets:
   - crypto_perp
   threshold: '-'
   validation: market-specific tests
   evidence:
-  - strategy/app/brain/signals/funding_rate.py
   - strategy/research/tests/futures_backtest_test.py
-  status: 3
-  status_label: tested
-  gap: null
+  - strategy/app/brain/signals/funding_rate.py
+  status: 2
+  status_label: implemented
+  gap: funding cost is tested; FundingRateProvider.compute_signal is not
 - id: CR-CX-05
   domain: CX Crypto-specific
   factor: Open Interest
-  definition: OI change
+  definition: current open interest
   data_source: exchanges, chains
   markets:
   - crypto_perp
@@ -3351,7 +3360,7 @@ factors:
   - strategy/app/brain/signals/funding_rate.py
   status: 2
   status_label: implemented
-  gap: null
+  gap: oi_change_pct is declared but never set; OI change not measured
 - id: CR-CX-06
   domain: CX Crypto-specific
   factor: Liquidation
