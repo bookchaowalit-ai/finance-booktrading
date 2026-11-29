@@ -48,7 +48,8 @@ Notes: [what changed, why, what to watch]
   - re-grid cancels only BUYs RealGrid placed itself (ownership recorded at placement); manual or other bots' orders imported by sync are left alone
   - order distances are keyed by order id and pruned to tracked orders on every save; `state.regime`, ownership and uncertain cancels are saved with the Redis state
   - `grid_spacing_pct`, `min_spacing_pct`, `max_spacing_pct`, `stale_threshold_pct` must be finite numbers > 0 and `grid_levels` a whole number in 1..10, all validated before anything is written (HTTP 422 otherwise); lowering `grid_levels` below the open BUY count re-grids RealGrid's BUYs on the next tick
-  - tests: `strategy/tests/test_real_grid_regime_orders.py`; full strategy suite 934 passed
+  - round 10: the cancel intent is marked and saved to Redis before the request, and stays until a final status is booked (an open snapshot after a timed-out cancel no longer clears it); `EXPIRED_IN_MATCH` counts as a final cancelled status; lowering `grid_levels` compares the open BUYs with the regime-adjusted count; `min_spacing_pct` may not exceed `max_spacing_pct` and the high_vol floor stays under the ceiling unless the fee floor is higher
+  - tests: `strategy/tests/test_real_grid_regime_orders.py`; full strategy suite 939 passed
 - Decision: **WAIT** — nothing to deploy: the owner confirmed on 2026-11-29 that RealGrid is not running anywhere. The change takes effect the next time the bot is started from main
 - Deploy path not usable yet: the repository has no `PRODUCTION_HOST` / `PRODUCTION_USER` / `SSH_PRIVATE_KEY` secrets and `deploy_production` has never run; its script ends with `docker system prune -af --volumes`, which deletes every unused Docker volume on the host — review that before the first real deploy
 

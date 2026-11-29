@@ -96,9 +96,16 @@ def _sum(rows: Iterable[dict]) -> dict:
     return out
 
 
-def attribute(trades: Sequence, slippage_bps: float, initial_equity: float) -> dict:
-    """Totals, expectancy and per-side / per-exit-reason attribution."""
-    costed = [(t, trade_costs(t, slippage_bps)) for t in trades]
+def attribute(trades: Sequence, slippage_bps, initial_equity: float) -> dict:
+    """Totals, expectancy and per-side / per-exit-reason attribution.
+
+    ``slippage_bps`` is one value for every trade, or one value per trade
+    (select mode mixes variants), so every group is costed the same way.
+    """
+    slips = list(slippage_bps) if isinstance(slippage_bps, list | tuple) else [slippage_bps] * len(trades)
+    if len(slips) != len(trades):
+        raise ValueError("one slippage value per trade is required")
+    costed = [(t, trade_costs(t, sb)) for t, sb in zip(trades, slips, strict=True)]
     totals = _sum(c for _, c in costed)
     totals["net_pct_of_equity"] = totals["net"] / initial_equity * 100.0 if initial_equity else 0.0
     by_side: dict[str, list[dict]] = {}

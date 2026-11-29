@@ -383,7 +383,9 @@ async def test_unconfirmed_cancel_is_never_assumed_filled_by_sync(path):
 
 
 @pytest.mark.asyncio
-async def test_uncertain_cancel_clears_when_the_order_is_seen_open():
+async def test_uncertain_cancel_is_kept_while_the_order_is_still_open():
+    """Seeing the BUY open after a timed-out cancel does not prove the cancel
+    failed: it may still land, so the mark stays until a final outcome."""
     cfg = _cfg_for("BNBTHB")
     bot, state = _bot(cfg)
     state.active_buys = {9_000.0: "b1"}
@@ -394,7 +396,42 @@ async def test_uncertain_cancel_clears_when_the_order_is_seen_open():
     bot._http = MagicMock()
     bot._http.get = AsyncMock(return_value=resp)
     await bot._sync_open_orders_pass(cfg, state, set())
-    assert "b1" not in bot._uncertain(cfg.symbol)
+    assert "b1" in bot._uncertain(cfg.symbol)
+
+
+@pytest.mark.asyncio
+async def test_cancel_intent_is_saved_before_the_request():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    state.active_buys = {9_000.0: "b1"}
+    seen = {}
+
+    async def save(symbol):
+        seen["marked_at_save"] = "b1" in bot._uncertain(symbol)
+
+    async def cancel(symbol, oid, close_journal=False):
+        seen["saved_before_cancel"] = seen.get("marked_at_save", False)
+        return True
+
+    bot._save_state = AsyncMock(side_effect=save)
+    bot._cancel_order = AsyncMock(side_effect=cancel)
+    bot._final_executed_qty = AsyncMock(return_value=0.0)
+    _journal(bot)
+    await bot._cancel_and_book_buy(cfg, state, 9_000.0, "b1")
+    assert seen["saved_before_cancel"] is True
+    assert "b1" not in bot._uncertain(cfg.symbol)  # final outcome known: cleared
+
+
+@pytest.mark.asyncio
+async def test_expired_in_match_is_a_final_cancelled_status():
+    cfg = _cfg_for("BNBTHB")
+    bot, _ = _bot(cfg)
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {"status": "EXPIRED_IN_MATCH"}
+    bot._http = MagicMock()
+    bot._http.get = AsyncMock(return_value=resp)
+    assert await bot._verify_fill(cfg.symbol, "b1") == "cancelled"
 
 
 @pytest.mark.asyncio
@@ -464,6 +501,31 @@ def test_grid_levels_has_an_upper_limit():
     with pytest.raises(ValueError):
         bot.update_config("BNBTHB", grid_levels=real_grid_bot.MAX_GRID_LEVELS + 1)
     assert bot.update_config("BNBTHB", grid_levels=real_grid_bot.MAX_GRID_LEVELS)
+
+
+@pytest.mark.asyncio
+async def test_lowering_grid_levels_uses_the_regime_adjusted_count():
+    cfg = _cfg_for("BNBTHB", grid_levels=3)
+    bot, state = _bot(cfg, owned=("b1", "b2"))
+    bot._apply_regime_adjustment(cfg, state, "high_vol")  # 3 -> 2 levels
+    state.active_buys = {9_800.0: "b1", 9_600.0: "b2"}
+    assert bot.update_config("BNBTHB", grid_levels=2)  # high_vol -> 1 level
+    assert bot._pending_regrid["BNBTHB"] == {"b1", "b2"}
+
+
+def test_spacing_floor_above_the_ceiling_is_rejected():
+    cfg = _cfg_for("ETHTHB")
+    bot, _ = _bot(cfg)
+    with pytest.raises(ValueError):
+        bot.update_config("ETHTHB", min_spacing_pct=1.0, max_spacing_pct=0.75)
+
+
+def test_high_vol_floor_never_exceeds_the_ceiling_above_the_fee_floor():
+    cfg = _cfg_for("ETHTHB")
+    bot, state = _bot(cfg)
+    bot.update_config("ETHTHB", min_spacing_pct=0.6, max_spacing_pct=0.75)
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.min_spacing_pct <= 0.75 + 1e-12
 
 
 @pytest.mark.asyncio

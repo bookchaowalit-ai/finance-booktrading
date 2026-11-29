@@ -457,12 +457,9 @@ def run_walk_forward(
         # window is costed with the slippage its own backtest used (select
         # mode can mix variants).
         picked = rows[::stride]
-        out = attribute([t for r in picked for t in r["trades"]], slippage_bps, wf.initial_equity)
-        if any(r.get("slippage_bps", slippage_bps) != slippage_bps for r in picked):
-            parts = [attribute(r["trades"], r.get("slippage_bps", slippage_bps), wf.initial_equity) for r in picked]
-            for key in ("gross", "slippage"):
-                out["totals"][key] = sum(p["totals"][key] for p in parts)
-        return out
+        trades = [t for r in picked for t in r["trades"]]
+        slips = [r.get("slippage_bps", slippage_bps) for r in picked for _ in r["trades"]]
+        return attribute(trades, slips, wf.initial_equity)
 
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
     baseline["by_regime"] = by_regime(baseline_rows)

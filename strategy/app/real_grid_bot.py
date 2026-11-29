@@ -301,6 +301,15 @@ def _whole_grid_levels(value) -> int:
     return int(value)
 
 
+def _regime_levels(base_levels: int, regime: str) -> int:
+    """Grid levels the regime adjustment derives from a base level count."""
+    if regime == "low_vol":
+        return min(base_levels + 1, 5)
+    if regime == "high_vol":
+        return max(base_levels - 1, 1)
+    return base_levels
+
+
 def _positive_pct(field: str, value) -> float:
     """A spacing / threshold percentage: a finite number > 0."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
@@ -1396,8 +1405,15 @@ class RealGridBot:
                 kwargs[field_name] = _positive_pct(field_name, kwargs[field_name])
         for cfg in self.configs:
             if cfg.symbol == symbol:
+                if "min_spacing_pct" in kwargs or "max_spacing_pct" in kwargs:
+                    base_min = kwargs.get("min_spacing_pct", self._regime_base_for(cfg)["min_spacing_pct"])
+                    new_max = kwargs.get("max_spacing_pct", cfg.max_spacing_pct)
+                    if base_min > new_max:
+                        raise ValueError(
+                            f"min_spacing_pct {base_min} must not exceed max_spacing_pct {new_max}"
+                        )
                 state = self.states.get(symbol)
-                if state and "grid_levels" in kwargs and kwargs["grid_levels"] < len(state.active_buys):
+                if state and "grid_levels" in kwargs and _regime_levels(kwargs["grid_levels"], state.regime) < len(state.active_buys):
                     # Fewer levels: re-grid RealGrid's own BUYs on the next tick
                     # so the extra ones do not linger.
                     owned = self._owned(symbol)
@@ -1669,16 +1685,20 @@ class RealGridBot:
         """Cancel a BUY and book any partial fill as a lot. True when the
         cancel was confirmed; the order stays tracked when its final fill is
         not known yet (sync books it later)."""
+        # Record the intent (and persist it) BEFORE the request: a crash or a
+        # timeout after the exchange cancelled must not leave a tracked BUY
+        # that sync could later assume filled.
+        self._uncertain(cfg.symbol).add(order_id)
+        await self._save_state(cfg.symbol)
         if not await self._cancel_order(cfg.symbol, order_id, close_journal=False):
-            # Outcome unknown (timeout / error): the exchange may still have
-            # cancelled it, so sync must wait for the real status.
-            self._uncertain(cfg.symbol).add(order_id)
+            # Outcome unknown: keep the mark until a final status is known.
             return False
-        self._uncertain(cfg.symbol).discard(order_id)
         if not await self._book_cancelled_buy(cfg.symbol, state, price, order_id):
             # Cancelled, but the final fill is unknown: record it so the next
             # sync waits for the real outcome instead of assuming a full fill.
             self._unresolved_cancels[(cfg.symbol, order_id)] = ("BUY", price, None)
+        else:
+            self._uncertain(cfg.symbol).discard(order_id)  # final outcome booked
         self._order_extents(cfg.symbol).pop(order_id, None)
         return True
 
@@ -1840,9 +1860,9 @@ class RealGridBot:
                             # so it doesn't get immediately cancelled on next tick.
                             state.order_times[order_id] = time.time()
 
-            # A BUY whose cancel was unconfirmed but is still on the book was
-            # not cancelled: it is an ordinary open order again.
-            self._uncertain(cfg.symbol).difference_update(actual_order_ids)
+            # A BUY with an unconfirmed cancel stays marked even while it shows
+            # as open: the cancel may still land after this snapshot. The mark
+            # goes once a final status is booked (or the order is untracked).
 
             # ── Detect fills: orders that disappeared from exchange = FILLED ──
             # (This runs BEFORE _cancel_stale_orders, so missing orders were filled, not cancelled)
@@ -2441,18 +2461,18 @@ class RealGridBot:
         base_floor = max(MIN_PROFITABLE_SPACING_PCT, base["min_spacing_pct"])
 
         if regime == "low_vol":
-            cfg.grid_levels = min(base_levels + 1, 5)
+            cfg.grid_levels = _regime_levels(base_levels, regime)
             cfg.grid_spacing_pct = max(1.0, base["grid_spacing_pct"] * 0.67)
             cfg.min_spacing_pct = max(MIN_PROFITABLE_SPACING_PCT, base["min_spacing_pct"] * 0.8)
             cfg.stale_threshold_pct = base["stale_threshold_pct"]
             logger.info("[%s] LOW_VOL regime: levels=%d, spacing=%.1f%% (tighter for more fills)", cfg.symbol, cfg.grid_levels, cfg.grid_spacing_pct)
 
         elif regime == "high_vol":
-            cfg.grid_levels = max(base_levels - 1, 1)
+            cfg.grid_levels = _regime_levels(base_levels, regime)
             cfg.grid_spacing_pct = base["grid_spacing_pct"] * 1.5
-            # Widen the ATR floor, but not past the configured ATR ceiling
-            # (the fee floor still wins over the ceiling).
-            cfg.min_spacing_pct = max(base_floor, min(base_floor * 1.5, cfg.max_spacing_pct))
+            # Widen the ATR floor, but never past the configured ATR ceiling;
+            # only the fee floor may exceed it.
+            cfg.min_spacing_pct = max(MIN_PROFITABLE_SPACING_PCT, min(base_floor * 1.5, cfg.max_spacing_pct))
             cfg.stale_threshold_pct = base["stale_threshold_pct"] * 1.5
             logger.info(
                 "[%s] HIGH_VOL regime: levels=%d, spacing=%.2f%%, min spacing=%.2f%%, stale=%.2f%%",
@@ -2590,7 +2610,7 @@ class RealGridBot:
                 status = (resp.json().get("status") or "").upper()
                 if status == "FILLED":
                     return "filled"
-                if status in ("CANCELED", "CANCELLED", "EXPIRED", "REJECTED"):
+                if status in ("CANCELED", "CANCELLED", "EXPIRED", "EXPIRED_IN_MATCH", "REJECTED"):
                     return "cancelled"
                 if status in ("NEW", "PARTIALLY_FILLED"):
                     return "open"

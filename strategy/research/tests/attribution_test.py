@@ -101,6 +101,12 @@ class AttributeTest(unittest.TestCase):
         self.assertAlmostEqual(totals["net_pct_of_equity"], totals["net"] / 1000.0 * 100.0)
         self.assertIn("expectancy_r", out["expectancy"])
 
+    def test_per_trade_slippage_keeps_every_group_consistent(self):
+        trades = [trade(side="long"), trade(side="short", entry=99.98, exit_=90.018)]
+        out = attribute(trades, slippage_bps=[2.0, 0.0], initial_equity=1000.0)
+        self.assertAlmostEqual(sum(g["gross"] for g in out["by_side"].values()), out["totals"]["gross"], places=9)
+        self.assertAlmostEqual(out["by_side"]["short"]["slippage"], 0.0)
+
     def test_no_trades(self):
         out = attribute([], slippage_bps=2.0, initial_equity=1000.0)
         self.assertEqual(out["totals"]["trades"], 0)
