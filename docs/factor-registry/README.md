@@ -27,8 +27,11 @@ domain 03 holds token fundamentals instead. `CX` adds 6 crypto-specific factors.
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 364 / 1280 (28%).** 64 factors are tested or better, 86 have nothing, and none is live (5),
+**Score 355 / 1280 (28%).** 57 factors are tested or better, 86 have nothing, and none is live (5),
 because the bot is halted in capital-protection mode.
+
+`status` is the lowest status across the factor's markets. Where markets differ, `status_by_market`
+gives each one; for example the kill switch is validated (4) on the Polymarket paper bot only.
 
 | Domain | Factors | Avg status (0–5) | Tested+ | None |
 |---|---|---|---|---|
@@ -43,27 +46,33 @@ because the bot is halted in capital-protection mode.
 | 09 Strategy Design | 10 | 2.3 | 5 | 0 |
 | 10 Statistical Validation | 10 | 0.6 | 1 | 7 |
 | 11 Backtesting | 10 | 2.2 | 6 | 2 |
-| 12 Risk Management | 10 | 1.6 | 4 | 4 |
-| 13 Money Management | 10 | 2.2 | 5 | 0 |
+| 12 Risk Management | 10 | 1.3 | 3 | 4 |
+| 13 Money Management | 10 | 1.9 | 2 | 0 |
 | 14 Portfolio Management | 10 | 0.6 | 0 | 6 |
 | 15 Performance Analytics | 10 | 1.7 | 3 | 3 |
-| 16 Execution Management | 10 | 1.7 | 4 | 2 |
+| 16 Execution Management | 10 | 1.9 | 5 | 2 |
 | 17 Transaction Economics | 10 | 1.1 | 3 | 5 |
-| 18 Data Engineering | 10 | 2.4 | 5 | 0 |
+| 18 Data Engineering | 10 | 2.3 | 4 | 0 |
 | 19 AI & Machine Learning | 10 | 0.7 | 0 | 6 |
-| 20 Trading Engineering | 10 | 2.6 | 6 | 0 |
+| 20 Trading Engineering | 10 | 2.5 | 5 | 0 |
 | 21 Infrastructure | 10 | 1.0 | 0 | 3 |
 | 22 Security | 10 | 1.6 | 2 | 2 |
 | 23 Regulation & Compliance | 10 | 0.7 | 1 | 5 |
-| 24 Trading Psychology | 10 | 1.1 | 2 | 5 |
-| 25 Governance & Operations | 10 | 1.9 | 3 | 1 |
-| CX Crypto-specific | 6 | 2.3 | 3 | 0 |
+| 24 Trading Psychology | 10 | 1.0 | 1 | 5 |
+| 25 Governance & Operations | 10 | 1.8 | 3 | 1 |
+| CX Crypto-specific | 6 | 2.2 | 2 | 0 |
 
-Strongest: trading engineering, data engineering, backtesting, money management and the kill switch
-(`CR-25-06` and `CR-12-01` are at 4: the kill switch fired at a 15.84% paper drawdown).
+Strongest: trading engineering, data engineering, execution and backtesting. The kill switch
+(`CR-25-06`) and drawdown limit (`CR-12-03`) reach 4 only on the Polymarket paper bot, where the
+kill switch fired at a 15.84% drawdown; grid and futures are at most tested.
 Weakest: statistical validation, portfolio, macro, quant factors and ML.
 
-## Gaps that block Gate G3 (validation), in order
+## Research gaps, in order
+
+These gaps come from the framework's research gate (F-G3, out-of-sample and robustness validation).
+They are not the project's own gates: money moves only by the evidence in
+[`docs/READINESS_CHECKLIST.md`](../READINESS_CHECKLIST.md) (Gate 3 = micro-live with dry-run,
+drawdown, kill-switch and per-order approval evidence). Closing a research gap never replaces that evidence.
 
 1. `CR-10-03` / `CR-10-04` / `CR-10-09`: test whether returns are significant, put confidence
    intervals on Sharpe and correct for the parameter sweep (deflated Sharpe).
@@ -73,7 +82,9 @@ Weakest: statistical validation, portfolio, macro, quant factors and ML.
 5. `CR-15-06` / `CR-15-10`: expectancy in R and P&L attribution by strategy, signal and cost.
 6. `CR-11-05`: commit a walk-forward report with the gate verdict (none is in the repository).
 7. `CR-25-10`: post-mortem of the 15.84% paper drawdown.
-8. `CR-21-08`: the README claims daily backups, but no backup job is in the repository.
+8. `CR-21-08`: the README claims daily backups, but no backup job is in the repository (backups are a project Gate 4 item).
+9. `CR-20-03`: the Go `TradeHandler.PlaceOrder` path does not pass the Python pre-trade risk check.
+10. `CR-12-07`: the 10% per-asset cap is declared but not enforced.
 
 ## Keeping it current
 

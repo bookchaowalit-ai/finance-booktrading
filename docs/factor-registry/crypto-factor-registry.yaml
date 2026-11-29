@@ -1373,10 +1373,10 @@ factors:
 - id: CR-11-07
   domain: 11 Backtesting
   factor: Monte Carlo
-  definition: trade-order bootstrap of equity
+  definition: trade-order bootstrap of equity; drawdown as positive magnitude
   data_source: lake/Binance klines, funding
   markets: *id001
-  threshold: 5th pct DD within budget
+  threshold: 95th percentile of drawdown magnitude within risk budget
   validation: backtest report + tests
   evidence: []
   status: 0
@@ -1453,16 +1453,24 @@ factors:
   factor: Drawdown
   definition: peak-to-trough %
   data_source: positions, equity
-  markets: *id001
-  threshold: 5% live grid / 25% research gate
+  markets:
+  - polymarket
+  - crypto_spot
+  - crypto_perp
+  threshold: 5% grid RiskManager / 25% research gate / Polymarket paper bot limit
   validation: risk tests + stress scenarios
   evidence:
   - strategy/app/risk_manager.py
+  - strategy/tests/test_real_grid_kill.py
   - strategy/tests/test_kill_switch.py
   - docs/EVIDENCE_LOG.md
-  status: 4
-  status_label: validated
-  gap: fired on paper bot at 15.84%
+  status: 3
+  status_label: tested
+  gap: validated (4) only on Polymarket paper (15.84% halt); grid tested; futures not shown
+  status_by_market:
+    polymarket: 4
+    crypto_spot: 3
+    crypto_perp: 2
 - id: CR-12-04
   domain: 12 Risk Management
   factor: Tail Risk
@@ -1492,30 +1500,30 @@ factors:
 - id: CR-12-06
   domain: 12 Risk Management
   factor: Exposure
-  definition: gross/net notional
+  definition: gross notional cap across grid symbols (GRID_MAX_PORTFOLIO_NOTIONAL_THB)
   data_source: positions, equity
   markets: *id001
-  threshold: max_open_orders, max order size
+  threshold: new buys blocked above the portfolio notional cap
   validation: risk tests + stress scenarios
   evidence:
-  - strategy/app/risk_manager.py
-  - strategy/tests/test_real_grid_risk_per_trade.py
+  - strategy/app/real_grid_preflight.py
+  - strategy/tests/test_real_grid_multi_symbol.py
   status: 3
   status_label: tested
-  gap: null
+  gap: net exposure and futures exposure not verified
 - id: CR-12-07
   domain: 12 Risk Management
   factor: Concentration
   definition: share of balance in one asset
   data_source: positions, equity
   markets: *id001
-  threshold: <= 10%
+  threshold: 10% designed (RiskConfig.max_position_pct)
   validation: risk tests + stress scenarios
   evidence:
   - strategy/app/risk_manager.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 1
+  status_label: designed
+  gap: max_position_pct is declared but never read by check_order_allowed; held position not counted
 - id: CR-12-08
   domain: 12 Risk Management
   factor: Liquidity Risk
@@ -1600,14 +1608,13 @@ factors:
   definition: daily loss limit
   data_source: balance
   markets: *id001
-  threshold: 100 THB/day
+  threshold: 100 THB/day (grid RiskManager)
   validation: sizing tests
   evidence:
   - strategy/app/risk_manager.py
-  - strategy/tests/test_kill_switch.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: test_kill_switch covers the Polymarket paper bot (USDC limits), not grid RiskManager
 - id: CR-13-05
   domain: 13 Money Management
   factor: Compounding
@@ -1639,14 +1646,14 @@ factors:
   definition: distance to liquidation
   data_source: balance
   markets: *id001
-  threshold: buffer check before entry
+  threshold: measured after entry by the watchdog
   validation: sizing tests
   evidence:
   - strategy/app/futures_bot.py
   - strategy/tests/test_futures_safety.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: _open_position sends the order first; no pre-entry buffer guard
 - id: CR-13-08
   domain: 13 Money Management
   factor: Capital Allocation
@@ -1666,27 +1673,26 @@ factors:
   definition: consecutive-loss halt
   data_source: balance
   markets: *id001
-  threshold: 5 losses
+  threshold: 5 losses (grid RiskManager); Polymarket bot uses 3
   validation: sizing tests
   evidence:
   - strategy/app/risk_manager.py
-  - strategy/tests/test_kill_switch.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: only the Polymarket bot limit is tested
 - id: CR-13-10
   domain: 13 Money Management
   factor: Scale Rule (added; framework listed 9)
   definition: capital increase only after evidence
   data_source: balance
   markets: *id001
-  threshold: Gate G9
+  threshold: framework gate F-G9 (scaling); not a project gate
   validation: sizing tests
   evidence:
   - docs/READINESS_CHECKLIST.md
   status: 1
   status_label: designed
-  gap: null
+  gap: project checklist has no scaling gate
 - id: CR-14-01
   domain: 14 Portfolio Management
   factor: Diversification
@@ -1970,15 +1976,17 @@ factors:
 - id: CR-16-03
   domain: 16 Execution Management
   factor: Stop Order
-  definition: exchange-side stop
+  definition: exchange-side STOP_MARKET protection order
   data_source: exchange APIs
   markets: *id001
-  threshold: '-'
+  threshold: placed after entry in futures testnet
   validation: paper execution tests
-  evidence: []
-  status: 1
-  status_label: designed
-  gap: stop handled in bot loop, not exchange-side
+  evidence:
+  - strategy/app/futures_bot.py
+  - strategy/tests/test_futures_safety.py
+  status: 3
+  status_label: tested
+  gap: 'futures paper mode and spot grid: stop handled in the bot loop'
 - id: CR-16-04
   domain: 16 Execution Management
   factor: Slippage
@@ -2242,14 +2250,13 @@ factors:
   definition: stale price guard
   data_source: R2 lake, Binance public API
   markets: *id001
-  threshold: '> 300 s = stale, block'
+  threshold: '> 300 s = stale, block (grid RiskManager)'
   validation: data tests + lake checks
   evidence:
   - strategy/app/risk_manager.py
-  - strategy/tests/test_risk_gate.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: only checked once a timestamp was recorded; test_risk_gate covers token-risk age (900 s), a different policy
 - id: CR-18-05
   domain: 18 Data Engineering
   factor: Normalization
@@ -2487,14 +2494,14 @@ factors:
   definition: pre-trade check_order_allowed
   data_source: code
   markets: *id001
-  threshold: every order passes
+  threshold: RealGrid orders pass it
   validation: unit/integration tests
   evidence:
   - strategy/app/risk_manager.py
-  - strategy/tests/test_kill_switch.py
-  status: 3
-  status_label: tested
-  gap: lives in strategy process, not a separate service
+  - strategy/tests/test_real_grid_risk_per_trade.py
+  status: 2
+  status_label: implemented
+  gap: Go TradeHandler.PlaceOrder -> PlaceOrderOn bypasses it; not a separate service
 - id: CR-20-04
   domain: 20 Trading Engineering
   factor: Strategy Engine
@@ -2747,16 +2754,16 @@ factors:
 - id: CR-22-03
   domain: 22 Security
   factor: API Key
-  definition: exchange key handling
+  definition: exchange key storage
   data_source: code, config
   markets: *id001
-  threshold: trade-only keys
+  threshold: '-'
   validation: security tests
   evidence:
   - backend/internal/domain/model/api_key.go
   status: 2
   status_label: implemented
-  gap: null
+  gap: trade-only scope not verified against the exchange or a preflight
 - id: CR-22-04
   domain: 22 Security
   factor: Secrets
@@ -2985,14 +2992,13 @@ factors:
   definition: consecutive-loss halt
   data_source: trade journal
   markets: *id001
-  threshold: 5 losses
+  threshold: 5 losses (grid RiskManager)
   validation: journal review
   evidence:
   - strategy/app/risk_manager.py
-  - strategy/tests/test_kill_switch.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: only the Polymarket bot limit is tested
 - id: CR-24-03
   domain: 24 Trading Psychology
   factor: Overconfidence
@@ -3162,16 +3168,24 @@ factors:
   factor: Kill Switch
   definition: auto-halt + gated reset
   data_source: docs, journal
-  markets: *id001
+  markets:
+  - polymarket
+  - crypto_spot
+  - crypto_perp
   threshold: '-'
   validation: evidence review
   evidence:
   - strategy/app/risk_manager.py
+  - strategy/tests/test_real_grid_kill.py
   - strategy/tests/test_safety_reset_auth.py
   - docs/EVIDENCE_LOG.md
-  status: 4
-  status_label: validated
-  gap: proven in paper
+  status: 3
+  status_label: tested
+  gap: validated (4) only on Polymarket paper; grid tested; futures halt tested only
+  status_by_market:
+    polymarket: 4
+    crypto_spot: 3
+    crypto_perp: 3
 - id: CR-25-07
   domain: 25 Governance & Operations
   factor: Trade Journal
@@ -3298,11 +3312,11 @@ factors:
   data_source: exchanges, chains
   markets:
   - crypto_perp
-  threshold: buffer before entry
+  threshold: buffer measured after entry by the watchdog
   validation: market-specific tests
   evidence:
   - strategy/app/futures_bot.py
   - strategy/tests/test_futures_safety.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: no pre-entry liquidation guard
