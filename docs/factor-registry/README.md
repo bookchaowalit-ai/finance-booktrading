@@ -98,6 +98,15 @@ instead of in further rewrite rounds:
   factor, the other market's status may be overstated. Per-market review is done for risk, money, kill
   switch, execution and cost factors only.
 - Statuses come from reading code and tests at one commit; no test or backtest was run for this mapping.
+- Open review items (round 4, 2026-11-29), not yet reflected in the rows:
+  - `CR-25-11`: the reset token rules for spot grid and Polymarket differ; the row treats them as one.
+  - The research-gaps note mentions project Gate 3, which covers the Polymarket bot, not every market.
+  - `CR-12-06`: the spot cap credit applies to the Python RealGrid only, not the Go live grid.
+  - `CR-16-04`: paper-gateway slippage simulation is not the bots' order path.
+  - `CR-16-05`: partial-fill evidence is spot grid only; perp is unproven.
+  - `CR-13-07`: the liquidation buffer is computed from testnet position data.
+  - `CR-CX-02`: writing EVM events to the lake is not covered by the cited test.
+  - `CR-12-04` and nearby rows: some `threshold` values mix backtest assumptions or targets with enforced limits.
 
 ## Keeping it current
 
