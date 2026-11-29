@@ -23,13 +23,13 @@ fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of 
 | `status` | 0 none · 1 designed/documented · 2 implemented · 3 tested · 4 validated with recorded evidence · 5 live and monitored |
 | `gap` | what is missing |
 
-## Snapshot 2026-11-29 (origin/main `db17545`)
+## Snapshot 2026-11-29 (origin/main `db17545`, review round 4 applied)
 
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 346 / 1275 (27%)** over 255 scored factors (2 more are marked `n/a` and not scored).
-51 factors are tested or better and 85 have nothing. No factor is at 5: nothing here is evidenced as
+**Score 340 / 1275 (27%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+47 factors are tested or better and 86 have nothing. No factor is at 5: nothing here is evidenced as
 monitored on a live run. The latest recorded Polymarket paper-bot state is halted by its kill switch (`docs/EVIDENCE_LOG.md`, 2026-08-11, a local Redis reconstruction, not a check of a deployment); the current live state
 of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
@@ -49,11 +49,11 @@ gives each one; for example the kill switch is validated (4) on the Polymarket p
 | 09 Strategy Design | 10 | 2.3 | 5 | 0 |
 | 10 Statistical Validation | 10 | 0.7 | 1 | 7 |
 | 11 Backtesting | 10 | 2.1 | 5 | 2 |
-| 12 Risk Management | 10 | 1.1 | 2 | 4 |
+| 12 Risk Management | 10 | 1.0 | 1 | 4 |
 | 13 Money Management | 10 | 1.9 | 2 | 0 |
 | 14 Portfolio Management | 10 | 0.6 | 0 | 6 |
 | 15 Performance Analytics | 10 | 1.5 | 2 | 3 |
-| 16 Execution Management | 10 | 1.8 | 4 | 2 |
+| 16 Execution Management | 10 | 1.4 | 2 | 3 |
 | 17 Transaction Economics | 9 | 1.2 | 3 | 4 |
 | 18 Data Engineering | 10 | 2.3 | 4 | 0 |
 | 19 AI & Machine Learning | 10 | 0.7 | 0 | 6 |
@@ -63,7 +63,7 @@ gives each one; for example the kill switch is validated (4) on the Polymarket p
 | 23 Regulation & Compliance | 10 | 0.7 | 1 | 5 |
 | 24 Trading Psychology | 10 | 1.0 | 1 | 5 |
 | 25 Governance & Operations | 11 | 1.7 | 2 | 1 |
-| CX Crypto-specific | 6 | 2.0 | 1 | 0 |
+| CX Crypto-specific | 6 | 1.8 | 0 | 0 |
 
 Strongest: trading engineering, data engineering, execution and backtesting. The kill-switch
 halt (`CR-25-06`) and drawdown limit (`CR-12-03`) reach 4 only on the Polymarket paper bot, where the
@@ -74,8 +74,8 @@ Weakest: statistical validation, portfolio, macro, quant factors and ML.
 
 These gaps come from the framework's research gate (F-G3, out-of-sample and robustness validation).
 They are not the project's own gates: money moves only by the evidence in
-[`docs/READINESS_CHECKLIST.md`](../READINESS_CHECKLIST.md) (Gate 3 = micro-live with dry-run,
-drawdown, kill-switch and per-order approval evidence). Closing a research gap never replaces that evidence.
+[`docs/READINESS_CHECKLIST.md`](../READINESS_CHECKLIST.md) (its Gate 3 micro-live evidence is written for the
+Polymarket bot; the spot grid and perpetuals have no equivalent gate yet). Closing a research gap never replaces that evidence.
 
 1. `CR-10-03` / `CR-10-04` / `CR-10-09`: test whether returns are significant, put confidence
    intervals on Sharpe and correct for the parameter sweep (deflated Sharpe).
@@ -88,25 +88,21 @@ drawdown, kill-switch and per-order approval evidence). Closing a research gap n
 8. `CR-21-08`: the README claims daily backups, but no backup job is in the repository (backups are a project Gate 4 item).
 9. `CR-20-03`: the Go `TradeHandler.PlaceOrder` path does not pass the Python pre-trade risk check.
 10. `CR-12-07`: the 10% per-asset cap is declared but not enforced.
+11. `CR-25-11`: the spot `POST /api/risk/reset` allows anonymous calls when `AUTH_TOKEN` is unset
+    (the Polymarket reset fails closed); make it fail closed and test it.
 
 ## Known gaps in this registry
 
-Three rounds of independent review tightened the evidence. Remaining precision issues are tracked here
+Four rounds of independent review tightened the evidence. Remaining precision issues are tracked here
 instead of in further rewrite rounds:
 
 - Many factors share the default `markets: [crypto_spot, crypto_perp]`; where only one bot implements a
   factor, the other market's status may be overstated. Per-market review is done for risk, money, kill
   switch, execution and cost factors only.
 - Statuses come from reading code and tests at one commit; no test or backtest was run for this mapping.
-- Open review items (round 4, 2026-11-29), not yet reflected in the rows:
-  - `CR-25-11`: the reset token rules for spot grid and Polymarket differ; the row treats them as one.
-  - The research-gaps note mentions project Gate 3, which covers the Polymarket bot, not every market.
-  - `CR-12-06`: the spot cap credit applies to the Python RealGrid only, not the Go live grid.
-  - `CR-16-04`: paper-gateway slippage simulation is not the bots' order path.
-  - `CR-16-05`: partial-fill evidence is spot grid only; perp is unproven.
-  - `CR-13-07`: the liquidation buffer is computed from testnet position data.
-  - `CR-CX-02`: writing EVM events to the lake is not covered by the cited test.
-  - `CR-12-04` and nearby rows: some `threshold` values mix backtest assumptions or targets with enforced limits.
+- Review round 4 (2026-11-29) is applied in the rows: `CR-12-04`, `CR-12-06`, `CR-13-07`, `CR-16-04`,
+  `CR-16-05`, `CR-25-11` and `CR-CX-02` were narrowed or lowered, and the Gate 3 note above is scoped.
+  `CR-12-04` thresholds now say `target:` where nothing enforces them; other rows may still mix the two.
 
 ## Keeping it current
 

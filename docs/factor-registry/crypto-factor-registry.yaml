@@ -1484,7 +1484,7 @@ factors:
   markets:
   - crypto_perp
   - crypto_spot
-  threshold: loss bounded by margin in a >20% crash
+  threshold: 'target: loss bounded by margin in a >20% crash (asserted in a synthetic backtest, not enforced live)'
   validation: risk tests + stress scenarios
   evidence:
   - strategy/research/tests/futures_backtest_test.py
@@ -1523,11 +1523,11 @@ factors:
   - strategy/app/real_grid_bot.py
   - strategy/tests/test_real_grid_multi_symbol.py
   - strategy/tests/test_futures_safety.py
-  status: 3
-  status_label: tested
-  gap: grid cap counts open orders only, not filled holdings without a sell order; net exposure not measured
+  status: 2
+  status_label: implemented
+  gap: grid cap is in the Python RealGrid only (the Go live grid path does not apply it) and counts open orders only, not filled holdings without a sell order; net exposure not measured
   status_by_market:
-    crypto_spot: 3
+    crypto_spot: 2
     crypto_perp: 3
 - id: CR-12-07
   domain: 12 Risk Management
@@ -1671,14 +1671,14 @@ factors:
   data_source: balance
   markets:
   - crypto_perp
-  threshold: measured after entry by the watchdog
+  threshold: 'measured after entry by the watchdog, from testnet position data only'
   validation: sizing tests
   evidence:
   - strategy/app/futures_bot.py
   - strategy/tests/test_futures_safety.py
   status: 2
   status_label: implemented
-  gap: _open_position sends the order first; no pre-entry buffer guard
+  gap: _open_position sends the order first; no pre-entry buffer guard; buffer data is from testnet, never mainnet
 - id: CR-13-08
   domain: 13 Money Management
   factor: Capital Allocation
@@ -2031,9 +2031,9 @@ factors:
   - strategy/app/paper_execution.py
   - strategy/tests/test_paper_execution.py
   - strategy/research/walk_forward.py
-  status: 3
-  status_label: tested
-  gap: backtest slippage is a fixed assumption
+  status: 2
+  status_label: implemented
+  gap: the slippage check lives in the paper execution gateway, which the grid and futures bots do not route orders through; backtest slippage is a fixed assumption
 - id: CR-16-05
   domain: 16 Execution Management
   factor: Partial Fill
@@ -2045,9 +2045,12 @@ factors:
   evidence:
   - strategy/app/real_grid_bot.py
   - strategy/tests/test_real_grid_sell_accounting.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 0
+  status_label: none
+  gap: partial-fill accounting is tested for the spot grid only; the futures bot has no partial-fill handling or test
+  status_by_market:
+    crypto_spot: 3
+    crypto_perp: 0
 - id: CR-16-06
   domain: 16 Execution Management
   factor: Rejection
@@ -3285,14 +3288,17 @@ factors:
   markets:
   - polymarket
   - crypto_spot
-  threshold: auth token required; Gate 2 evidence applies to the paper kill switch
+  threshold: 'Polymarket: configured token required (fails closed); spot: token checked only when AUTH_TOKEN is set'
   validation: evidence review
   evidence:
   - strategy/infrastructure/api/app.py
   - strategy/tests/test_safety_reset_auth.py
   status: 2
   status_label: implemented
-  gap: reset checks auth only, not readiness criteria; futures has no reset route
+  gap: 'spot POST /api/risk/reset uses auth_required, which allows anonymous calls when AUTH_TOKEN is unset, and has no test; Polymarket reset fails closed and is tested; neither checks readiness criteria; futures has no reset route'
+  status_by_market:
+    polymarket: 3
+    crypto_spot: 2
 - id: CR-CX-01
   domain: CX Crypto-specific
   factor: Tokenomics
@@ -3317,9 +3323,9 @@ factors:
   evidence:
   - strategy/app/market_intel/evm_provider.py
   - strategy/tests/test_evm_provider.py
-  status: 3
-  status_label: tested
-  gap: null
+  status: 2
+  status_label: implemented
+  gap: tests cover EVM provider retries, merging and safety; writing events to the lake and Solana are not covered
 - id: CR-CX-03
   domain: CX Crypto-specific
   factor: Exchange Risk
