@@ -30,7 +30,8 @@ Notes: [what changed, why, what to watch]
 - Effect once deployed: at the 75-90th ATR percentile the grid drops one level (min 1) and places orders 1.5x wider than normal instead of trading at normal settings; extreme (>= 90th) still halts
 - Known gaps (not changed): a BUY already open when the regime switches keeps its old price until the stale or 4 h age rule reprices it; on ATR pairs the high_vol floor can exceed a configured `max_spacing_pct`
 - Tests: `strategy/tests/test_real_grid_regime.py` (42, incl. the spacing actually used for orders, and a fresh order surviving the next tick for every symbol in normal / low_vol / high_vol)
-- Decision: **WAIT** for an explicit deploy (`deploy_production` workflow_dispatch); no live state changed
+- Decision: **WAIT** — nothing to deploy: the owner confirmed on 2026-11-29 that RealGrid is not running anywhere. The change takes effect the next time the bot is started from main
+- Deploy path not usable yet: the repository has no `PRODUCTION_HOST` / `PRODUCTION_USER` / `SSH_PRIVATE_KEY` secrets and `deploy_production` has never run; its script ends with `docker system prune -af --volumes`, which deletes every unused Docker volume on the host — review that before the first real deploy
 
 ### 2026-11-29 — Walk-forward + significance on real BTCUSDT data (research, no trading)
 
