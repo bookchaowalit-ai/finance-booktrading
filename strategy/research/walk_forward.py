@@ -43,6 +43,7 @@ from futures_backtest import (  # noqa: E402
     run_backtest,
     sharpe_ratio,
 )
+from significance import deflated_sharpe, per_period_sharpe, summarize  # noqa: E402
 
 DISCLAIMER = (
     "Research tooling only — not investment advice. Read-only: "
@@ -69,6 +70,9 @@ class RiskGateConfig:
     min_sharpe: float = 0.0
     min_profitable_windows_pct: float = 40.0
     must_beat_spot: bool = True
+    # Optional significance checks (CR-10-03 / CR-10-09); None = report only.
+    max_p_value: float | None = None
+    min_deflated_sharpe_prob: float | None = None
 
 
 @dataclass(frozen=True)
@@ -200,6 +204,11 @@ def _window_metrics(
     return rows
 
 
+def window_returns(rows: list[dict]) -> list[float]:
+    """Per-window OOS returns as fractions (0.01 = 1%)."""
+    return [r["metrics"]["total_return_pct"] / 100.0 for r in rows]
+
+
 def aggregate_window_rows(
     rows: list[dict], test_bars: int, bar_interval_ms: float
 ) -> dict:
@@ -220,6 +229,9 @@ def aggregate_window_rows(
         "sharpe": stitched,
         "profit_factor": profit_factor(all_pnls),
         "pct_profitable_windows": (profitable / n * 100.0) if n else 0.0,
+        # Window returns are the samples: with few windows, p-values and
+        # intervals are wide by design (CR-10-03 / CR-10-04).
+        "significance": summarize(window_returns(rows), windows_per_year),
     }
 
 
@@ -269,6 +281,20 @@ def evaluate_gate(report_row: dict, baseline_row: dict, gate: RiskGateConfig) ->
             f"profitable windows {report_row['pct_profitable_windows']:.1f}%"
             f" below minimum {gate.min_profitable_windows_pct:.1f}%"
         )
+    if gate.max_p_value is not None:
+        p = report_row["significance"]["p_value"]
+        if p > gate.max_p_value:
+            reasons.append(
+                f"mean window return not significant: p {p:.3f} > {gate.max_p_value:.3f}"
+            )
+    if gate.min_deflated_sharpe_prob is not None:
+        dsr = report_row.get("deflated_sharpe")
+        prob = dsr["probability"] if dsr else 0.0
+        if prob < gate.min_deflated_sharpe_prob:
+            reasons.append(
+                f"deflated Sharpe probability {prob:.3f} below "
+                f"{gate.min_deflated_sharpe_prob:.3f}"
+            )
     return {"verdict": "PASS" if not reasons else "FAIL", "reasons": reasons}
 
 
@@ -305,12 +331,17 @@ def run_walk_forward(
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval)
     baseline["name"] = "spot-buy-and-hold-after-costs"
 
+    # Every grid variant evaluated OOS: these are the trials that the
+    # deflated Sharpe (CR-10-09) corrects for in both modes.
+    trial_rows = [_window_metrics(bars, windows, v, funding) for v in grid]
+    trial_sharpes = [per_period_sharpe(window_returns(r)) for r in trial_rows]
+
     variants_out = []
     if mode == "fixed":
-        for variant in grid:
-            rows = _window_metrics(bars, windows, variant, funding)
+        for variant, rows in zip(grid, trial_rows, strict=True):
             row = aggregate_window_rows(rows, wf.test_bars, interval)
             row["name"] = variant.name
+            row["deflated_sharpe"] = deflated_sharpe(window_returns(rows), trial_sharpes)
             row["gate"] = evaluate_gate(row, baseline, gate)
             variants_out.append(row)
     else:  # select
@@ -324,6 +355,7 @@ def run_walk_forward(
         row = aggregate_window_rows(rows, wf.test_bars, interval)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
+        row["deflated_sharpe"] = deflated_sharpe(window_returns(rows), trial_sharpes)
         row["gate"] = evaluate_gate(row, baseline, gate)
         variants_out.append(row)
 
@@ -345,8 +377,11 @@ def run_walk_forward(
             "min_sharpe": gate.min_sharpe,
             "min_profitable_windows_pct": gate.min_profitable_windows_pct,
             "must_beat_spot": gate.must_beat_spot,
+            "max_p_value": gate.max_p_value,
+            "min_deflated_sharpe_prob": gate.min_deflated_sharpe_prob,
         },
         "num_windows": len(windows),
+        "num_trials": len(grid),
         "baseline": baseline,
         "variants": variants_out,
     }
@@ -409,6 +444,28 @@ def render_markdown(report: dict) -> str:
             f"| {_fmt_pct(v['max_drawdown_pct'])} | {v['sharpe']:.3f} "
             f"| {_fmt_pf(v['profit_factor'])} "
             f"| {_fmt_pct(v['pct_profitable_windows'])} | **{verdict}** |"
+        )
+    lines += [
+        "",
+        "## Significance (window returns as samples)",
+        "",
+        f"Deflated Sharpe corrects for {report['num_trials']} trials. "
+        "Few windows give wide intervals; treat a non-significant result as unproven, not as zero edge.",
+        "",
+        "| Variant | t | p (t) | p (bootstrap) | Sharpe 95% CI | Win rate 95% CI | Deflated Sharpe P |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for v in [report["baseline"]] + report["variants"]:
+        sig = v["significance"]
+        ci = sig["sharpe_ci"]
+        ci_txt = f"{ci['low']:.2f} .. {ci['high']:.2f}" if ci else "n/a"
+        wr = sig["win_rate_ci"]
+        dsr = v.get("deflated_sharpe")
+        dsr_txt = f"{dsr['probability']:.3f}" if dsr else "-"
+        lines.append(
+            f"| {v['name']} | {sig['t_stat']:.2f} | {sig['p_value']:.3f} "
+            f"| {sig['bootstrap_p_value']:.3f} | {ci_txt} "
+            f"| {wr[0] * 100:.0f}%..{wr[1] * 100:.0f}% | {dsr_txt} |"
         )
     lines.append("")
     lines.append("## Gate failure reasons")
@@ -516,6 +573,18 @@ def main(argv=None) -> int:
     ap.add_argument(
         "--gate-must-beat-spot", action=argparse.BooleanOptionalAction, default=True
     )
+    ap.add_argument(
+        "--gate-max-p-value",
+        type=float,
+        default=None,
+        help="fail variants whose mean window return has p above this (off by default)",
+    )
+    ap.add_argument(
+        "--gate-min-dsr",
+        type=float,
+        default=None,
+        help="fail variants whose deflated Sharpe probability is below this (off by default)",
+    )
     args = ap.parse_args(argv)
 
     from data import load_csv, load_funding_csv
@@ -560,6 +629,8 @@ def main(argv=None) -> int:
         min_sharpe=args.gate_min_sharpe,
         min_profitable_windows_pct=args.gate_min_profitable_pct,
         must_beat_spot=args.gate_must_beat_spot,
+        max_p_value=args.gate_max_p_value,
+        min_deflated_sharpe_prob=args.gate_min_dsr,
     )
     grid = None
     if any([args.ema_pairs, args.adx_thresholds, args.modes, args.instruments]):

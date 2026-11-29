@@ -28,8 +28,8 @@ fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of 
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 342 / 1275 (27%)** over 255 scored factors (2 more are marked `n/a` and not scored).
-49 factors are tested or better and 86 have nothing. No factor is at 5: nothing here is evidenced as
+**Score 351 / 1275 (28%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+52 factors are tested or better and 83 have nothing. No factor is at 5: nothing here is evidenced as
 monitored on a live run. The latest recorded Polymarket paper-bot state is halted by its kill switch (`docs/EVIDENCE_LOG.md`, 2026-08-11, a local Redis reconstruction, not a check of a deployment); the current live state
 of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
@@ -47,7 +47,7 @@ gives each one; for example the kill switch is tested (3) on the Polymarket pape
 | 07 Sentiment Analysis | 9 | 1.3 | 1 | 3 |
 | 08 Intermarket Analysis | 10 | 1.0 | 0 | 4 |
 | 09 Strategy Design | 10 | 2.3 | 5 | 0 |
-| 10 Statistical Validation | 10 | 0.7 | 1 | 7 |
+| 10 Statistical Validation | 10 | 1.6 | 4 | 4 |
 | 11 Backtesting | 10 | 2.1 | 5 | 2 |
 | 12 Risk Management | 10 | 1.1 | 2 | 4 |
 | 13 Money Management | 10 | 1.9 | 2 | 0 |
@@ -79,8 +79,10 @@ They are not the project's own gates: money moves only by the evidence in
 Polymarket bot; `docs/BTCTHB_GRID_RESEARCH.md` makes the spot grid wait for 7+ days of paper, a dry run and
 Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals have none). Closing a research gap never replaces that evidence.
 
-1. `CR-10-03` / `CR-10-04` / `CR-10-09`: test whether returns are significant, put confidence
-   intervals on Sharpe and correct for the parameter sweep (deflated Sharpe).
+1. ~~`CR-10-03` / `CR-10-04` / `CR-10-09`~~ done 2026-11-29: `strategy/research/significance.py` adds a
+   t-test and bootstrap p-value, Sharpe and win-rate CIs, and the deflated Sharpe to every walk-forward
+   report (gate options `--gate-max-p-value`, `--gate-min-dsr`, off by default). Its tests were run for this
+   update. Still open: run it on real data and commit the report (item 6); grid bots are not covered.
 2. `CR-11-07`: Monte Carlo trade-order bootstrap, to get a drawdown distribution.
 3. `CR-12-01..04` / `CR-12-09`: historical VaR and CVaR, crash and regime stress scenarios, risk of ruin.
 4. `CR-01-10`: extend RealGrid's ATR volatility regime to trend/crash labels, test it, and report metrics per regime.

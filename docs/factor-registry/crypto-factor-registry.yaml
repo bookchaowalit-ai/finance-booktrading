@@ -1199,24 +1199,31 @@ factors:
   definition: t-stat / bootstrap p-value of mean return
   data_source: backtest/paper results
   markets: *id001
-  threshold: p < 0.05
+  threshold: 'target: p < 0.05 (walk_forward --gate-max-p-value; off by default)'
   validation: statistical test report
-  evidence: []
-  status: 0
-  status_label: none
-  gap: missing
+  evidence:
+  - strategy/research/significance.py
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/significance_test.py
+  - strategy/research/tests/walk_forward_test.py
+  status: 3
+  status_label: tested
+  gap: 'walk-forward OOS window returns only (EMA/ADX research strategy, spot and futures variants); grid bots and paper results not tested; no committed report yet (CR-11-05)'
 - id: CR-10-04
   domain: 10 Statistical Validation
   factor: Confidence Interval
-  definition: CI of Sharpe / win rate
+  definition: 'Sharpe CI (Lo/Mertens SE with skew and kurtosis); win-rate Wilson interval'
   data_source: backtest/paper results
   markets: *id001
   threshold: '-'
   validation: statistical test report
-  evidence: []
-  status: 0
-  status_label: none
-  gap: missing
+  evidence:
+  - strategy/research/significance.py
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/significance_test.py
+  status: 3
+  status_label: tested
+  gap: 'walk-forward window returns only; few windows give wide intervals; grid bots and paper results not covered; no committed report yet'
 - id: CR-10-05
   domain: 10 Statistical Validation
   factor: Stationarity
@@ -1270,15 +1277,19 @@ factors:
 - id: CR-10-09
   domain: 10 Statistical Validation
   factor: Multiple Testing
-  definition: deflated Sharpe / White reality check
+  definition: deflated Sharpe (Bailey & Lopez de Prado) over every grid variant evaluated OOS
   data_source: backtest/paper results
   markets: *id001
-  threshold: '-'
+  threshold: 'target: deflated Sharpe probability >= 0.95 (walk_forward --gate-min-dsr; off by default)'
   validation: statistical test report
-  evidence: []
-  status: 0
-  status_label: none
-  gap: grid sweep picks best variant without correction
+  evidence:
+  - strategy/research/significance.py
+  - strategy/research/walk_forward.py
+  - strategy/research/tests/significance_test.py
+  - strategy/research/tests/walk_forward_test.py
+  status: 3
+  status_label: tested
+  gap: 'no White reality check / SPA test; trials counted are the walk-forward grid only, not earlier ad-hoc sweeps; no committed report yet'
 - id: CR-10-10
   domain: 10 Statistical Validation
   factor: Robustness

@@ -190,6 +190,56 @@ class RiskGateTest(unittest.TestCase):
                 self.assertIn(v["gate"]["verdict"], ("PASS", "FAIL"))
 
 
+class SignificanceInReportTest(unittest.TestCase):
+    def setUp(self):
+        self.bars = load_csv(FIXTURE)[:2000]
+        self.wf = WalkForwardConfig(train_bars=400, test_bars=200, step_bars=200)
+
+    def test_every_row_reports_significance_and_deflated_sharpe(self):
+        for mode in ("fixed", "select"):
+            report = run_walk_forward(
+                self.bars, self.wf, RiskGateConfig(), mode=mode, grid=small_grid(self.wf)
+            )
+            self.assertEqual(report["num_trials"], len(small_grid(self.wf)))
+            self.assertIn("significance", report["baseline"])
+            for v in report["variants"]:
+                sig = v["significance"]
+                self.assertEqual(sig["n"], report["num_windows"])
+                self.assertGreaterEqual(sig["p_value"], 0.0)
+                self.assertLessEqual(sig["p_value"], 1.0)
+                dsr = v["deflated_sharpe"]
+                self.assertEqual(dsr["num_trials"], report["num_trials"])
+                # Deflating for several trials never raises the probability.
+                self.assertLessEqual(dsr["probability"], dsr["psr_vs_zero"] + 1e-12)
+
+    def test_significance_checks_are_off_by_default(self):
+        default = run_walk_forward(
+            self.bars, self.wf, RiskGateConfig(), mode="fixed", grid=small_grid(self.wf)
+        )
+        for v in default["variants"]:
+            for reason in v["gate"]["reasons"]:
+                self.assertNotIn("significant", reason)
+                self.assertNotIn("deflated", reason)
+
+    def test_strict_significance_gate_fails_unproven_variants(self):
+        strict = RiskGateConfig(
+            max_drawdown_pct=100.0,
+            min_sharpe=-100.0,
+            min_profitable_windows_pct=0.0,
+            must_beat_spot=False,
+            max_p_value=1e-9,
+            min_deflated_sharpe_prob=0.999999,
+        )
+        report = run_walk_forward(
+            self.bars, self.wf, strict, mode="select", grid=small_grid(self.wf)
+        )
+        v = report["variants"][0]
+        self.assertEqual(v["gate"]["verdict"], "FAIL")
+        joined = "; ".join(v["gate"]["reasons"])
+        self.assertIn("not significant", joined)
+        self.assertIn("deflated Sharpe probability", joined)
+
+
 class FixtureReproducibilityTest(unittest.TestCase):
     def test_regeneration_matches_committed_files(self):
         with tempfile.TemporaryDirectory() as tmp:
