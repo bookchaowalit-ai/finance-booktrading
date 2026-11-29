@@ -475,7 +475,9 @@ def run_walk_forward(
             row["monte_carlo"] = _bootstrap(rows, wf, gate)
             row["stress"] = stress_test(last_test, variant.cfg, funding)
             rets = independent_returns(rows, stride)
-            if all(math.isfinite(r) for r in rets):
+            # Same validity as the significance row (all windows finite,
+            # including those the non-overlap stride skips).
+            if row["significance"].get("valid", True):
                 distinct.setdefault(tuple(round(r, 12) for r in rets), per_period_sharpe(rets))
             else:
                 excluded += 1  # unusable data: not a trial, reported instead

@@ -434,6 +434,29 @@ class SignificanceInReportTest(unittest.TestCase):
         self.assertFalse(sig["valid"])
         self.assertIsNone(sig["p_value"])
 
+    def test_dsr_benchmark_drops_variants_invalid_in_skipped_windows(self):
+        import walk_forward as wfm
+
+        real = wfm.run_backtest
+        wf_dense = WalkForwardConfig(train_bars=400, test_bars=200, step_bars=100)
+        first_skipped = {"done": False}
+
+        def broken(bars, cfg, funding=None):
+            res = real(bars, cfg, funding)
+            # NaN only in the second window (index 1), which stride 2 skips.
+            if cfg.instrument == "futures" and bars[0].open_time_ms == self.bars[500].open_time_ms:
+                res.metrics["total_return_pct"] = float("nan")
+                first_skipped["done"] = True
+            return res
+
+        wfm.run_backtest = broken
+        try:
+            report = run_walk_forward(self.bars, wf_dense, RiskGateConfig(), mode="fixed", grid=small_grid(wf_dense))
+        finally:
+            wfm.run_backtest = real
+        self.assertTrue(first_skipped["done"])
+        self.assertEqual(report["excluded_trials"], 2)  # both futures variants
+
     def test_json_report_is_strict_json(self):
         import json
 

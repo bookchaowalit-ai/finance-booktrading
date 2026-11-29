@@ -33,7 +33,10 @@ Notes: [what changed, why, what to watch]
   - open BUYs count toward `grid_levels` in every regime, so a BUY at an older spacing or price can no longer stack with a new one (this also tightens normal: a price drift smaller than the stale threshold no longer adds a second BUY)
   - on a regime switch (not into extreme, which halts) open BUYs are cancelled through the confirmed-cancel path and the grid is re-placed at the new spacing in the same tick; an unconfirmed cancel stays tracked; SELLs are left alone
   - high_vol widens the ATR spacing 1.5x before the `max_spacing_pct` ceiling; the fixed-spacing fallback is not widened twice
-  - partial fills of a cancelled BUY follow the existing stale-cancel path (sync reconciles them); no new cancel semantics were added
+  - a cancelled BUY's partial fill is booked as a lot (`_book_cancelled_buy`) on both the regime re-grid and the stale-order paths; before, the stale path dropped a partially filled BUY without booking it (pre-existing bug, fixed); if the final fill is unknown the order stays tracked for sync
+  - a re-grid cancel that is not confirmed is retried on later ticks; a failed regime measurement keeps the current regime instead of falling back to normal, so a data outage never re-grids
+  - the stale threshold is never narrower than the widest level just placed (x1.25), so a fresh deeper level (e.g. low_vol level 2) is not churned
+  - the regime base keeps a stale threshold passed in the constructed config; `grid_levels` must be a whole number >= 1 (2.0 is stored as 2, 2.5 is rejected)
 - Decision: **WAIT** — nothing to deploy: the owner confirmed on 2026-11-29 that RealGrid is not running anywhere. The change takes effect the next time the bot is started from main
 - Deploy path not usable yet: the repository has no `PRODUCTION_HOST` / `PRODUCTION_USER` / `SSH_PRIVATE_KEY` secrets and `deploy_production` has never run; its script ends with `docker system prune -af --volumes`, which deletes every unused Docker volume on the host — review that before the first real deploy
 
