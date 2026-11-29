@@ -134,6 +134,46 @@
         "pct_profitable": 0.0
       }
     },
+    "attribution": {
+      "totals": {
+        "gross": 9815.65031756174,
+        "slippage": 133.93673534243936,
+        "fees": 334.84085679110973,
+        "funding": 0.0,
+        "net": 9346.872725428186,
+        "trades": 33,
+        "net_pct_of_equity": 93.46872725428186
+      },
+      "expectancy": {
+        "trades": 33,
+        "win_rate": 0.5757575757575758,
+        "avg_win": 1173.9833551833945,
+        "avg_loss": 925.6293587897362,
+        "expectancy": 283.23856743721785,
+        "r_unit": 925.6293587897362,
+        "expectancy_r": 0.3059956609495979
+      },
+      "by_side": {
+        "long": {
+          "gross": 9815.65031756174,
+          "slippage": 133.93673534243936,
+          "fees": 334.84085679110973,
+          "funding": 0.0,
+          "net": 9346.872725428186,
+          "trades": 33
+        }
+      },
+      "by_exit": {
+        "end_of_data": {
+          "gross": 9815.65031756174,
+          "slippage": 133.93673534243936,
+          "fees": 334.84085679110973,
+          "funding": 0.0,
+          "net": 9346.872725428186,
+          "trades": 33
+        }
+      }
+    },
     "name": "spot-buy-and-hold-after-costs"
   },
   "variants": [
@@ -242,6 +282,157 @@
           "median_return_pct": -4.139447805717733,
           "worst_return_pct": -4.139447805717733,
           "pct_profitable": 0.0
+        }
+      },
+      "attribution": {
+        "totals": {
+          "gross": 20841.60658547854,
+          "slippage": 5577.633005244681,
+          "fees": 13944.080428952915,
+          "funding": 858.8691574996769,
+          "net": 461.0239937812611,
+          "trades": 398,
+          "net_pct_of_equity": 4.610239937812611
+        },
+        "expectancy": {
+          "trades": 398,
+          "win_rate": 0.36683417085427134,
+          "avg_win": 751.4357791002892,
+          "avg_loss": 433.5261895034169,
+          "expectancy": 1.1583517431687937,
+          "r_unit": 433.5261895034169,
+          "expectancy_r": 0.0026719302575367574
+        },
+        "by_side": {
+          "long": {
+            "gross": 30914.334509993292,
+            "slippage": 3753.729032199747,
+            "fees": 9384.319489067246,
+            "funding": 1361.0966050489078,
+            "net": 16415.189383677407,
+            "trades": 291
+          },
+          "short": {
+            "gross": -10072.72792451475,
+            "slippage": 1823.9039730449354,
+            "fees": 4559.760939885664,
+            "funding": -502.2274475492301,
+            "net": -15954.165389896116,
+            "trades": 107
+          }
+        },
+        "by_exit": {
+          "signal_exit": {
+            "gross": 28585.39336963348,
+            "slippage": 4382.0771315197335,
+            "fees": 10955.189970261448,
+            "funding": 690.7556060552514,
+            "net": 12557.37066179705,
+            "trades": 325
+          },
+          "end_of_data": {
+            "gross": 16587.675199418118,
+            "slippage": 270.81179532384544,
+            "fees": 677.0278295421687,
+            "funding": 147.776868792918,
+            "net": 15492.058705759187,
+            "trades": 17
+          },
+          "signal_flip": {
+            "gross": -24331.46198357306,
+            "slippage": 924.7440784010992,
+            "fees": 2311.862629149294,
+            "funding": 20.336682651507907,
+            "net": -27588.40537377497,
+            "trades": 56
+          }
+        },
+        "by_chosen_variant": {
+          "ema9/21-adx20-long_only-futuresx5": {
+            "windows": 3,
+            "trades": 32,
+            "net": 12975.697174854311
+          },
+          "ema9/21-adx25-long_only-spot": {
+            "windows": 2,
+            "trades": 23,
+            "net": 23.99781962385555
+          },
+          "ema20/50-adx20-long_only-spot": {
+            "windows": 3,
+            "trades": 21,
+            "net": 1065.3122250753745
+          },
+          "ema20/50-adx20-long_only-futuresx5": {
+            "windows": 3,
+            "trades": 22,
+            "net": -3670.6315444412257
+          },
+          "ema12/26-adx30-long_short-futuresx5": {
+            "windows": 1,
+            "trades": 9,
+            "net": 7230.835228765654
+          },
+          "ema9/21-adx30-long_only-futuresx5": {
+            "windows": 1,
+            "trades": 10,
+            "net": -4588.408693084397
+          },
+          "ema12/26-adx30-long_short-futuresx3": {
+            "windows": 1,
+            "trades": 14,
+            "net": -1572.9259923007673
+          },
+          "ema20/50-adx20-long_short-futuresx2": {
+            "windows": 1,
+            "trades": 18,
+            "net": 1055.9600094939515
+          },
+          "ema20/50-adx20-long_short-futuresx5": {
+            "windows": 4,
+            "trades": 75,
+            "net": -727.3080938442699
+          },
+          "ema9/21-adx20-long_only-spot": {
+            "windows": 2,
+            "trades": 25,
+            "net": -262.6241283505057
+          },
+          "ema20/50-adx30-long_only-spot": {
+            "windows": 2,
+            "trades": 8,
+            "net": 150.31737408533024
+          },
+          "ema12/26-adx30-long_only-spot": {
+            "windows": 2,
+            "trades": 15,
+            "net": -155.14329943590445
+          },
+          "ema9/21-adx30-long_only-spot": {
+            "windows": 1,
+            "trades": 5,
+            "net": -133.48727728069932
+          },
+          "ema20/50-adx25-long_short-futuresx5": {
+            "windows": 3,
+            "trades": 51,
+            "net": -2665.6344199105556
+          },
+          "ema9/21-adx30-long_short-futuresx5": {
+            "windows": 2,
+            "trades": 30,
+            "net": -4941.391051943805
+          },
+          "ema12/26-adx20-long_short-futuresx5": {
+            "windows": 1,
+            "trades": 23,
+            "net": -4117.869996283694
+          },
+          "ema20/50-adx20-long_short-futuresx1": {
+            "windows": 1,
+            "trades": 17,
+            "net": 794.3286587586292
+          }
         }
       },
       "monte_carlo": {

@@ -457,6 +457,19 @@ class SignificanceInReportTest(unittest.TestCase):
         self.assertTrue(first_skipped["done"])
         self.assertEqual(report["excluded_trials"], 2)  # both futures variants
 
+    def test_rows_carry_expectancy_and_attribution(self):
+        for mode in ("fixed", "select"):
+            report = run_walk_forward(self.bars, self.wf, RiskGateConfig(), mode=mode, grid=small_grid(self.wf))
+            for v in [report["baseline"], *report["variants"]]:
+                a = v["attribution"]
+                t = a["totals"]
+                self.assertAlmostEqual(t["net"], t["gross"] - t["slippage"] - t["fees"] - t["funding"], places=6)
+                self.assertAlmostEqual(sum(g["net"] for g in a["by_side"].values()), t["net"], places=6)
+                self.assertEqual(a["expectancy"]["trades"], t["trades"])
+            if mode == "select":
+                choice = report["variants"][0]["attribution"]["by_chosen_variant"]
+                self.assertEqual(sum(g["windows"] for g in choice.values()), report["num_windows"])
+
     def test_json_report_is_strict_json(self):
         import json
 

@@ -141,6 +141,7 @@ jobs:
         && (cd research && python tests/futures_backtest_test.py && python tests/walk_forward_test.py
         && python tests/significance_test.py && python tests/monte_carlo_test.py
         && python tests/risk_metrics_test.py && python tests/regimes_test.py
+        && python tests/attribution_test.py
         && python tests/data_test.py && python tests/lake_signal_test.py)
         && uv export --frozen --no-dev --no-emit-project --format requirements-txt -q | diff -u requirements.txt -
 

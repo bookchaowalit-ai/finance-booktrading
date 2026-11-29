@@ -44,6 +44,7 @@ from futures_backtest import (  # noqa: E402
     run_backtest,
     sharpe_ratio,
 )
+from attribution import attribute  # noqa: E402
 from monte_carlo import trade_bootstrap  # noqa: E402
 from regimes import RegimeConfig, label_bars, regime_breakdown, window_regime  # noqa: E402
 from risk_metrics import daily_returns, stress_test, var_cvar  # noqa: E402
@@ -450,8 +451,14 @@ def run_walk_forward(
         rets = [r["metrics"]["total_return_pct"] for r in rows[::stride]]
         return regime_breakdown(rets, window_labels[::stride])
 
+    def attribution(rows, slippage_bps):
+        # Non-overlapping windows only, like the other statistics.
+        trades = [t for r in rows[::stride] for t in r["trades"]]
+        return attribute(trades, slippage_bps, wf.initial_equity)
+
     baseline = aggregate_window_rows(baseline_rows, wf.test_bars, interval, stride)
     baseline["by_regime"] = by_regime(baseline_rows)
+    baseline["attribution"] = attribution(baseline_rows, wf.slippage_bps)
     # Stress scenarios (CR-12-04) run on the most recent OOS test slice.
     last_test = bars[windows[-1][2] : windows[-1][3]]
     baseline["name"] = "spot-buy-and-hold-after-costs"
@@ -472,6 +479,7 @@ def run_walk_forward(
             row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
             row["name"] = variant.name
             row["by_regime"] = by_regime(rows)
+            row["attribution"] = attribution(rows, variant.cfg.slippage_bps)
             row["monte_carlo"] = _bootstrap(rows, wf, gate)
             row["stress"] = stress_test(last_test, variant.cfg, funding)
             rets = independent_returns(rows, stride)
@@ -504,6 +512,16 @@ def run_walk_forward(
         row["name"] = "select-best-on-train"
         row["selections"] = selections
         row["by_regime"] = by_regime(rows)
+        row["attribution"] = attribution(rows, wf.slippage_bps)
+        # By strategy: net P&L of each variant over the windows it was chosen.
+        by_choice: dict[str, dict] = {}
+        for name, r in zip(selections[::stride], rows[::stride], strict=True):
+            a = attribute(r["trades"], wf.slippage_bps, wf.initial_equity)["totals"]
+            g = by_choice.setdefault(name, {"windows": 0, "trades": 0, "net": 0.0})
+            g["windows"] += 1
+            g["trades"] += a["trades"]
+            g["net"] += a["net"]
+        row["attribution"]["by_chosen_variant"] = by_choice
         row["monte_carlo"] = _bootstrap(rows, wf, gate)
         # Stress the rule as it stands at the end: the last window's choice.
         row["stress"] = stress_test(last_test, chosen.cfg, funding)
@@ -714,6 +732,7 @@ def render_markdown(report: dict) -> str:
         liq = sum(s["liquidations"] for s in st["scenarios"])
         lines.append(f"| {v['name']} | {_fmt_pct(st['base_return_pct'])} | " + " | ".join(cells) + f" | {liq} |")
     lines += _regime_lines(report)
+    lines += _attribution_lines(report)
     lines.append("")
     lines.append("## Gate failure reasons")
     lines.append("")
@@ -738,6 +757,53 @@ def render_markdown(report: dict) -> str:
         "",
     ]
     return "\n".join(lines)
+
+
+def _attribution_lines(report: dict) -> list[str]:
+    """Expectancy and P&L attribution table (fixed mode: the five rows with
+    the highest deflated Sharpe probability; every row is in the JSON)."""
+    rows = report["variants"]
+    if report["mode"] == "fixed":
+        rows = sorted(rows, key=lambda v: -((v.get("deflated_sharpe") or {}).get("probability") or 0.0))[:5]
+    rows = [v for v in [report["baseline"], *rows] if v.get("attribution")]
+    if not rows:
+        return []
+    lines = [
+        "",
+        "## Expectancy and P&L attribution (closed trades, non-overlapping windows)",
+        "",
+        "1R = average net loss of the losing trades (the strategy has no stop-loss, so there is no initial "
+        "risk to measure R against). Gross = before slippage, fees and funding; net = gross - slippage - "
+        "fees - funding. Amounts in the backtest's quote currency, summed over windows that each start "
+        "with the initial equity.",
+        "",
+        "| Variant | Trades | Win rate | E / trade | E (R) | Gross | Slippage | Fees | Funding | Net |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for v in rows:
+        a = v["attribution"]
+        t, e = a["totals"], a["expectancy"]
+        wr = f"{e['win_rate'] * 100:.0f}%" if e["win_rate"] is not None else "-"
+        exp = f"{e['expectancy']:.2f}" if e["expectancy"] is not None else "-"
+        er = f"{e['expectancy_r']:+.2f}R" if e["expectancy_r"] is not None else "-"
+        lines.append(
+            f"| {v['name']} | {int(t['trades'])} | {wr} | {exp} | {er} | {t['gross']:.2f} | {t['slippage']:.2f} "
+            f"| {t['fees']:.2f} | {t['funding']:.2f} | {t['net']:.2f} |"
+        )
+    for v in rows:
+        a = v["attribution"]
+        if a.get("by_exit"):
+            exits = ", ".join(f"{k} {g['net']:.2f} ({int(g['trades'])})" for k, g in sorted(a["by_exit"].items()))
+            sides = ", ".join(f"{k} {g['net']:.2f} ({int(g['trades'])})" for k, g in sorted(a["by_side"].items()))
+            lines.append(f"- `{v['name']}` net by side: {sides}; by exit: {exits}")
+        choice = a.get("by_chosen_variant")
+        if choice:
+            top = sorted(choice.items(), key=lambda kv: kv[1]["net"])
+            lines.append(
+                f"- `{v['name']}` net by chosen variant: "
+                + ", ".join(f"{k} {g['net']:.2f} ({g['windows']} windows)" for k, g in top)
+            )
+    return lines
 
 
 def _regime_lines(report: dict) -> list[str]:

@@ -1958,15 +1958,19 @@ factors:
 - id: CR-15-06
   domain: 15 Performance Analytics
   factor: Expectancy
-  definition: WR*avgW - (1-WR)*avgL - cost (R)
+  definition: 'WR*avgW - (1-WR)*avgL on net trades (after slippage, fees, funding); in R with 1R = average net loss (no stop-loss in the research strategy)'
   data_source: trades, equity curve
   markets: *id001
-  threshold: '> 0'
+  threshold: "target: > 0 (reported, not enforced)"
   validation: metric unit tests
-  evidence: []
-  status: 0
-  status_label: none
-  gap: not computed
+  evidence:
+  - strategy/research/attribution.py
+  - strategy/research/tests/attribution_test.py
+  - strategy/research/walk_forward.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'research strategy only; R is the average loss, not a stop-based initial risk; real-data report: train-selected rule about 0R, best fixed variant +0.20R; grid bots not covered'
 - id: CR-15-07
   domain: 15 Performance Analytics
   factor: Win Rate
@@ -2009,15 +2013,19 @@ factors:
 - id: CR-15-10
   domain: 15 Performance Analytics
   factor: Attribution
-  definition: P&L by strategy/signal/cost
+  definition: 'net P&L split into gross, slippage, fees, funding; by side, exit reason, variant and (select mode) chosen variant'
   data_source: trades, equity curve
   markets: *id001
   threshold: '-'
   validation: metric unit tests
-  evidence: []
-  status: 0
-  status_label: none
-  gap: missing
+  evidence:
+  - strategy/research/attribution.py
+  - strategy/research/tests/attribution_test.py
+  - strategy/research/walk_forward.py
+  - docs/research/walk-forward-2026-11-29/README.md
+  status: 4
+  status_label: validated
+  gap: 'research strategy only; no attribution of live or paper grid-bot fills; signal attribution is by side and exit reason, not by entry indicator'
 - id: CR-16-01
   domain: 16 Execution Management
   factor: Market Order

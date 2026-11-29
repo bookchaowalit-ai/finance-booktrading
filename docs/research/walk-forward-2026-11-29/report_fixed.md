@@ -502,6 +502,25 @@ Causal label per bar over 720 bars: crash = 20% below the lookback high; bull / 
 | ema20/50-adx20-long_only-futuresx2 | 18.17% / -6.35% / 71% | -0.51% / -16.15% / 35% | 9.08% / -2.79% / 50% | -16.46% / -16.46% / 0% |
 | ema20/50-adx20-long_only-futuresx3 | 26.73% / -10.02% / 71% | -1.04% / -23.41% / 35% | 13.91% / -4.86% / 50% | -24.08% / -24.08% / 0% |
 
+## Expectancy and P&L attribution (closed trades, non-overlapping windows)
+
+1R = average net loss of the losing trades (the strategy has no stop-loss, so there is no initial risk to measure R against). Gross = before slippage, fees and funding; net = gross - slippage - fees - funding. Amounts in the backtest's quote currency, summed over windows that each start with the initial equity.
+
+| Variant | Trades | Win rate | E / trade | E (R) | Gross | Slippage | Fees | Funding | Net |
+|---|---|---|---|---|---|---|---|---|---|
+| spot-buy-and-hold-after-costs | 33 | 58% | 283.24 | +0.31R | 9815.65 | 133.94 | 334.84 | 0.00 | 9346.87 |
+| ema20/50-adx20-long_only-spot | 298 | 40% | 22.94 | +0.20R | 11079.68 | 1212.07 | 3030.17 | 0.00 | 6837.44 |
+| ema20/50-adx20-long_short-spot | 298 | 40% | 22.94 | +0.20R | 11079.68 | 1212.07 | 3030.17 | 0.00 | 6837.44 |
+| ema20/50-adx20-long_only-futuresx1 | 298 | 40% | 20.62 | +0.17R | 11068.05 | 1210.75 | 3026.87 | 685.15 | 6145.27 |
+| ema20/50-adx20-long_only-futuresx2 | 298 | 40% | 39.31 | +0.16R | 21689.20 | 2452.34 | 6130.84 | 1391.07 | 11714.95 |
+| ema20/50-adx20-long_only-futuresx3 | 298 | 40% | 56.04 | +0.15R | 31837.40 | 3720.67 | 9301.66 | 2115.07 | 16700.00 |
+- `spot-buy-and-hold-after-costs` net by side: long 9346.87 (33); by exit: end_of_data 9346.87 (33)
+- `ema20/50-adx20-long_only-spot` net by side: long 6837.44 (298); by exit: end_of_data 2966.79 (9), signal_exit 3870.64 (289)
+- `ema20/50-adx20-long_short-spot` net by side: long 6837.44 (298); by exit: end_of_data 2966.79 (9), signal_exit 3870.64 (289)
+- `ema20/50-adx20-long_only-futuresx1` net by side: long 6145.27 (298); by exit: end_of_data 2925.07 (9), signal_exit 3220.20 (289)
+- `ema20/50-adx20-long_only-futuresx2` net by side: long 11714.95 (298); by exit: end_of_data 6105.87 (9), signal_exit 5609.07 (289)
+- `ema20/50-adx20-long_only-futuresx3` net by side: long 16700.00 (298); by exit: end_of_data 9522.96 (9), signal_exit 7177.05 (289)
+
 ## Gate failure reasons
 
 - `ema9/21-adx20-long_only-spot`: median OOS return -2.27% does not beat spot baseline 1.59%

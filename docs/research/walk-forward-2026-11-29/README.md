@@ -27,6 +27,12 @@ Research only, not investment advice. Read-only tooling: public market data, no 
   the sample; in the one crash window it loses 8.43% against 28.04% for buy-and-hold. The train-selected rule
   loses 5.25% per range window on average (worst -45.9%). Two bear and one crash window are too few to judge
   those regimes.
+- Expectancy and attribution (closed trades, net of every cost; 1R = average net loss, since the strategy has
+  no stop-loss): the train-selected rule's 398 trades have expectancy about 0R (1.16 per trade) because
+  costs take 98% of gross profit (gross 20,842; slippage 5,578, fees 13,944, funding 859; net 461). Its
+  short trades lose 15,954 and signal-flip exits lose 27,588; the 5x variants it picked lose most. The best
+  fixed variant (spot-style) earns +0.20R per trade (net 6,837 after 4,242 of costs, 38% of gross), still
+  below buy-and-hold's 9,347 over the same windows.
 - Lag-1 autocorrelation between windows is slightly negative for these rows, so the corrected and plain
   p-values are equal here.
 

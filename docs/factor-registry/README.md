@@ -28,8 +28,8 @@ fundamentals instead. `CX` adds 6 crypto-specific factors. The total is 257, of 
 The mapping came from reading the code, tests and docs. No tests or backtests were run for it, so a
 `3` means a test exists, not that it passed today.
 
-**Score 375 / 1275 (29%)** over 255 scored factors (2 more are marked `n/a` and not scored).
-58 factors are tested or better and 77 have nothing. No factor is at 5: nothing here is evidenced as
+**Score 383 / 1275 (30%)** over 255 scored factors (2 more are marked `n/a` and not scored).
+60 factors are tested or better and 75 have nothing. No factor is at 5: nothing here is evidenced as
 monitored on a live run. The latest recorded Polymarket paper-bot state is halted by its kill switch (`docs/EVIDENCE_LOG.md`, 2026-08-11, a local Redis reconstruction, not a check of a deployment); the current live state
 of the Binance TH grid is not recorded with a date, so it is not assumed either way.
 
@@ -52,7 +52,7 @@ gives each one; for example the kill switch is tested (3) on the Polymarket pape
 | 12 Risk Management | 10 | 2.7 | 6 | 0 |
 | 13 Money Management | 10 | 1.9 | 2 | 0 |
 | 14 Portfolio Management | 10 | 0.6 | 0 | 6 |
-| 15 Performance Analytics | 10 | 1.5 | 2 | 3 |
+| 15 Performance Analytics | 10 | 2.3 | 4 | 1 |
 | 16 Execution Management | 10 | 1.4 | 2 | 3 |
 | 17 Transaction Economics | 9 | 1.2 | 3 | 4 |
 | 18 Data Engineering | 10 | 2.3 | 4 | 0 |
@@ -99,7 +99,11 @@ Gate 3 approval, but there is no spot-specific micro-live checklist; perpetuals 
    the 75-90th percentile was treated as normal; it is now 75, and the high_vol spacing (1.5x the symbol
    default) no longer compounds every tick. Not deployed yet. Still open: the grid bot does not use the
    trend/crash labels; 2 bear and 1 crash window are too few to judge those regimes.
-5. `CR-15-06` / `CR-15-10`: expectancy in R and P&L attribution by strategy, signal and cost.
+5. ~~`CR-15-06` / `CR-15-10`~~ done 2026-11-29: `strategy/research/attribution.py` adds net expectancy per
+   trade (currency and R, 1R = average net loss because the strategy has no stop-loss) and splits P&L into
+   gross, slippage, fees and funding, by side, exit reason and chosen variant. Real data: costs take 98% of
+   the train-selected rule's gross profit (expectancy about 0R); the best fixed variant earns +0.20R. Still
+   open: the grid bots' own fills, and attribution by entry indicator.
 6. ~~`CR-11-05`~~ done 2026-11-29: [`docs/research/walk-forward-2026-11-29/`](../research/walk-forward-2026-11-29/README.md)
    on 3 years of real BTCUSDT data. Verdict **FAIL**: no variant is significant (select p 0.98; best fixed
    variant p 0.15, deflated Sharpe P 0.26 over 90 trials) and none passes the gate. The EMA/ADX research
