@@ -394,6 +394,37 @@ class SignificanceInReportTest(unittest.TestCase):
         report = run_walk_forward(self.bars, self.wf, RiskGateConfig(), mode="fixed", grid=small_grid(self.wf))
         self.assertEqual(report["excluded_trials"], 0)
 
+    def test_infinite_returns_do_not_crash_and_fail_the_gate(self):
+        import walk_forward as wfm
+
+        real = wfm.run_backtest
+
+        def broken(bars, cfg, funding=None):
+            res = real(bars, cfg, funding)
+            if cfg.instrument == "futures":
+                res.metrics["total_return_pct"] = float("inf") if bars[0].open_time_ms % 2 == 0 else float("-inf")
+            return res
+
+        wfm.run_backtest = broken
+        try:
+            for mode in ("fixed", "select"):
+                gate = self._gate(max_p_value=0.05, min_deflated_sharpe_prob=0.5)
+                report = run_walk_forward(self.bars, self.wf, gate, mode=mode, grid=small_grid(self.wf))
+                for v in report["variants"]:
+                    if not v["significance"]["valid"]:
+                        self.assertIsNone(v["deflated_sharpe"])
+                        self.assertEqual(v["gate"]["verdict"], "FAIL")
+        finally:
+            wfm.run_backtest = real
+
+    def test_single_bar_daily_windows_still_count(self):
+        day = 86_400_000
+        bars = [Bar(i * day, 100.0 + i, 101.0 + i, 99.0 + i, 100.5 + i, 1.0) for i in range(60)]
+        wf = WalkForwardConfig(train_bars=20, test_bars=1, step_bars=1)
+        grid = build_grid(wf, ema_pairs=[(3, 8)], adx_thresholds=[0.0], modes=["long_only"], instruments=[("spot", 1)])
+        report = run_walk_forward(bars, wf, RiskGateConfig(), mode="fixed", grid=grid)
+        self.assertIsNotNone(report["baseline"]["var_cvar"])
+
     def test_json_report_is_strict_json(self):
         import json
 

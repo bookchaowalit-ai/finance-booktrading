@@ -210,21 +210,21 @@ def buy_and_hold(bars: Sequence[Bar], wf: WalkForwardConfig):
 
 
 def _window_metrics(
-    bars: Sequence[Bar], windows, variant: Variant, funding
+    bars: Sequence[Bar], windows, variant: Variant, funding, bar_ms: int | None = None
 ) -> list[dict]:
     rows = []
     for _, _, ts, te in windows:
         result = run_backtest(bars[ts:te], variant.cfg, funding)
-        rows.append(_result_row(result, variant.cfg.initial_equity))
+        rows.append(_result_row(result, variant.cfg.initial_equity, bar_ms))
     return rows
 
 
-def _result_row(result, initial_equity: float) -> dict:
+def _result_row(result, initial_equity: float, bar_ms: int | None = None) -> dict:
     return {
         "initial_equity": initial_equity,
         "metrics": result.metrics,
         "trades": result.trades,
-        "daily": daily_returns(result.equity_curve, start_equity=initial_equity),
+        "daily": daily_returns(result.equity_curve, start_equity=initial_equity, bar_ms=bar_ms),
     }
 
 
@@ -425,7 +425,7 @@ def run_walk_forward(
                 "metrics": metrics,
                 "trades": trades,
                 "initial_equity": wf.initial_equity,
-                "daily": daily_returns(curve, start_equity=wf.initial_equity),
+                "daily": daily_returns(curve, start_equity=wf.initial_equity, bar_ms=round(interval)),
             }
         )
     stride = independent_stride(wf)
@@ -457,7 +457,7 @@ def run_walk_forward(
         distinct = {}
         excluded = 0
         for variant in grid:
-            rows = _window_metrics(bars, windows, variant, funding)
+            rows = _window_metrics(bars, windows, variant, funding, round(interval))
             row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
             row["name"] = variant.name
             row["by_regime"] = by_regime(rows)
@@ -472,8 +472,10 @@ def run_walk_forward(
         trial_sharpes = list(distinct.values())
         num_trials = len(trial_sharpes)
         for row, rets in pending:
-            row["deflated_sharpe"] = deflated_sharpe(
-                rets, trial_sharpes, effective_n=row["significance"].get("effective_n")
+            row["deflated_sharpe"] = (
+                deflated_sharpe(rets, trial_sharpes, effective_n=row["significance"].get("effective_n"))
+                if row["significance"].get("valid", True)
+                else None  # unusable returns: no DSR, the gate fails closed
             )
             row["gate"] = evaluate_gate(row, baseline, gate)
             variants_out.append(row)
@@ -484,7 +486,7 @@ def run_walk_forward(
             chosen = select_variant(bars[trs:tre], grid, funding)
             selections.append(chosen.name)
             result = run_backtest(bars[ts:te], chosen.cfg, funding)
-            rows.append(_result_row(result, chosen.cfg.initial_equity))
+            rows.append(_result_row(result, chosen.cfg.initial_equity, round(interval)))
         row = aggregate_window_rows(rows, wf.test_bars, interval, stride)
         row["name"] = "select-best-on-train"
         row["selections"] = selections
@@ -498,8 +500,10 @@ def run_walk_forward(
         rets = independent_returns(rows, stride)
         num_trials = 1
         excluded = 0
-        row["deflated_sharpe"] = deflated_sharpe(
-            rets, [per_period_sharpe(rets)], effective_n=row["significance"].get("effective_n")
+        row["deflated_sharpe"] = (
+            deflated_sharpe(rets, [per_period_sharpe(rets)], effective_n=row["significance"].get("effective_n"))
+            if row["significance"].get("valid", True)
+            else None
         )
         row["gate"] = evaluate_gate(row, baseline, gate)
         variants_out.append(row)

@@ -283,6 +283,10 @@ GRID_MAX_PORTFOLIO_NOTIONAL_THB = float(
 )
 
 # Regime detection thresholds (ATR percentile)
+# Config fields the regime adjustment changes; each regime derives them from
+# the symbol's base value (RealGridBot._regime_base), never the current one.
+REGIME_BASE_KEYS = ("grid_levels", "grid_spacing_pct", "min_spacing_pct", "stale_threshold_pct")
+
 REGIME_THRESHOLDS = {
     "low_vol": 25,     # ATR < 25th percentile
     "normal_low": 50,  # 25th-50th
@@ -325,6 +329,10 @@ class RealGridBot:
             for sym in real_symbols
         ]
         self.states: Dict[str, RealGridState] = {}
+        # Per-symbol base values the regime adjustment derives from (the
+        # operator's config, captured on first use and on update_config), so
+        # a regime never compounds on, or overwrites, the configured value.
+        self._regime_base: Dict[str, Dict[str, float]] = {}
         self._running = False
         self._http: Optional[httpx.AsyncClient] = None
         self._enabled = True  # master kill switch
@@ -1323,6 +1331,8 @@ class RealGridBot:
                 for key, value in kwargs.items():
                     if hasattr(cfg, key):
                         setattr(cfg, key, value)
+                        if key in REGIME_BASE_KEYS and symbol in self._regime_base:
+                            self._regime_base[symbol][key] = value
                         logger.info("[RealGrid %s] Config updated: %s = %s", symbol, key, value)
                 return True
         return False
@@ -1887,8 +1897,10 @@ class RealGridBot:
         failed cancel stays tracked so the next sync resolves it.
         """
         threshold_pct = cfg.stale_threshold_pct / 100.0
-        lower_bound = int(current_price * (1 - threshold_pct))
-        upper_bound = int(current_price * (1 + threshold_pct))
+        # Float bounds: int() cut sub-baht pairs (e.g. ~20 THB) by up to a
+        # whole baht and cancelled fresh orders as drift.
+        lower_bound = current_price * (1 - threshold_pct)
+        upper_bound = current_price * (1 + threshold_pct)
         now = time.time()
 
         def aged(order_id: str) -> bool:
@@ -2209,56 +2221,66 @@ class RealGridBot:
 
     def _apply_regime_adjustment(self, cfg: RealGridConfig, state: RealGridState, regime: str):
         """Adjust grid parameters based on detected market regime.
-        
-        - low_vol:  tighten spacing (more fills), increase grid_levels
-        - normal:   no adjustment
-        - high_vol: widen spacing (fewer fills, avoid stuck positions)
+
+        - low_vol:  tighten spacing (more fills), one more grid level
+        - normal:   the symbol's base values
+        - high_vol: one level fewer, 1.5x spacing, ATR floor and stale
+                    threshold (the stale threshold must stay wider than the
+                    spacing, or a fresh order is cancelled as drift next tick)
         - extreme:  HALT trading (too dangerous)
+
+        Every value is derived from the symbol's base (the configured value,
+        kept current by update_config), so the result never depends on the
+        previous regime and repeated ticks do not compound.
         """
         state.regime = regime
-        base_levels = SYMBOL_DEFAULTS.get(cfg.symbol, {}).get("grid_levels", 2)
-        # The stale-order threshold must stay wider than the grid spacing, or
-        # a freshly placed order is cancelled as price drift on the next tick
-        # and re-placed in a loop. Only high_vol widens it (with the spacing).
-        default_stale = SYMBOL_DEFAULTS.get(cfg.symbol, {}).get("stale_threshold_pct", RealGridConfig.stale_threshold_pct)
-        cfg.stale_threshold_pct = default_stale * 1.5 if regime == "high_vol" else default_stale
-        
-        if regime == "low_vol":
-            # Tighten: more levels, tighter spacing for more fills
-            cfg.grid_levels = min(base_levels + 1, 5)
-            cfg.grid_spacing_pct = max(1.0, cfg.grid_spacing_pct * 0.67)  # reduce to ~1%
-            cfg.min_spacing_pct = max(MIN_PROFITABLE_SPACING_PCT, cfg.min_spacing_pct * 0.8)
-            logger.info("[%s] LOW_VOL regime: levels=%d, spacing=%.1f%% (tighter for more fills)", cfg.symbol, cfg.grid_levels, cfg.grid_spacing_pct)
-            
-        elif regime == "high_vol":
-            # Widen: fewer levels, 1.5x the symbol's default spacing. Fixed
-            # pairs place orders at grid_spacing_pct; ATR pairs are floored
-            # at min_spacing_pct, so both are widened. Derived from the
-            # defaults, not the current value: this runs every tick, so
-            # multiplying the current value would grow without bound.
+        base = self._regime_base.get(cfg.symbol)
+        if base is None:
+            # Same values the normal regime has always reset to (symbol
+            # defaults with the historical 2 / 1.5% / 1.0% fallbacks); the
+            # stale threshold keeps the configured value. update_config
+            # replaces any of them with the operator's value.
             defaults = SYMBOL_DEFAULTS.get(cfg.symbol, {})
-            normal_floor = max(MIN_PROFITABLE_SPACING_PCT, defaults.get("min_spacing_pct", 1.0))
+            base = self._regime_base[cfg.symbol] = {
+                "grid_levels": defaults.get("grid_levels", 2),
+                "grid_spacing_pct": defaults.get("grid_spacing_pct", 1.5),
+                "min_spacing_pct": defaults.get("min_spacing_pct", 1.0),
+                "stale_threshold_pct": defaults.get("stale_threshold_pct", cfg.stale_threshold_pct),
+            }
+        base_levels = int(base["grid_levels"])
+        base_floor = max(MIN_PROFITABLE_SPACING_PCT, base["min_spacing_pct"])
+
+        if regime == "low_vol":
+            cfg.grid_levels = min(base_levels + 1, 5)
+            cfg.grid_spacing_pct = max(1.0, base["grid_spacing_pct"] * 0.67)
+            cfg.min_spacing_pct = max(MIN_PROFITABLE_SPACING_PCT, base["min_spacing_pct"] * 0.8)
+            cfg.stale_threshold_pct = base["stale_threshold_pct"]
+            logger.info("[%s] LOW_VOL regime: levels=%d, spacing=%.1f%% (tighter for more fills)", cfg.symbol, cfg.grid_levels, cfg.grid_spacing_pct)
+
+        elif regime == "high_vol":
             cfg.grid_levels = max(base_levels - 1, 1)
-            cfg.grid_spacing_pct = defaults.get("grid_spacing_pct", 1.5) * 1.5
-            cfg.min_spacing_pct = normal_floor * 1.5
+            cfg.grid_spacing_pct = base["grid_spacing_pct"] * 1.5
+            # Widen the ATR floor, but not past the configured ATR ceiling
+            # (the fee floor still wins over the ceiling).
+            cfg.min_spacing_pct = max(base_floor, min(base_floor * 1.5, cfg.max_spacing_pct))
+            cfg.stale_threshold_pct = base["stale_threshold_pct"] * 1.5
             logger.info(
-                "[%s] HIGH_VOL regime: levels=%d, spacing=%.2f%%, min spacing=%.2f%% (1.5x default)",
+                "[%s] HIGH_VOL regime: levels=%d, spacing=%.2f%%, min spacing=%.2f%%, stale=%.2f%%",
                 cfg.symbol,
                 cfg.grid_levels,
                 cfg.grid_spacing_pct,
                 cfg.min_spacing_pct,
+                cfg.stale_threshold_pct,
             )
-            
+
         elif regime == "extreme":
             # HALT — too dangerous to trade
             state.halted = True
             logger.warning("[%s] EXTREME regime: TRADING HALTED (ATR >90th percentile)", cfg.symbol)
-            
+
         else:  # normal
-            cfg.grid_levels = base_levels
-            # Reset to symbol defaults
-            cfg.grid_spacing_pct = SYMBOL_DEFAULTS.get(cfg.symbol, {}).get("grid_spacing_pct", 1.5)
-            cfg.min_spacing_pct = SYMBOL_DEFAULTS.get(cfg.symbol, {}).get("min_spacing_pct", 1.0)
+            for key in REGIME_BASE_KEYS:
+                setattr(cfg, key, base[key])
 
     # ── Trend Detection (Bear Market Protection) ─────────────────────────────
 

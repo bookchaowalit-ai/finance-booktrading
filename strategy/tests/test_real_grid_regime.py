@@ -77,10 +77,13 @@ async def test_75th_to_90th_percentile_is_high_vol():
 
 
 def test_high_vol_adjustment_does_not_compound_across_ticks():
-    cfg = RealGridConfig(symbol="ETHTHB")
+    cfg = RealGridConfig(
+        symbol="ETHTHB",
+        **{k: v for k, v in real_grid_bot.SYMBOL_DEFAULTS["ETHTHB"].items() if hasattr(RealGridConfig, k)},
+    )
     bot = RealGridBot(configs=[cfg])
     state = RealGridState(symbol="ETHTHB")
-    defaults = real_grid_bot.SYMBOL_DEFAULTS.get("ETHTHB", {})
+    defaults = real_grid_bot.SYMBOL_DEFAULTS["ETHTHB"]
     base_min = defaults.get("min_spacing_pct", 1.0)
     base_spacing = defaults.get("grid_spacing_pct", 1.5)
     base_levels = defaults.get("grid_levels", 2)
@@ -94,17 +97,21 @@ def test_high_vol_adjustment_does_not_compound_across_ticks():
 
 
 def test_high_vol_after_low_vol_drops_the_tightening():
-    cfg = RealGridConfig(symbol="ETHTHB")
+    cfg = RealGridConfig(
+        symbol="ETHTHB",
+        **{k: v for k, v in real_grid_bot.SYMBOL_DEFAULTS["ETHTHB"].items() if hasattr(RealGridConfig, k)},
+    )
     bot = RealGridBot(configs=[cfg])
     state = RealGridState(symbol="ETHTHB")
-    defaults = real_grid_bot.SYMBOL_DEFAULTS.get("ETHTHB", {})
+    defaults = real_grid_bot.SYMBOL_DEFAULTS["ETHTHB"]
+    base_spacing, base_min = defaults.get("grid_spacing_pct", 1.5), defaults.get("min_spacing_pct", 1.0)
     bot._apply_regime_adjustment(cfg, state, "low_vol")
     bot._apply_regime_adjustment(cfg, state, "high_vol")
-    assert cfg.grid_spacing_pct == pytest.approx(defaults.get("grid_spacing_pct", 1.5) * 1.5)
-    floor = max(real_grid_bot.MIN_PROFITABLE_SPACING_PCT, defaults.get("min_spacing_pct", 1.0))
-    assert cfg.min_spacing_pct == pytest.approx(floor * 1.5)
+    assert cfg.grid_spacing_pct == pytest.approx(base_spacing * 1.5)
+    floor = max(real_grid_bot.MIN_PROFITABLE_SPACING_PCT, base_min)
+    assert cfg.min_spacing_pct == pytest.approx(min(floor * 1.5, max(floor, cfg.max_spacing_pct)))
     bot._apply_regime_adjustment(cfg, state, "normal")
-    assert cfg.min_spacing_pct == pytest.approx(defaults.get("min_spacing_pct", 1.0))
+    assert cfg.min_spacing_pct == pytest.approx(base_min)
 
 
 @pytest.mark.parametrize("symbol", ["BNBTHB", "ETHTHB"])
@@ -173,3 +180,71 @@ def test_unknown_symbol_stale_threshold_does_not_compound():
     for _ in range(4):
         bot._apply_regime_adjustment(cfg, state, "high_vol")
     assert cfg.stale_threshold_pct == pytest.approx(RealGridConfig.stale_threshold_pct * 1.5)
+
+
+def test_user_set_stale_threshold_survives_regime_ticks():
+    cfg = _cfg_for("BNBTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="BNBTHB")
+    bot._apply_regime_adjustment(cfg, state, "normal")
+    assert bot.update_config("BNBTHB", stale_threshold_pct=1.2, grid_spacing_pct=1.0)
+    bot._apply_regime_adjustment(cfg, state, "normal")
+    assert cfg.stale_threshold_pct == pytest.approx(1.2)
+    assert cfg.grid_spacing_pct == pytest.approx(1.0)
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.stale_threshold_pct == pytest.approx(1.8)
+    assert cfg.grid_spacing_pct == pytest.approx(1.5)
+    bot._apply_regime_adjustment(cfg, state, "normal")
+    assert cfg.stale_threshold_pct == pytest.approx(1.2)
+
+
+@pytest.mark.parametrize("symbol", ["ASTERTHB", "ETHTHB"])
+def test_low_vol_does_not_depend_on_the_previous_regime(symbol):
+    a = _cfg_for(symbol)
+    b = _cfg_for(symbol)
+    bot = RealGridBot(configs=[a, b])
+    sa, sb = RealGridState(symbol=symbol), RealGridState(symbol=symbol)
+    bot._apply_regime_adjustment(a, sa, "normal")
+    bot._apply_regime_adjustment(a, sa, "low_vol")
+    bot._apply_regime_adjustment(b, sb, "high_vol")
+    bot._apply_regime_adjustment(b, sb, "low_vol")
+    for key in ("grid_spacing_pct", "min_spacing_pct", "grid_levels", "stale_threshold_pct"):
+        assert getattr(a, key) == pytest.approx(getattr(b, key)), key
+
+
+def test_high_vol_floor_respects_the_atr_ceiling():
+    cfg = _cfg_for("ETHTHB")
+    cfg.max_spacing_pct = 1.2
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="ETHTHB")
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.min_spacing_pct <= max(1.2, real_grid_bot.MIN_PROFITABLE_SPACING_PCT) + 1e-9
+
+
+@pytest.mark.asyncio
+async def test_sub_baht_sell_is_not_cancelled_by_rounding():
+    """ASTERTHB trades near 20 THB: integer-rounded bounds cut a fresh SELL."""
+    cfg = _cfg_for("ASTERTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="ASTERTHB")
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    price = 20.10
+    sell = round(price * (1 + bot._apply_fee_floor(cfg, cfg.grid_spacing_pct) / 100.0), 2)
+    state.active_sells = {sell: "sell-1"}
+    state.order_times = {"sell-1": real_grid_bot.time.time()}
+    bot._cancel_order = AsyncMock(return_value=True)
+    await bot._cancel_stale_orders(cfg, state, price)
+    bot._cancel_order.assert_not_awaited()
+
+
+@pytest.mark.parametrize("symbol", sorted(real_grid_bot.SYMBOL_DEFAULTS))
+def test_normal_regime_matches_the_previous_reset_values(symbol):
+    """normal must keep resetting to the values it always used, so the
+    regime refactor does not change trading in normal conditions."""
+    defaults = real_grid_bot.SYMBOL_DEFAULTS[symbol]
+    cfg = _cfg_for(symbol)
+    bot = RealGridBot(configs=[cfg])
+    bot._apply_regime_adjustment(cfg, RealGridState(symbol=symbol), "normal")
+    assert cfg.grid_levels == defaults.get("grid_levels", 2)
+    assert cfg.grid_spacing_pct == pytest.approx(defaults.get("grid_spacing_pct", 1.5))
+    assert cfg.min_spacing_pct == pytest.approx(defaults.get("min_spacing_pct", 1.0))
