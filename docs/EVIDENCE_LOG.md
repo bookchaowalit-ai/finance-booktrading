@@ -41,9 +41,11 @@ Notes: [what changed, why, what to watch]
   - a cancelled BUY whose final fill is unknown is recorded in `_unresolved_cancels`, so sync waits for the real outcome instead of assuming a full fill
   - the stale check uses the distance each open order was placed at (x1.25), not the latest computed spacing, so a shrinking ATR spacing does not cancel a deep open order; pending re-grids and these distances are saved with the Redis state
 - LIMIT orders with a non-positive or non-finite price are refused before reaching the Go backend (which would treat price <= 0 as MARKET)
-- **Open before starting RealGrid from main (review round 8, 2026-11-29, escalated to owner):** eight review rounds each found new interactions between the regime re-grid and order reconciliation. Still open:
+- **Open before starting RealGrid from main (review rounds 8-9, 2026-11-29, escalated to owner):** nine review rounds each found new interactions between the regime re-grid and order reconciliation. Still open:
   - [P1] a re-grid cancel whose response times out but did cancel is not recorded as unresolved, so sync can later assume a full fill
   - [P1] `_handle_bear_market` drops a tracked BUY whose final fill is still unknown, so a partial fill can miss its lot
+  - [P1] (round 9) the re-grid cancels every tracked BUY, including ones imported by sync that RealGrid did not place; it should cancel only its own grid orders
+  - [P2] (round 9) `grid_levels` has no upper limit at the API, and lowering it does not cancel the BUYs above the new count
   - [P2] `state.regime` is not saved to Redis, so a restart in high_vol forgets the switch; order distances are keyed by price, not order id, and are not pruned on fills or the daily rebalance; `min_spacing_pct` / `grid_spacing_pct` from the API are not validated before they become the regime base
 - Decision: **WAIT** — nothing to deploy: the owner confirmed on 2026-11-29 that RealGrid is not running anywhere. The change takes effect the next time the bot is started from main
 - Deploy path not usable yet: the repository has no `PRODUCTION_HOST` / `PRODUCTION_USER` / `SSH_PRIVATE_KEY` secrets and `deploy_production` has never run; its script ends with `docker system prune -af --volumes`, which deletes every unused Docker volume on the host — review that before the first real deploy
