@@ -28,7 +28,8 @@ Notes: [what changed, why, what to watch]
 - Reported alongside: cash bankroll, `deployed_usdc` (stakes in open positions) and `drawdown_basis: mark_to_market_equity`; `state.py`, `scripts/monitor.py` and the command-center capital block use the same basis; older Redis state is valued from its saved positions with the cash peak as the equity peak
 - Limit unchanged (5%); an active kill switch stays active (no automatic reset)
 - Review fixes: drawdown is evaluated once after the whole price snapshot (a close mid-loop no longer mixes new and old prices); no position is opened in a scan after the update trips the switch; a restored equity peak is never below the restored equity; RealGrid re-checks the BUY slot right before the POST and applies a restored regime before the first stale check
-- Tests: `strategy/tests/test_paper_mtm_drawdown.py` (10); full strategy suite 970 passed
+- Second review round: no new entries while a held market has no price in the scan; legacy `status: closed` positions restore as resolved (not counted in equity twice); RealGrid places no new BUY before its first successful open-orders sync (SELL exits unaffected) and applies the regime to a new base at once when the config changes
+- Tests: `strategy/tests/test_paper_mtm_drawdown.py` (12); full strategy suite 975 passed
 - Post-mortem action 3 closed (`docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`)
 - Decision: **WAIT** — bot not running, nothing deployed
 

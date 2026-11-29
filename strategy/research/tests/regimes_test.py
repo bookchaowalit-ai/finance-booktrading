@@ -56,6 +56,14 @@ class TrendLabelTest(unittest.TestCase):
         labels = label_bars(bars_from_closes(closes), CFG)
         self.assertEqual(labels[-1], "crash")
 
+    def test_exact_threshold_moves_are_labelled(self):
+        crash = label_bars(bars_from_closes([100.0] * 10 + [80.0]), CFG)
+        self.assertEqual(crash[-1], "crash")
+        bear = label_bars(bars_from_closes([100.0] * 10 + [90.0]), CFG)
+        self.assertEqual(bear[-1], "bear")
+        bull = label_bars(bars_from_closes([100.0] * 10 + [110.0]), CFG)
+        self.assertEqual(bull[-1], "bull")
+
     def test_labels_never_look_ahead(self):
         closes = [100.0 * 1.01**i for i in range(30)]
         full = label_bars(bars_from_closes(closes), CFG)

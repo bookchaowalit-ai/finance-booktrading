@@ -60,13 +60,14 @@ def label_bars(bars: Sequence[Bar], cfg: RegimeConfig | None = None) -> list[str
             labels.append(None)
             continue
         high = closes[highs[0]]
-        drawdown = (1.0 - close / high) * 100.0 if high > 0 else 0.0
-        ret = (close / closes[i - n] - 1.0) * 100.0 if closes[i - n] > 0 else 0.0
-        if drawdown >= cfg.crash_drawdown_pct:
+        base = closes[i - n]
+        # Compare price differences with the thresholds directly: dividing
+        # first put exact-threshold moves (100 -> 80, 100 -> 90) just below.
+        if high > 0 and (high - close) * 100.0 >= cfg.crash_drawdown_pct * high - 1e-9 * high:
             labels.append("crash")
-        elif ret >= cfg.trend_pct:
+        elif base > 0 and (close - base) * 100.0 >= cfg.trend_pct * base - 1e-9 * base:
             labels.append("bull")
-        elif ret <= -cfg.trend_pct:
+        elif base > 0 and (base - close) * 100.0 >= cfg.trend_pct * base - 1e-9 * base:
             labels.append("bear")
         else:
             labels.append("range")

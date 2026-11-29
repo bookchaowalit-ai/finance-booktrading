@@ -173,3 +173,23 @@ async def test_restored_peak_is_at_least_the_restored_equity():
     assert await bot._restore_state()
     assert bot.peak_equity == pytest.approx(max(100.0, bot.equity()))
     assert bot.peak_equity == pytest.approx(90.0 + 22.0)
+
+
+@pytest.mark.asyncio
+async def test_no_entries_while_a_held_position_has_no_price():
+    bot = _bot()
+    bot.positions["p"] = _pos("p")
+    await bot._update_positions([])  # held market missing from the scan
+    assert bot._unpriced_positions == 1
+
+
+def test_legacy_closed_status_counts_as_resolved():
+    p = PaperPosition.from_dict({**_pos("x").to_dict(), "status": "closed"} | {})
+    d = _pos("x").to_dict()
+    d.pop("resolved", None)
+    d["status"] = "closed"
+    assert PaperPosition.from_dict(d).resolved is True
+    bot = _bot(bankroll=94.0)
+    bot.positions["x"] = PaperPosition.from_dict(d)
+    assert bot.equity() == pytest.approx(94.0)
+    assert p is not None

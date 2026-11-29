@@ -38,6 +38,7 @@ def _bot(cfg, owned=("b1", "b2", "old-buy")):
     bot.states[cfg.symbol] = state
     bot._place_grid_order = AsyncMock()
     bot._owned(cfg.symbol).update(owned)  # orders RealGrid placed itself
+    bot._last_sync_ok[cfg.symbol] = 0.0  # one (old) successful sync: BUYs allowed
     return bot, state
 
 
@@ -806,3 +807,34 @@ async def test_restored_regime_is_applied_before_the_first_stale_check():
     bot._redis = R()
     assert await bot._load_state("SOLTHB")
     assert cfg.stale_threshold_pct == pytest.approx(base_stale * 1.5)
+
+
+# ── review: second mark-to-market round ────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_no_new_buy_before_the_first_successful_sync():
+    cfg = _cfg_for("BNBTHB", buy_only=True)
+    bot, state = _bot(cfg)
+    del bot._last_sync_ok[cfg.symbol]  # e.g. restart without Redis, open-orders 502
+    await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
+    bot._place_grid_order.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sells_are_still_placed_before_the_first_sync():
+    cfg = _cfg_for("BNBTHB", buy_only=False)
+    bot, state = _bot(cfg)
+    del bot._last_sync_ok[cfg.symbol]
+    await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
+    assert [c.args[2] for c in bot._place_grid_order.await_args_list] == ["SELL"]
+
+
+def test_lowering_grid_levels_applies_the_regime_cap_at_once():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg)
+    bot.update_config("BNBTHB", grid_levels=4)  # operator base
+    bot._apply_regime_adjustment(cfg, state, "high_vol")  # 4 -> 3
+    assert cfg.grid_levels == 3
+    bot.update_config("BNBTHB", grid_levels=3)  # high_vol -> 2, immediately
+    assert cfg.grid_levels == 2

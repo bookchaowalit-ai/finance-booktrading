@@ -1442,6 +1442,10 @@ class RealGridBot:
                         if key in REGIME_BASE_KEYS:
                             self._regime_base_for(cfg)[key] = value
                         logger.info("[RealGrid %s] Config updated: %s = %s", symbol, key, value)
+                if state and state.regime != "extreme" and any(k in REGIME_BASE_KEYS for k in kwargs):
+                    # Apply the regime to the new base at once (not at the next
+                    # tick), so a placement in flight sees the effective cap.
+                    self._apply_regime_adjustment(cfg, state, state.regime)
                 return True
         return False
 
@@ -1842,7 +1846,12 @@ class RealGridBot:
         are below grid_levels. A POST's slot is released only once a
         successful open-orders sync after the grace period would have listed
         a live order."""
-        synced = self._last_sync_ok.get(cfg.symbol, 0.0)
+        if cfg.symbol not in self._last_sync_ok:
+            # Until one open-orders sync succeeds the bot does not know which
+            # BUYs are already on the book (e.g. Redis state lost): no new
+            # BUY. SELLs (exits) are not affected.
+            return False
+        synced = self._last_sync_ok[cfg.symbol]
         pending_buys = sum(
             1
             for u in self._uncertain_submissions

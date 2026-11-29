@@ -159,7 +159,12 @@ class PaperPosition:
 
     @classmethod
     def from_dict(cls, data: Dict) -> "PaperPosition":
-        return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
+        fields = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        # Legacy state marked closed positions with status only; treat them as
+        # resolved, like the API reader, so equity does not count them twice.
+        if "resolved" not in data and data.get("status") in ("resolved", "closed"):
+            fields["resolved"] = True
+        return cls(**fields)
 
 
 @dataclass
@@ -515,6 +520,12 @@ class PolymarketPaperBot:
             # The price update above can trip the kill switch (drawdown on
             # open positions): never open a position after it.
             if self._kill_switch_active:
+                break
+            if getattr(self, "_unpriced_positions", 0):
+                logger.warning(
+                    "%d held position(s) have no price in this scan: no new entries until they are valued",
+                    self._unpriced_positions,
+                )
                 break
             if opp["confidence"] >= MIN_ENTRY_CONFIDENCE:
                 # Check diversity cap: don't over-concentrate on one signal type
@@ -1114,7 +1125,12 @@ class PolymarketPaperBot:
                         if pos.market_id == mid and not pos.resolved:
                             await self._resolve_position(pos, market)
 
-        # Update prices for open positions
+        # Update prices for open positions. A held market missing from this
+        # scan (e.g. closed, filtered out) keeps a stale price: count it so no
+        # new position is opened on an equity that is not fully valued.
+        self._unpriced_positions = sum(
+            1 for pos in self.positions.values() if not pos.resolved and pos.market_id not in price_map
+        )
         for pos in self.positions.values():
             if pos.resolved:
                 continue
