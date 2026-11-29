@@ -1331,8 +1331,8 @@ class RealGridBot:
                 for key, value in kwargs.items():
                     if hasattr(cfg, key):
                         setattr(cfg, key, value)
-                        if key in REGIME_BASE_KEYS and symbol in self._regime_base:
-                            self._regime_base[symbol][key] = value
+                        if key in REGIME_BASE_KEYS:
+                            self._regime_base_for(cfg)[key] = value
                         logger.info("[RealGrid %s] Config updated: %s = %s", symbol, key, value)
                 return True
         return False
@@ -2219,6 +2219,25 @@ class RealGridBot:
             logger.debug("[%s] Regime detection failed: %s", cfg.symbol, e)
             return "normal"
 
+    def _regime_base_for(self, cfg: RealGridConfig) -> Dict[str, float]:
+        """Base values the regime adjustment derives from, created on first use.
+
+        Same values the normal regime has always reset to (symbol defaults
+        with the historical 2 / 1.5% / 1.0% fallbacks); the stale threshold
+        keeps the configured value. update_config replaces any of them with
+        the operator's value, before or after the first regime tick.
+        """
+        base = self._regime_base.get(cfg.symbol)
+        if base is None:
+            defaults = SYMBOL_DEFAULTS.get(cfg.symbol, {})
+            base = self._regime_base[cfg.symbol] = {
+                "grid_levels": defaults.get("grid_levels", 2),
+                "grid_spacing_pct": defaults.get("grid_spacing_pct", 1.5),
+                "min_spacing_pct": defaults.get("min_spacing_pct", 1.0),
+                "stale_threshold_pct": defaults.get("stale_threshold_pct", cfg.stale_threshold_pct),
+            }
+        return base
+
     def _apply_regime_adjustment(self, cfg: RealGridConfig, state: RealGridState, regime: str):
         """Adjust grid parameters based on detected market regime.
 
@@ -2234,19 +2253,7 @@ class RealGridBot:
         previous regime and repeated ticks do not compound.
         """
         state.regime = regime
-        base = self._regime_base.get(cfg.symbol)
-        if base is None:
-            # Same values the normal regime has always reset to (symbol
-            # defaults with the historical 2 / 1.5% / 1.0% fallbacks); the
-            # stale threshold keeps the configured value. update_config
-            # replaces any of them with the operator's value.
-            defaults = SYMBOL_DEFAULTS.get(cfg.symbol, {})
-            base = self._regime_base[cfg.symbol] = {
-                "grid_levels": defaults.get("grid_levels", 2),
-                "grid_spacing_pct": defaults.get("grid_spacing_pct", 1.5),
-                "min_spacing_pct": defaults.get("min_spacing_pct", 1.0),
-                "stale_threshold_pct": defaults.get("stale_threshold_pct", cfg.stale_threshold_pct),
-            }
+        base = self._regime_base_for(cfg)
         base_levels = int(base["grid_levels"])
         base_floor = max(MIN_PROFITABLE_SPACING_PCT, base["min_spacing_pct"])
 

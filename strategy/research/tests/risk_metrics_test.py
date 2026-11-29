@@ -228,6 +228,13 @@ class StressTest(unittest.TestCase):
         out = stress_test(bars, self._cfg("spot", 1), funding=None, at_fraction=1.0)
         self.assertTrue(out["in_position"])
 
+    def test_flash_crash_flags_a_window_that_ends_before_recovery(self):
+        out = stress_test(self._trend_bars(30), self._cfg("spot", 1), funding=None, at_fraction=0.9)
+        flash = {s["scenario"]: s for s in out["scenarios"]}["flash_-30pct_24h"]
+        self.assertFalse(flash["recovery_observed"])
+        crash = {s["scenario"]: s for s in out["scenarios"]}["crash_-20pct"]
+        self.assertIsNone(crash["recovery_observed"])
+
     def test_too_short_window(self):
         self.assertIsNone(stress_test(self._trend_bars(3), self._cfg(), None))
 

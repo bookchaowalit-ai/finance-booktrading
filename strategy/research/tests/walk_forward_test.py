@@ -425,6 +425,15 @@ class SignificanceInReportTest(unittest.TestCase):
         report = run_walk_forward(bars, wf, RiskGateConfig(), mode="fixed", grid=grid)
         self.assertIsNotNone(report["baseline"]["var_cvar"])
 
+    def test_nan_in_a_skipped_window_still_invalidates_significance(self):
+        from walk_forward import _significance
+
+        rows = [{"metrics": {"total_return_pct": 1.0 + 0.1 * i}} for i in range(24)]
+        rows[-1]["metrics"]["total_return_pct"] = float("nan")
+        sig = _significance(rows, 2, 12)  # stride 2 skips the last window
+        self.assertFalse(sig["valid"])
+        self.assertIsNone(sig["p_value"])
+
     def test_json_report_is_strict_json(self):
         import json
 

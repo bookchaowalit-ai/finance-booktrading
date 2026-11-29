@@ -272,24 +272,28 @@
         "base_max_drawdown_pct": 6.068389490967834,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.692677345534335,
             "max_drawdown_pct": 25.575367198971765,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.431668266330803,
             "max_drawdown_pct": 38.74280497257262,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.904826452578554,
             "max_drawdown_pct": 33.80526575715492,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 39.413117223293106,
             "max_drawdown_pct": 4.186209440362376,

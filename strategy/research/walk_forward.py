@@ -272,6 +272,17 @@ def independent_returns(rows: list[dict], stride: int) -> list[float]:
     return window_returns(rows[::stride])
 
 
+def _significance(rows: list[dict], stride: int, windows_per_year: float) -> dict:
+    """Significance of the non-overlapping windows, invalid if ANY window's
+    return is non-finite (also those skipped by the stride)."""
+    rets = independent_returns(rows, stride)
+    if all(math.isfinite(r) for r in window_returns(rows)):
+        return summarize(rets, windows_per_year)
+    bad = summarize([math.nan], windows_per_year)
+    bad["n"] = len(rets)
+    return bad
+
+
 def aggregate_window_rows(
     rows: list[dict], test_bars: int, bar_interval_ms: float, stride: int = 1
 ) -> dict:
@@ -301,7 +312,7 @@ def aggregate_window_rows(
         # Non-overlapping window returns are the samples: with few windows,
         # p-values and intervals are wide by design (CR-10-03 / CR-10-04).
         "significance_window_stride": stride,
-        "significance": summarize(independent_returns(rows, stride), windows_per_year),
+        "significance": _significance(rows, stride, windows_per_year),
     }
 
 
@@ -693,7 +704,9 @@ def render_markdown(report: dict) -> str:
             continue
         by = {s["scenario"]: s for s in st["scenarios"]}
         cells = [
-            _fmt_pct(by[k]["return_pct"]) if k in by else "-"
+            (_fmt_pct(by[k]["return_pct"]) + (" (no recovery in window)" if by[k].get("recovery_observed") is False else ""))
+            if k in by
+            else "-"
             for k in ("crash_-20pct", "crash_-35pct", "flash_-30pct_24h", "pump_+30pct")
         ]
         liq = sum(s["liquidations"] for s in st["scenarios"])

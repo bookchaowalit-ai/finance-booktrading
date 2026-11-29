@@ -237,24 +237,28 @@
         "base_max_drawdown_pct": 5.55624274562872,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.635509060138887,
             "max_drawdown_pct": 24.55380820344549,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.42327213994689,
             "max_drawdown_pct": 37.93696927098023,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.382423137419753,
             "max_drawdown_pct": 32.469904729226236,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 38.15766241745464,
             "max_drawdown_pct": 5.615408121407831,
@@ -378,24 +382,28 @@
         "base_max_drawdown_pct": 5.58606517667478,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.739063912972885,
             "max_drawdown_pct": 24.58104622547457,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.5084090715528,
             "max_drawdown_pct": 37.95933155523203,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.489564041331235,
             "max_drawdown_pct": 32.50737513432603,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 37.92890979499084,
             "max_drawdown_pct": 5.646205300441201,
@@ -519,24 +527,28 @@
         "base_max_drawdown_pct": 10.871760851529519,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -35.35712169317876,
             "max_drawdown_pct": 46.68317131932328,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -66.98744456016065,
             "max_drawdown_pct": 72.77155954685384,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -54.99950876065004,
             "max_drawdown_pct": 62.88402458555844,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 79.0029271848806,
             "max_drawdown_pct": 10.003083189682378,
@@ -661,24 +673,28 @@
         "base_max_drawdown_pct": 15.874483185414118,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -55.70589148690954,
             "max_drawdown_pct": 66.57960896634025,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.31248967264574,
             "max_drawdown_pct": 100.23626558443408,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -88.53356847798523,
             "max_drawdown_pct": 91.3484515640909,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 123.07446947242747,
             "max_drawdown_pct": 13.700611065897359,
@@ -804,24 +820,28 @@
         "base_max_drawdown_pct": 25.094719618355594,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.65511578299171,
             "max_drawdown_pct": 100.42013903261544,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.60040093514826,
             "max_drawdown_pct": 100.38504929147432,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.61863921776273,
             "max_drawdown_pct": 100.3967458718547,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 219.54561603809643,
             "max_drawdown_pct": 20.0434597497319,
@@ -947,24 +967,28 @@
         "base_max_drawdown_pct": 5.55624274562872,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.635509060138887,
             "max_drawdown_pct": 24.55380820344549,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.42327213994689,
             "max_drawdown_pct": 37.93696927098023,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.382423137419753,
             "max_drawdown_pct": 32.469904729226236,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 38.15766241745464,
             "max_drawdown_pct": 5.615408121407831,
@@ -1088,24 +1112,28 @@
         "base_max_drawdown_pct": 8.385077021161793,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -20.607764743129643,
             "max_drawdown_pct": 28.165090068634836,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.93881882084053,
             "max_drawdown_pct": 40.22716472699571,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -59.550069980095046,
             "max_drawdown_pct": 63.40048783979232,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.926504782188346,
             "max_drawdown_pct": 7.64499135975493,
@@ -1232,24 +1260,28 @@
         "base_max_drawdown_pct": 16.12192278654658,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -41.35857020529771,
             "max_drawdown_pct": 51.77006436922963,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -69.33147619613098,
             "max_drawdown_pct": 74.77652004513406,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -95.16252354906534,
             "max_drawdown_pct": 96.02139343019527,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 68.55474583181093,
             "max_drawdown_pct": 13.831468565355234,
@@ -1376,24 +1408,28 @@
         "base_max_drawdown_pct": 23.259782049451513,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -61.862056398215024,
             "max_drawdown_pct": 71.36684487310211,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.30449839173163,
             "max_drawdown_pct": 100.22908474559935,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03643979794556,
             "max_drawdown_pct": 100.02741492917113,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 103.45055778211774,
             "max_drawdown_pct": 19.441805103702457,
@@ -1520,24 +1556,28 @@
         "base_max_drawdown_pct": 35.91463479511074,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.62555589167115,
             "max_drawdown_pct": 100.39729089306817,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.57330986689357,
             "max_drawdown_pct": 100.36410941381186,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.59072520848609,
             "max_drawdown_pct": 100.3751699068973,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 172.37753430007956,
             "max_drawdown_pct": 30.103126773953075,
@@ -1664,24 +1704,28 @@
         "base_max_drawdown_pct": 5.917686225215895,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -18.473480734151682,
             "max_drawdown_pct": 23.367217706553316,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.94019506717709,
             "max_drawdown_pct": 36.96554840885066,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -28.076883167265688,
             "max_drawdown_pct": 32.39416322759762,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 32.220467101245575,
             "max_drawdown_pct": 3.5826476660068733,
@@ -1807,24 +1851,28 @@
         "base_max_drawdown_pct": 5.94722375819221,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -18.549129451194947,
             "max_drawdown_pct": 23.385083302940924,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.00010508575749,
             "max_drawdown_pct": 36.978066250493754,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -28.14005321315759,
             "max_drawdown_pct": 32.4065685261138,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 32.085701061353554,
             "max_drawdown_pct": 3.602953911550879,
@@ -1950,24 +1998,28 @@
         "base_max_drawdown_pct": 11.515817304492483,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -37.95563282304638,
             "max_drawdown_pct": 44.99012632195951,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -68.30367092611223,
             "max_drawdown_pct": 71.89735123835975,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -58.01693438460952,
             "max_drawdown_pct": 62.7769088282784,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 65.5593410698605,
             "max_drawdown_pct": 6.443604600777304,
@@ -2094,24 +2146,28 @@
         "base_max_drawdown_pct": 16.73986560949071,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -58.161068662881355,
             "max_drawdown_pct": 64.96643651462176,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.2813596975535,
             "max_drawdown_pct": 100.23559475616248,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -89.57039585304011,
             "max_drawdown_pct": 91.26683719367085,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 100.35775646479395,
             "max_drawdown_pct": 8.87988803019578,
@@ -2238,24 +2294,28 @@
         "base_max_drawdown_pct": 26.269304218556826,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.55422593822539,
             "max_drawdown_pct": 100.41615005877647,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.50805458689165,
             "max_drawdown_pct": 100.3814815071153,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.52344503733623,
             "max_drawdown_pct": 100.39303769100233,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 173.66420471157858,
             "max_drawdown_pct": 13.099840059959853,
@@ -2382,24 +2442,28 @@
         "base_max_drawdown_pct": 5.917686225215895,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -18.473480734151682,
             "max_drawdown_pct": 23.367217706553316,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.94019506717709,
             "max_drawdown_pct": 36.96554840885066,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -28.076883167265688,
             "max_drawdown_pct": 32.39416322759762,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 32.220467101245575,
             "max_drawdown_pct": 3.5826476660068733,
@@ -2525,24 +2589,28 @@
         "base_max_drawdown_pct": 8.632245974402657,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -20.956529543524095,
             "max_drawdown_pct": 24.629305931934933,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -35.071206494118414,
             "max_drawdown_pct": 38.10875764779997,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -59.207069258213465,
             "max_drawdown_pct": 61.10252389826512,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 26.50388754339317,
             "max_drawdown_pct": 6.047100035287483,
@@ -2669,24 +2737,28 @@
         "base_max_drawdown_pct": 16.570331424677388,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -41.632755751822096,
             "max_drawdown_pct": 46.810356011067014,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -70.26493488875698,
             "max_drawdown_pct": 72.90358489961257,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -92.83517650782099,
             "max_drawdown_pct": 93.47074860735023,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 51.697028987394035,
             "max_drawdown_pct": 11.646105378060938,
@@ -2813,24 +2885,28 @@
         "base_max_drawdown_pct": 23.873411534305582,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -61.88753537607128,
             "max_drawdown_pct": 66.73594869411939,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.254139743076,
             "max_drawdown_pct": 100.2218097815494,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03199867131359,
             "max_drawdown_pct": 100.02792801396598,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 75.43990888882526,
             "max_drawdown_pct": 16.84349629502799,
@@ -2957,24 +3033,28 @@
         "base_max_drawdown_pct": 36.779095218034875,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.46659749073858,
             "max_drawdown_pct": 100.37578662240128,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.42772627380255,
             "max_drawdown_pct": 100.34448066038699,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.44068334611455,
             "max_drawdown_pct": 100.35491598105841,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 118.11745290178214,
             "max_drawdown_pct": 26.187969976075287,
@@ -3101,24 +3181,28 @@
         "base_max_drawdown_pct": 4.804447933920966,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.914439534475623,
             "max_drawdown_pct": 22.569090427908144,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.15977538363649,
             "max_drawdown_pct": 36.232605458002304,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.606866913365778,
             "max_drawdown_pct": 31.10862331109515,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.76059672199656,
             "max_drawdown_pct": 2.9361615147432807,
@@ -3243,24 +3327,28 @@
         "base_max_drawdown_pct": 4.820412394924512,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.985127019932712,
             "max_drawdown_pct": 22.581969211810783,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.220777016156724,
             "max_drawdown_pct": 36.242367275873676,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.67814114314616,
             "max_drawdown_pct": 31.116526465217685,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.626819450188194,
             "max_drawdown_pct": 2.9376450122498508,
@@ -3385,24 +3473,28 @@
         "base_max_drawdown_pct": 9.40885564099486,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -37.008746246723014,
             "max_drawdown_pct": 43.7808539111492,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -67.42166383208243,
             "max_drawdown_pct": 71.1259231990348,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -56.16368520220305,
             "max_drawdown_pct": 61.24440756389051,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 69.571873580633,
             "max_drawdown_pct": 4.751567775744092,
@@ -3527,24 +3619,28 @@
         "base_max_drawdown_pct": 13.78295048008453,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -57.040292988228956,
             "max_drawdown_pct": 63.6933615668166,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.30276709955707,
             "max_drawdown_pct": 100.25587827240234,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -88.55872048521603,
             "max_drawdown_pct": 90.46563517076625,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 107.87584853956585,
             "max_drawdown_pct": 5.98302396044644,
@@ -3670,24 +3766,28 @@
         "base_max_drawdown_pct": 21.949075931485005,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -99.9956750937554,
             "max_drawdown_pct": 99.99670843858036,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.54611127906874,
             "max_drawdown_pct": 100.4156295455559,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.56453263862993,
             "max_drawdown_pct": 100.42964951107645,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 191.71759549311034,
             "max_drawdown_pct": 8.480592729107512,
@@ -3813,24 +3913,28 @@
         "base_max_drawdown_pct": 4.804447933920966,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.914439534475623,
             "max_drawdown_pct": 22.569090427908144,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.15977538363649,
             "max_drawdown_pct": 36.232605458002304,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.606866913365778,
             "max_drawdown_pct": 31.10862331109515,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.76059672199656,
             "max_drawdown_pct": 2.9361615147432807,
@@ -3955,24 +4059,28 @@
         "base_max_drawdown_pct": 5.02996671105565,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.543023166479,
             "max_drawdown_pct": 21.746997401467823,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.279296058737486,
             "max_drawdown_pct": 36.0335833078859,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -56.67563473476047,
             "max_drawdown_pct": 58.88447772557299,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.053056196905374,
             "max_drawdown_pct": 4.52039621392007,
@@ -4098,24 +4206,28 @@
         "base_max_drawdown_pct": 9.856919514917715,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -36.370232884625565,
             "max_drawdown_pct": 42.60216293396955,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -67.49693379555077,
             "max_drawdown_pct": 70.93873448670914,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -91.69074791718906,
             "max_drawdown_pct": 92.50456006973947,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 68.02235221516486,
             "max_drawdown_pct": 8.771275891163203,
@@ -4242,24 +4354,28 @@
         "base_max_drawdown_pct": 14.493004037620185,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -56.42915837196594,
             "max_drawdown_pct": 62.585508985863655,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.30091144480726,
             "max_drawdown_pct": 100.26080266542819,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03954121878762,
             "max_drawdown_pct": 100.03427073124686,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 104.85571952184208,
             "max_drawdown_pct": 12.779207710479042,
@@ -4386,24 +4502,28 @@
         "base_max_drawdown_pct": 23.2339465053792,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -99.99558692161165,
             "max_drawdown_pct": 99.99655177947959,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.54024205072834,
             "max_drawdown_pct": 100.42896090566099,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.55846543018959,
             "max_drawdown_pct": 100.44343056300691,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 183.86062325287043,
             "max_drawdown_pct": 20.155780281692248,
@@ -4530,24 +4650,28 @@
         "base_max_drawdown_pct": 5.492031906563587,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -15.399958069233765,
             "max_drawdown_pct": 23.749961951434955,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.272400169723536,
             "max_drawdown_pct": 38.055797817053524,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.141480719747356,
             "max_drawdown_pct": 32.529998648822094,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 39.339574137025245,
             "max_drawdown_pct": 4.542708977239878,
@@ -4671,24 +4795,28 @@
         "base_max_drawdown_pct": 5.526370988925532,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -15.492521886635235,
             "max_drawdown_pct": 23.766259477881302,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.34754863391771,
             "max_drawdown_pct": 38.06899365014187,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.238938304107204,
             "max_drawdown_pct": 32.558449196208386,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 39.12749314612354,
             "max_drawdown_pct": 4.5688029215221135,
@@ -4812,24 +4940,28 @@
         "base_max_drawdown_pct": 10.584935105400941,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -33.38511158596689,
             "max_drawdown_pct": 45.48557137444853,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -66.82654030094923,
             "max_drawdown_pct": 72.85243218022795,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -54.690858839533306,
             "max_drawdown_pct": 62.92117271854551,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 81.90587125490063,
             "max_drawdown_pct": 8.057488812636084,
@@ -4954,24 +5086,28 @@
         "base_max_drawdown_pct": 15.24875929958435,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -53.64159926192583,
             "max_drawdown_pct": 65.41249737567848,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.31005545234603,
             "max_drawdown_pct": 100.23180800285401,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -88.41356530383018,
             "max_drawdown_pct": 91.35548608062378,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 128.25390450415685,
             "max_drawdown_pct": 11.003422683761674,
@@ -5096,24 +5232,28 @@
         "base_max_drawdown_pct": 23.607636110811775,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.64684735713412,
             "max_drawdown_pct": 100.40776790225239,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.59282308288766,
             "max_drawdown_pct": 100.37371138994354,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.61083117430314,
             "max_drawdown_pct": 100.38506356071315,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 231.24687598337513,
             "max_drawdown_pct": 17.187221242983938,
@@ -5238,24 +5378,28 @@
         "base_max_drawdown_pct": 5.492031906563587,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -15.399958069233765,
             "max_drawdown_pct": 23.749961951434955,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.272400169723536,
             "max_drawdown_pct": 38.055797817053524,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.141480719747356,
             "max_drawdown_pct": 32.529998648822094,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 39.339574137025245,
             "max_drawdown_pct": 4.542708977239878,
@@ -5379,24 +5523,28 @@
         "base_max_drawdown_pct": 7.51718593737232,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -18.227103922298816,
             "max_drawdown_pct": 25.930456107294287,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.6976798877773,
             "max_drawdown_pct": 39.9436384755891,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -59.42133030742687,
             "max_drawdown_pct": 63.24401237977839,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 36.126410627636815,
             "max_drawdown_pct": 6.423947922278049,
@@ -5523,24 +5671,28 @@
         "base_max_drawdown_pct": 14.514861316142666,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -37.68814232147049,
             "max_drawdown_pct": 48.66408751461574,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -69.09101360002046,
             "max_drawdown_pct": 74.53548842938737,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -95.37583600717609,
             "max_drawdown_pct": 96.19036108218184,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 73.99477841200988,
             "max_drawdown_pct": 12.375787881258294,
@@ -5667,24 +5819,28 @@
         "base_max_drawdown_pct": 21.02784741174911,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -58.1222720582143,
             "max_drawdown_pct": 68.50008878336821,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.29902127260588,
             "max_drawdown_pct": 100.22538582389313,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03578434254847,
             "max_drawdown_pct": 100.0269722734355,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 113.2549474979466,
             "max_drawdown_pct": 17.902026560703437,
@@ -5811,24 +5967,28 @@
         "base_max_drawdown_pct": 32.72634721926203,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.60809024009404,
             "max_drawdown_pct": 100.38659663852192,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.55730293527611,
             "max_drawdown_pct": 100.35430833651075,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.5742320368821,
             "max_drawdown_pct": 100.36507110384782,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 194.51707371200717,
             "max_drawdown_pct": 27.833807777851614,
@@ -5955,24 +6115,28 @@
         "base_max_drawdown_pct": 5.610812547695658,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -18.009028185726805,
             "max_drawdown_pct": 23.247071141733283,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.45576349036033,
             "max_drawdown_pct": 37.706982394091746,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -27.15109893602523,
             "max_drawdown_pct": 31.805095158137803,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.55996424545084,
             "max_drawdown_pct": 2.9361602190014326,
@@ -6098,24 +6262,28 @@
         "base_max_drawdown_pct": 5.6356313701480385,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -18.078056981171997,
             "max_drawdown_pct": 23.258418072784654,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.51178757064442,
             "max_drawdown_pct": 37.716191617076156,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -27.21132144597458,
             "max_drawdown_pct": 31.81413754622885,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.4308677783947,
             "max_drawdown_pct": 2.9456068341925707,
@@ -6241,24 +6409,28 @@
         "base_max_drawdown_pct": 10.906929984499724,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -37.23235135064085,
             "max_drawdown_pct": 44.80020557494691,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -68.78416886121319,
             "max_drawdown_pct": 72.5478411451407,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -56.921949597267954,
             "max_drawdown_pct": 62.11584187665499,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 68.64493591217911,
             "max_drawdown_pct": 5.338303288084472,
@@ -6384,24 +6556,28 @@
         "base_max_drawdown_pct": 15.848461355290572,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -57.423784052189106,
             "max_drawdown_pct": 64.77759571319662,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.28423051681811,
             "max_drawdown_pct": 100.23513790390123,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -89.15866557912088,
             "max_drawdown_pct": 91.03119299167601,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 105.60717814320535,
             "max_drawdown_pct": 7.436974567887841,
@@ -6528,24 +6704,28 @@
         "base_max_drawdown_pct": 24.85824712230134,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.56381198115525,
             "max_drawdown_pct": 100.41505737866486,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.51684203754083,
             "max_drawdown_pct": 100.3804798557951,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.53249868541229,
             "max_drawdown_pct": 100.39200569675168,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 184.61989501547285,
             "max_drawdown_pct": 11.3734806617813,
@@ -6672,24 +6852,28 @@
         "base_max_drawdown_pct": 5.610812547695658,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -18.009028185726805,
             "max_drawdown_pct": 23.247071141733283,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.45576349036033,
             "max_drawdown_pct": 37.706982394091746,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -27.15109893602523,
             "max_drawdown_pct": 31.805095158137803,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.55996424545084,
             "max_drawdown_pct": 2.9361602190014326,
@@ -6815,24 +6999,28 @@
         "base_max_drawdown_pct": 8.02643186303256,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -20.145540824743367,
             "max_drawdown_pct": 24.48694655035178,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -36.05602982140669,
             "max_drawdown_pct": 39.5324382914987,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -58.122922225596376,
             "max_drawdown_pct": 60.399631467625504,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 29.287492836764507,
             "max_drawdown_pct": 5.721419141959435,
@@ -6957,24 +7145,28 @@
         "base_max_drawdown_pct": 15.439816166272038,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -40.420508450675015,
             "max_drawdown_pct": 46.602363497823916,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -71.15710261921751,
             "max_drawdown_pct": 74.14978694919662,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -92.4231027398556,
             "max_drawdown_pct": 93.209267229537,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 58.18024533097677,
             "max_drawdown_pct": 11.03477109506999,
@@ -7101,24 +7293,28 @@
         "base_max_drawdown_pct": 22.29248642894194,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -60.68552255862226,
             "max_drawdown_pct": 66.53436660725566,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.25948197287968,
             "max_drawdown_pct": 100.2208786467877,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03267131012836,
             "max_drawdown_pct": 100.02781077502165,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 86.49780936486691,
             "max_drawdown_pct": 15.981936409516406,
@@ -7245,24 +7441,28 @@
         "base_max_drawdown_pct": 34.49523157530231,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.48344917553167,
             "max_drawdown_pct": 100.37340774670376,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.44317408157457,
             "max_drawdown_pct": 100.34229996362345,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.4565991128936,
             "max_drawdown_pct": 100.35266922465023,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 140.7359879669081,
             "max_drawdown_pct": 24.916944193148368,
@@ -7389,24 +7589,28 @@
         "base_max_drawdown_pct": 4.581779334990062,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.526952910331385,
             "max_drawdown_pct": 22.348777690894032,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.61914804949257,
             "max_drawdown_pct": 36.84166674594434,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.078052821394703,
             "max_drawdown_pct": 31.055300117961497,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 34.13601940806168,
             "max_drawdown_pct": 2.9361615147432842,
@@ -7531,24 +7735,28 @@
         "base_max_drawdown_pct": 4.597755584808773,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.59365744582173,
             "max_drawdown_pct": 22.357685072082827,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.67364692871929,
             "max_drawdown_pct": 36.84891255822188,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.145938681852353,
             "max_drawdown_pct": 31.063209389270746,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 34.00888635716721,
             "max_drawdown_pct": 2.93764501224984,
@@ -7673,24 +7881,28 @@
         "base_max_drawdown_pct": 8.974838481580035,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -36.41205454633014,
             "max_drawdown_pct": 43.45438136795847,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -67.85949771593619,
             "max_drawdown_pct": 71.67758733266648,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -55.53333031609227,
             "max_drawdown_pct": 61.18435384697357,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 70.52602364838351,
             "max_drawdown_pct": 4.751567775744085,
@@ -7815,24 +8027,28 @@
         "base_max_drawdown_pct": 13.14812442498333,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -56.434341811915175,
             "max_drawdown_pct": 63.376392031364006,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.3043803156364,
             "max_drawdown_pct": 100.25587827240233,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -88.31420901610763,
             "max_drawdown_pct": 90.44345253316082,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 109.60328466251453,
             "max_drawdown_pct": 5.983023960446431,
@@ -7958,24 +8174,28 @@
         "base_max_drawdown_pct": 20.94170816167234,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -99.99557478655655,
             "max_drawdown_pct": 99.9966603276983,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.55072752244223,
             "max_drawdown_pct": 100.4156295455559,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.5693045965661,
             "max_drawdown_pct": 100.42964951107646,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 195.6405431322522,
             "max_drawdown_pct": 8.480592729107506,
@@ -8101,24 +8321,28 @@
         "base_max_drawdown_pct": 4.581779334990062,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.526952910331385,
             "max_drawdown_pct": 22.348777690894032,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.61914804949257,
             "max_drawdown_pct": 36.84166674594434,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.078052821394703,
             "max_drawdown_pct": 31.055300117961497,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 34.13601940806168,
             "max_drawdown_pct": 2.9361615147432842,
@@ -8243,24 +8467,28 @@
         "base_max_drawdown_pct": 4.528026407263976,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.984686555297035,
             "max_drawdown_pct": 21.51302523448416,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.27341541106209,
             "max_drawdown_pct": 36.91323270965498,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -56.025382393469016,
             "max_drawdown_pct": 58.573614909804206,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 33.63260044688023,
             "max_drawdown_pct": 4.4646831417925545,
@@ -8385,24 +8613,28 @@
         "base_max_drawdown_pct": 8.889176348066092,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -35.509872970701,
             "max_drawdown_pct": 42.25808303560558,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -68.4476568550135,
             "max_drawdown_pct": 71.74927602356604,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -91.41737141934847,
             "max_drawdown_pct": 92.36509451506669,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 69.47908420439902,
             "max_drawdown_pct": 8.663698549858424,
@@ -8528,24 +8760,28 @@
         "base_max_drawdown_pct": 13.09403626871417,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -55.546510166532116,
             "max_drawdown_pct": 62.24825271319966,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.30426458282862,
             "max_drawdown_pct": 100.2608026654282,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03998183733643,
             "max_drawdown_pct": 100.03427073124685,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 107.50857276762846,
             "max_drawdown_pct": 12.623372024604224,
@@ -8672,24 +8908,28 @@
         "base_max_drawdown_pct": 21.0706980869482,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -99.99543812662036,
             "max_drawdown_pct": 99.99649972241167,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.55015177051587,
             "max_drawdown_pct": 100.42896090566099,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.56870942344547,
             "max_drawdown_pct": 100.44343056300691,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 189.9449553497849,
             "max_drawdown_pct": 19.913418453271262,
@@ -8816,24 +9056,28 @@
         "base_max_drawdown_pct": 6.068389490967834,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.692677345534335,
             "max_drawdown_pct": 25.575367198971765,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.431668266330803,
             "max_drawdown_pct": 38.74280497257262,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.904826452578554,
             "max_drawdown_pct": 33.80526575715492,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 39.413117223293106,
             "max_drawdown_pct": 4.186209440362376,
@@ -8957,24 +9201,28 @@
         "base_max_drawdown_pct": 6.100716292842285,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.78851152846591,
             "max_drawdown_pct": 25.586122484177952,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.50637865069986,
             "max_drawdown_pct": 38.747929602947664,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.003157740385596,
             "max_drawdown_pct": 33.826541771954496,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 39.187780560413565,
             "max_drawdown_pct": 4.2064377696049,
@@ -9098,24 +9346,28 @@
         "base_max_drawdown_pct": 11.360708165362317,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -35.56402792738028,
             "max_drawdown_pct": 47.886344249936684,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -67.05149806115563,
             "max_drawdown_pct": 73.3523553336623,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -55.70491807902849,
             "max_drawdown_pct": 64.17562152940276,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 81.66558240885493,
             "max_drawdown_pct": 7.371762240173322,
@@ -9240,24 +9492,28 @@
         "base_max_drawdown_pct": 15.993777451024274,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -56.03309481585019,
             "max_drawdown_pct": 67.54434417417326,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.305846796573,
             "max_drawdown_pct": 100.22577114134891,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -88.83040061011344,
             "max_drawdown_pct": 91.75478301253712,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 127.15606911759556,
             "max_drawdown_pct": 10.026800709428793,
@@ -9382,24 +9638,28 @@
         "base_max_drawdown_pct": 23.916533686228373,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.627935948299,
             "max_drawdown_pct": 100.39464853181894,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.5754911427263,
             "max_drawdown_pct": 100.36168774087064,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.59297274458385,
             "max_drawdown_pct": 100.37267467118673,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 226.06406038299193,
             "max_drawdown_pct": 15.735785303273644,
@@ -9525,24 +9785,28 @@
         "base_max_drawdown_pct": 6.068389490967834,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.692677345534335,
             "max_drawdown_pct": 25.575367198971765,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -31.431668266330803,
             "max_drawdown_pct": 38.74280497257262,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -25.904826452578554,
             "max_drawdown_pct": 33.80526575715492,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 39.413117223293106,
             "max_drawdown_pct": 4.186209440362376,
@@ -9666,24 +9930,28 @@
         "base_max_drawdown_pct": 8.516114899125606,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -21.062369719751818,
             "max_drawdown_pct": 29.547189043086547,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -34.36872483102784,
             "max_drawdown_pct": 41.42327549072929,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -60.99750087167896,
             "max_drawdown_pct": 65.18978732729516,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 35.875086588173644,
             "max_drawdown_pct": 6.896339788315641,
@@ -9807,24 +10075,28 @@
         "base_max_drawdown_pct": 15.929121239388696,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -42.08155472032028,
             "max_drawdown_pct": 53.343791339016676,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -69.77721695903965,
             "max_drawdown_pct": 75.65403447786622,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -96.63119257055087,
             "max_drawdown_pct": 97.28625688054866,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 72.99062622360977,
             "max_drawdown_pct": 13.27235001665518,
@@ -9948,24 +10220,28 @@
         "base_max_drawdown_pct": 22.496968811769793,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -62.599267145890416,
             "max_drawdown_pct": 72.55764141969365,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.29147132336182,
             "max_drawdown_pct": 100.21515940033778,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03488082833485,
             "max_drawdown_pct": 100.02574846136234,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 110.84084411227563,
             "max_drawdown_pct": 19.179702314298893,
@@ -10089,24 +10365,28 @@
         "base_max_drawdown_pct": 33.74646776374291,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.57886375392042,
             "max_drawdown_pct": 100.36380737753066,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.53051742638546,
             "max_drawdown_pct": 100.3334224199053,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.5466328688971,
             "max_drawdown_pct": 100.34355073911377,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 186.87151800935945,
             "max_drawdown_pct": 29.761684462166414,
@@ -10232,24 +10512,28 @@
         "base_max_drawdown_pct": 4.985677846188836,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.418981404547395,
             "max_drawdown_pct": 22.499814163534705,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.10023348332477,
             "max_drawdown_pct": 37.04019630623121,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.61215251706015,
             "max_drawdown_pct": 31.95139382549408,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 35.439806631932136,
             "max_drawdown_pct": 2.9361602190014313,
@@ -10373,24 +10657,28 @@
         "base_max_drawdown_pct": 5.013884280154371,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.49599781788833,
             "max_drawdown_pct": 22.504201309003818,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.16280027865318,
             "max_drawdown_pct": 37.04376034694326,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.68670027207467,
             "max_drawdown_pct": 31.961671672964933,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 35.2827975184671,
             "max_drawdown_pct": 2.937643715724442,
@@ -10514,24 +10802,28 @@
         "base_max_drawdown_pct": 9.720290150071548,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -34.816056765907014,
             "max_drawdown_pct": 43.707391230373624,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -67.51992827444965,
             "max_drawdown_pct": 71.95033194157068,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -56.31858423851798,
             "max_drawdown_pct": 62.27689326597221,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 73.27026613170273,
             "max_drawdown_pct": 4.763832648823296,
@@ -10656,24 +10948,28 @@
         "base_max_drawdown_pct": 14.148746316037942,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -54.972217601019004,
             "max_drawdown_pct": 63.724055602223295,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.29311061919948,
             "max_drawdown_pct": 100.23614008858492,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -88.93713902874643,
             "max_drawdown_pct": 91.08737521387215,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 113.96950727669655,
             "max_drawdown_pct": 6.590659267175942,
@@ -10799,24 +11095,28 @@
         "base_max_drawdown_pct": 22.27070655197278,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.5921235776406,
             "max_drawdown_pct": 100.41800574882586,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.5427950568143,
             "max_drawdown_pct": 100.38318260368338,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.55923789708973,
             "max_drawdown_pct": 100.39479031873088,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 203.50749487332217,
             "max_drawdown_pct": 9.791701094672131,
@@ -10943,24 +11243,28 @@
         "base_max_drawdown_pct": 4.985677846188836,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.418981404547395,
             "max_drawdown_pct": 22.499814163534705,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.10023348332477,
             "max_drawdown_pct": 37.04019630623121,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.61215251706015,
             "max_drawdown_pct": 31.95139382549408,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 35.439806631932136,
             "max_drawdown_pct": 2.9361602190014313,
@@ -11084,24 +11388,28 @@
         "base_max_drawdown_pct": 6.964497134072147,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -17.252256034359103,
             "max_drawdown_pct": 23.608370340303228,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -33.51545583683514,
             "max_drawdown_pct": 38.49220234720284,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -57.68285848873229,
             "max_drawdown_pct": 60.85053736802315,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 32.92067641799596,
             "max_drawdown_pct": 5.57483808599773,
@@ -11226,24 +11534,28 @@
         "base_max_drawdown_pct": 13.46395681674435,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -36.045721260099526,
             "max_drawdown_pct": 45.31606770841753,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -68.82767187729608,
             "max_drawdown_pct": 73.24915788580738,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -92.58794049631052,
             "max_drawdown_pct": 93.63926772669299,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 67.13732560415144,
             "max_drawdown_pct": 10.75545965124689,
@@ -11369,24 +11681,28 @@
         "base_max_drawdown_pct": 19.536190140785074,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -56.29606230248773,
             "max_drawdown_pct": 65.28343859748841,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.27770280696926,
             "max_drawdown_pct": 100.22372702025297,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.03496549077886,
             "max_drawdown_pct": 100.02816941301032,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 102.46488026931738,
             "max_drawdown_pct": 15.582654467071134,
@@ -11512,24 +11828,28 @@
         "base_max_drawdown_pct": 30.527564125173594,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -100.54040983449471,
             "max_drawdown_pct": 100.38149877166003,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.49538947255974,
             "max_drawdown_pct": 100.34971694297819,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.51039625987137,
             "max_drawdown_pct": 100.36031088587211,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 175.6805826502994,
             "max_drawdown_pct": 24.312226817352414,
@@ -11655,24 +11975,28 @@
         "base_max_drawdown_pct": 4.700013031374423,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.332314317873152,
             "max_drawdown_pct": 21.62491839011946,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.029809102416095,
             "max_drawdown_pct": 36.32942975288616,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.109926041386455,
             "max_drawdown_pct": 31.373576980339884,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 34.50115633765623,
             "max_drawdown_pct": 2.9361615147432842,
@@ -11796,24 +12120,28 @@
         "base_max_drawdown_pct": 4.71595700743404,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.408119493705964,
             "max_drawdown_pct": 21.63390880529702,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.09139290622607,
             "max_drawdown_pct": 36.336734331329666,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.18496566067726,
             "max_drawdown_pct": 31.381698026830975,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 34.36060244458683,
             "max_drawdown_pct": 2.9376450122498365,
@@ -11937,24 +12265,28 @@
         "base_max_drawdown_pct": 9.196431307156447,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -34.58026290300111,
             "max_drawdown_pct": 42.38763861461649,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -67.309985145731,
             "max_drawdown_pct": 71.21130360574166,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -55.59090612632871,
             "max_drawdown_pct": 61.54263138369248,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 71.3699506750012,
             "max_drawdown_pct": 4.75156777574409,
@@ -12079,24 +12411,28 @@
         "base_max_drawdown_pct": 13.459352031215197,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -54.548448639186375,
             "max_drawdown_pct": 62.32757626028164,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.30651019007331,
             "max_drawdown_pct": 100.25405033305286,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -88.3407893452729,
             "max_drawdown_pct": 90.57562598949545,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 111.06996517686336,
             "max_drawdown_pct": 5.983023960446442,
@@ -12221,24 +12557,28 @@
         "base_max_drawdown_pct": 21.394665849346534,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -99.99525381856965,
             "max_drawdown_pct": 99.99649700279122,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.5564281378017,
             "max_drawdown_pct": 100.41068093207397,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.57519750439286,
             "max_drawdown_pct": 100.42453397156359,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 198.70073706188865,
             "max_drawdown_pct": 8.480592729107517,
@@ -12363,24 +12703,28 @@
         "base_max_drawdown_pct": 4.700013031374423,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -16.332314317873152,
             "max_drawdown_pct": 21.62491839011946,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.029809102416095,
             "max_drawdown_pct": 36.32942975288616,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -26.109926041386455,
             "max_drawdown_pct": 31.373576980339884,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 34.50115633765623,
             "max_drawdown_pct": 2.9361615147432842,
@@ -12504,24 +12848,28 @@
         "base_max_drawdown_pct": 4.495726208350796,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -14.582412217906782,
             "max_drawdown_pct": 21.52446879090778,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -32.01393921352786,
             "max_drawdown_pct": 36.45386826478189,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -56.13491047122561,
             "max_drawdown_pct": 59.11009908265095,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 34.717968586633475,
             "max_drawdown_pct": 4.464683141792557,
@@ -12646,24 +12994,28 @@
         "base_max_drawdown_pct": 8.82204593314349,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -31.73652143633109,
             "max_drawdown_pct": 42.23076712348639,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -67.25122262089525,
             "max_drawdown_pct": 71.33414714859039,
             "liquidations": 0
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -91.72842662513297,
             "max_drawdown_pct": 92.79397098713665,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 72.19982250174736,
             "max_drawdown_pct": 8.663698549858424,
@@ -12789,24 +13141,28 @@
         "base_max_drawdown_pct": 12.98989004321378,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -51.60085888052469,
             "max_drawdown_pct": 62.1777009527838,
             "liquidations": 0
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.31151099177676,
             "max_drawdown_pct": 100.25819523713577,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.0409340505094,
             "max_drawdown_pct": 100.03392810256202,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 112.4506267015394,
             "max_drawdown_pct": 12.623372024604246,
@@ -12932,24 +13288,28 @@
         "base_max_drawdown_pct": 20.887259327120496,
         "scenarios": [
           {
+            "recovery_observed": null,
             "scenario": "crash_-20pct",
             "return_pct": -99.99474723692039,
             "max_drawdown_pct": 99.99647502485885,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "crash_-35pct",
             "return_pct": -100.57155861235832,
             "max_drawdown_pct": 100.42184822749182,
             "liquidations": 1
           },
           {
+            "recovery_observed": true,
             "scenario": "flash_-30pct_24h",
             "return_pct": -100.59083835828572,
             "max_drawdown_pct": 100.43607796083872,
             "liquidations": 1
           },
           {
+            "recovery_observed": null,
             "scenario": "pump_+30pct",
             "return_pct": 201.226943584348,
             "max_drawdown_pct": 19.91341845327125,

@@ -231,8 +231,16 @@ def stress_test(
     out = []
     for sc in scenarios:
         res = run_backtest(apply_shock(bars, at, sc.pct, sc.recover_after_ms), cfg, funding)
+        # A recovering shock that the window ends before is a permanent one in
+        # effect: flag it instead of reporting it as a tested recovery.
+        recovery_seen = (
+            None
+            if sc.recover_after_ms is None
+            else bars[-1].open_time_ms >= bars[at].open_time_ms + sc.recover_after_ms
+        )
         out.append(
             {
+                "recovery_observed": recovery_seen,
                 "scenario": sc.name,
                 "return_pct": res.metrics["total_return_pct"],
                 "max_drawdown_pct": max_drawdown_pct(res.equity_curve),

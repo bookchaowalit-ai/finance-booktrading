@@ -155,7 +155,7 @@ factors:
   - docs/research/walk-forward-2026-11-29/README.md
   status: 3
   status_label: tested
-  gap: 'RealGrid high_vol threshold fixed to 75 on 2026-11-29 (was 90 = extreme, a dead branch) and its spacing (fixed and ATR pairs) and stale threshold widen 1.5x without compounding; not deployed yet; an order already open at a regime switch keeps its price until the stale or 4 h age rule; trend/crash labels exist in research only, the grid bot does not use them; real-data report has 2 bear and 1 crash window'
+  gap: 'RealGrid high_vol threshold fixed to 75 on 2026-11-29 (was 90 = extreme, a dead branch) and its spacing (fixed and ATR pairs) and stale threshold widen 1.5x without compounding; not deployed yet; an order already open at a regime switch keeps its price until the stale or 4 h age rule, and entering high_vol can stack a second BUY (open P1, owner decision pending); ATR pairs do not widen when ATR spacing is above the floor; trend/crash labels exist in research only, the grid bot does not use them; real-data report has 2 bear and 1 crash window'
   status_by_market:
     crypto_spot: 3
     crypto_perp: 4

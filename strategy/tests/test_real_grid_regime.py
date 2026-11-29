@@ -248,3 +248,11 @@ def test_normal_regime_matches_the_previous_reset_values(symbol):
     assert cfg.grid_levels == defaults.get("grid_levels", 2)
     assert cfg.grid_spacing_pct == pytest.approx(defaults.get("grid_spacing_pct", 1.5))
     assert cfg.min_spacing_pct == pytest.approx(defaults.get("min_spacing_pct", 1.0))
+
+
+def test_config_update_before_the_first_regime_tick_is_kept():
+    cfg = _cfg_for("BNBTHB")
+    bot = RealGridBot(configs=[cfg])
+    assert bot.update_config("BNBTHB", stale_threshold_pct=1.2)
+    bot._apply_regime_adjustment(cfg, RealGridState(symbol="BNBTHB"), "normal")
+    assert cfg.stale_threshold_pct == pytest.approx(1.2)
