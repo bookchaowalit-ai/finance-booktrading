@@ -727,7 +727,8 @@ def _regime_lines(report: dict) -> list[str]:
     rc = report.get("regime_config")
     if not rc:
         return []
-    counts = Counter(report["window_regimes"])
+    stride = report["baseline"].get("significance_window_stride", 1)
+    counts = Counter(report["window_regimes"][::stride])
     order = [r for r in ("bull", "range", "bear", "crash", "unlabelled") if r in counts]
     rows = report["variants"]
     if report["mode"] == "fixed":

@@ -65,17 +65,29 @@ def daily_returns(equity_curve: Sequence, start_equity: float | None = None, bar
     for t, eq in points:
         days.setdefault(t // DAY_MS, []).append((t, eq))
 
+    if bar_ms > DAY_MS:
+        return []  # bars longer than a day cannot give daily returns
+    per_day = DAY_MS // bar_ms
+
     def full(d: int) -> bool:
+        """Every bar of the UTC day is present, back to back, 00:00 to 24:00."""
         pts = days.get(d)
-        return bool(pts) and pts[0][0] == d * DAY_MS and pts[-1][0] + bar_ms >= (d + 1) * DAY_MS
+        if not pts or DAY_MS % bar_ms or pts[0][0] != d * DAY_MS:
+            return False
+        opens = sorted({t for t, _ in pts})
+        return len(opens) == per_day and all(b - a == bar_ms for a, b in pairwise(opens))
+
+    def ends_at_midnight(d: int) -> bool:
+        pts = days.get(d)
+        return bool(pts) and pts[-1][0] + bar_ms == (d + 1) * DAY_MS
 
     out = []
     first_day = min(days)
     for d in sorted(days):
         if not full(d):
             continue
-        if d - 1 in days and full(d - 1):
-            ref = days[d - 1][-1][1]
+        if ends_at_midnight(d - 1):
+            ref = days[d - 1][-1][1]  # equity at 00:00, partial day or not
         elif d == first_day and start_equity is not None:
             ref = float(start_equity)
         else:

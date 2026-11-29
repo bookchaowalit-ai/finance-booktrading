@@ -63,6 +63,26 @@ class TrendLabelTest(unittest.TestCase):
         part = label_bars(bars_from_closes(changed), CFG)
         self.assertEqual(full[:20], part[:20])
 
+    def test_matches_a_naive_rolling_max(self):
+        import random
+
+        rng = random.Random(2)
+        closes = [100.0]
+        for _ in range(400):
+            closes.append(closes[-1] * (1 + rng.gauss(0, 0.03)))
+        bars = bars_from_closes(closes)
+        n = CFG.lookback_bars
+        expected = []
+        for i, c in enumerate(closes):
+            if i < n:
+                expected.append(None)
+                continue
+            hi = max(closes[i - n : i + 1])
+            dd = (1 - c / hi) * 100
+            ret = (c / closes[i - n] - 1) * 100
+            expected.append("crash" if dd >= 20 else "bull" if ret >= 10 else "bear" if ret <= -10 else "range")
+        self.assertEqual(label_bars(bars, CFG), expected)
+
     def test_labels_are_known_regimes(self):
         labels = label_bars(bars_from_closes([100.0 * (1 + 0.05 * ((i // 7) % 3 - 1)) for i in range(60)]), CFG)
         self.assertTrue(set(labels) - {None} <= set(REGIMES))

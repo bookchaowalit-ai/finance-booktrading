@@ -197,6 +197,15 @@ class RobustnessTest(unittest.TestCase):
         self.assertAlmostEqual(out["p_value"], out["p_value_iid"])
 
 
+class ConstantSeriesTest(unittest.TestCase):
+    def test_constant_returns_have_zero_sharpe_and_autocorr(self):
+        from significance import lag1_autocorr, per_period_sharpe
+
+        rets = [0.05] * 10
+        self.assertEqual(per_period_sharpe(rets), 0.0)
+        self.assertEqual(lag1_autocorr(rets), 0.0)
+
+
 class SummarizeTest(unittest.TestCase):
     def test_summary_fields(self):
         rets = [0.01, -0.005, 0.02, 0.0, 0.012, -0.003]

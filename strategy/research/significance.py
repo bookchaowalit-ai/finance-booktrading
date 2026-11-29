@@ -102,18 +102,28 @@ def student_t_two_sided_p(t: float, df: float) -> float:
 # ---------------------------------------------------------------------------
 
 
+def _is_constant(returns: Sequence[float]) -> bool:
+    # Exact check: rounding in sum()/n must not invent a spread for a
+    # series whose values are all equal.
+    return all(r == returns[0] for r in returns)
+
+
 def _mean_sd(returns: Sequence[float]) -> tuple[float, float]:
     n = len(returns)
-    mean = sum(returns) / n
-    var = sum((r - mean) ** 2 for r in returns) / (n - 1)
+    mean = math.fsum(returns) / n
+    if _is_constant(returns):
+        return returns[0], 0.0
+    var = math.fsum((r - mean) ** 2 for r in returns) / (n - 1)
     return mean, math.sqrt(max(var, 0.0))
 
 
 def _skew_kurtosis(returns: Sequence[float]) -> tuple[float, float]:
     """Sample skewness and (non-excess) kurtosis; normal gives (0, 3)."""
     n = len(returns)
-    mean = sum(returns) / n
-    m2 = sum((r - mean) ** 2 for r in returns) / n
+    if _is_constant(returns):
+        return 0.0, 3.0
+    mean = math.fsum(returns) / n
+    m2 = math.fsum((r - mean) ** 2 for r in returns) / n
     if m2 <= 0.0:
         return 0.0, 3.0
     m3 = sum((r - mean) ** 3 for r in returns) / n
@@ -277,10 +287,10 @@ def deflated_sharpe(returns: Sequence[float], trial_sharpes: Sequence[float], ef
 def lag1_autocorr(returns: Sequence[float]) -> float:
     """Lag-1 autocorrelation; 0 below 3 samples or with zero variance."""
     n = len(returns)
-    if n < 3:
+    if n < 3 or _is_constant(returns):
         return 0.0
-    mean = sum(returns) / n
-    den = sum((r - mean) ** 2 for r in returns)
+    mean = math.fsum(returns) / n
+    den = math.fsum((r - mean) ** 2 for r in returns)
     if den <= 0.0:
         return 0.0
     num = sum((returns[i] - mean) * (returns[i - 1] - mean) for i in range(1, n))

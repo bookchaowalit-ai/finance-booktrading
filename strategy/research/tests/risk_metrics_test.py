@@ -57,6 +57,22 @@ class DailyReturnsTest(unittest.TestCase):
         curve = [((6 + h) * HOUR, 100.0 + h) for h in range(30)]
         self.assertEqual(daily_returns(curve, start_equity=100.0, bar_ms=HOUR), [])
 
+    def test_full_day_after_a_partial_first_day_counts(self):
+        # Starts 06:00 on day 0; day 1 is complete and day 0 ends at midnight.
+        curve = [((6 + h) * HOUR, 100.0) for h in range(18)] + [((24 + h) * HOUR, 110.0) for h in range(24)]
+        rets = daily_returns(curve, start_equity=100.0, bar_ms=HOUR)
+        self.assertEqual(len(rets), 1)
+        self.assertAlmostEqual(rets[0], 0.1)
+
+    def test_day_with_missing_bars_is_not_full(self):
+        day0 = hourly_curve([100.0])
+        day1 = [(24 * HOUR, 105.0), (25 * HOUR, 106.0), (47 * HOUR, 110.0)]
+        self.assertEqual(daily_returns(day0 + day1, bar_ms=HOUR), [])
+
+    def test_bars_longer_than_a_day_are_not_daily(self):
+        weekly = [(i * 7 * DAY, 100.0 + i) for i in range(10)]
+        self.assertEqual(daily_returns(weekly), [])
+
     def test_gaps_are_not_counted_as_one_day(self):
         curve = hourly_curve([100.0, 110.0]) + hourly_curve([90.0, 99.0], start_day=3)
         rets = daily_returns(curve)

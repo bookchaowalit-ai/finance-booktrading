@@ -25,7 +25,7 @@ Spec (factor registry CR-01-10):
 from __future__ import annotations
 
 import statistics
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -49,12 +49,17 @@ def label_bars(bars: Sequence[Bar], cfg: RegimeConfig | None = None) -> list[str
     closes = [b.close for b in bars]
     n = cfg.lookback_bars
     labels: list[str | None] = []
+    highs: deque[int] = deque()  # indices with decreasing closes: rolling max in O(1)
     for i, close in enumerate(closes):
+        while highs and closes[highs[-1]] <= close:
+            highs.pop()
+        highs.append(i)
+        while highs[0] < i - n:
+            highs.popleft()
         if i < n:
             labels.append(None)
             continue
-        window = closes[i - n : i + 1]
-        high = max(window)
+        high = closes[highs[0]]
         drawdown = (1.0 - close / high) * 100.0 if high > 0 else 0.0
         ret = (close / closes[i - n] - 1.0) * 100.0 if closes[i - n] > 0 else 0.0
         if drawdown >= cfg.crash_drawdown_pct:
@@ -102,10 +107,7 @@ def atr_percentile_regime(
     recent = list(bars[-history:])
     if len(recent) < 30:
         return "normal", 50.0
-    trs = [
-        max(b.high - b.low, abs(b.high - p.close), abs(b.low - p.close))
-        for p, b in pairwise(recent)
-    ]
+    trs = [max(b.high - b.low, abs(b.high - p.close), abs(b.low - p.close)) for p, b in pairwise(recent)]
     if len(trs) < atr_period:
         return "normal", 50.0
     atrs = [sum(trs[i - atr_period : i]) / atr_period for i in range(atr_period, len(trs) + 1)]

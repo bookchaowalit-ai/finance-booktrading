@@ -68,14 +68,14 @@
     "median_window_return_pct": 1.5892496680760315,
     "worst_window_return_pct": -28.03599506540251,
     "max_drawdown_pct": 32.60826527806158,
-    "sharpe": 0.6535593651745728,
-    "profit_factor": 1.7548962776674892,
+    "sharpe": 0.6535593651745729,
+    "profit_factor": 1.7548962776674895,
     "pct_profitable_windows": 57.57575757575758,
     "var_cvar": {
       "n": 990,
       "var_95": 0.0360778905567952,
       "var_99": 0.06052613934332797,
-      "cvar_95": 0.05190510390847736,
+      "cvar_95": 0.05190510390847735,
       "cvar_99": 0.07781822032522408,
       "worst_day": 0.1405009987439294
     },
@@ -83,11 +83,11 @@
     "significance": {
       "n": 33,
       "valid": true,
-      "mean": 0.02832385674372178,
+      "mean": 0.028323856743721787,
       "t_stat": 1.0763566722714797,
       "p_value": 0.28981603622273955,
       "p_value_iid": 0.28981603622273955,
-      "lag1_autocorr": -0.005341117393750817,
+      "lag1_autocorr": -0.005341117393750823,
       "effective_n": 33.0,
       "bootstrap_p_value": 0.2518740629685157,
       "sharpe_ci": {
@@ -142,8 +142,8 @@
       "median_window_return_pct": -1.7816235636600508,
       "worst_window_return_pct": -45.884086930844006,
       "max_drawdown_pct": 55.07701165282217,
-      "sharpe": 0.01502610046951547,
-      "profit_factor": 1.1521610087671348,
+      "sharpe": 0.015026100469515549,
+      "profit_factor": 1.1521610087671343,
       "pct_profitable_windows": 45.45454545454545,
       "var_cvar": {
         "n": 990,
@@ -157,11 +157,11 @@
       "significance": {
         "n": 33,
         "valid": true,
-        "mean": 0.0013970424053977631,
+        "mean": 0.0013970424053977707,
         "t_stat": 0.02474670911381476,
         "p_value": 0.9804106768344028,
         "p_value_iid": 0.9804106768344028,
-        "lag1_autocorr": -0.13052602264852528,
+        "lag1_autocorr": -0.13052602264852525,
         "effective_n": 33.0,
         "bootstrap_p_value": 0.9800099950024987,
         "sharpe_ci": {
@@ -217,7 +217,7 @@
       "by_regime": {
         "bull": {
           "windows": 7,
-          "mean_return_pct": 12.300333140347997,
+          "mean_return_pct": 12.300333140348,
           "median_return_pct": 4.924830398701441,
           "worst_return_pct": -41.178699962836916,
           "pct_profitable": 57.14285714285714

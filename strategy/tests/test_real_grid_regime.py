@@ -124,3 +124,52 @@ def test_high_vol_widens_the_spacing_used_for_orders(symbol):
         bot._apply_regime_adjustment(cfg, state, "high_vol")
     assert bot._apply_fee_floor(cfg, cfg.grid_spacing_pct) == pytest.approx(normal_fixed * 1.5)
     assert bot._apply_fee_floor(cfg, 0.0) >= normal_floor * 1.5 - 1e-9
+
+
+def _cfg_for(symbol):
+    defaults = real_grid_bot.SYMBOL_DEFAULTS[symbol]
+    return RealGridConfig(symbol=symbol, **{k: v for k, v in defaults.items() if hasattr(RealGridConfig, k)})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("symbol", sorted(real_grid_bot.SYMBOL_DEFAULTS))
+@pytest.mark.parametrize("regime", ["normal", "high_vol", "low_vol"])
+async def test_fresh_grid_order_is_not_cancelled_as_stale(symbol, regime):
+    """An order placed one grid step away must survive the next tick at the
+    same price; otherwise the bot cancels and re-places it every tick."""
+    cfg = _cfg_for(symbol)
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol=symbol)
+    for _ in range(2):  # two ticks in the regime
+        bot._apply_regime_adjustment(cfg, state, regime)
+    price = 1_000_000.0
+    spacing_pct = bot._apply_fee_floor(cfg, cfg.grid_spacing_pct)
+    buy = int(price * (1 - spacing_pct / 100.0))
+    state.active_buys = {buy: "order-1"}
+    state.order_times = {"order-1": real_grid_bot.time.time()}
+    bot._cancel_order = AsyncMock(return_value=True)
+    await bot._cancel_stale_orders(cfg, state, price)
+    bot._cancel_order.assert_not_awaited()
+    assert state.active_buys == {buy: "order-1"}
+
+
+def test_stale_threshold_returns_to_default_after_high_vol():
+    cfg = _cfg_for("BNBTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="BNBTHB")
+    default = real_grid_bot.SYMBOL_DEFAULTS["BNBTHB"]["stale_threshold_pct"]
+    bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.stale_threshold_pct == pytest.approx(default * 1.5)
+    for regime in ("low_vol", "normal"):
+        bot._apply_regime_adjustment(cfg, state, "high_vol")
+        bot._apply_regime_adjustment(cfg, state, regime)
+        assert cfg.stale_threshold_pct == pytest.approx(default)
+
+
+def test_unknown_symbol_stale_threshold_does_not_compound():
+    cfg = RealGridConfig(symbol="NEWTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="NEWTHB")
+    for _ in range(4):
+        bot._apply_regime_adjustment(cfg, state, "high_vol")
+    assert cfg.stale_threshold_pct == pytest.approx(RealGridConfig.stale_threshold_pct * 1.5)

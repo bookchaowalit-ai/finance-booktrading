@@ -2217,6 +2217,11 @@ class RealGridBot:
         """
         state.regime = regime
         base_levels = SYMBOL_DEFAULTS.get(cfg.symbol, {}).get("grid_levels", 2)
+        # The stale-order threshold must stay wider than the grid spacing, or
+        # a freshly placed order is cancelled as price drift on the next tick
+        # and re-placed in a loop. Only high_vol widens it (with the spacing).
+        default_stale = SYMBOL_DEFAULTS.get(cfg.symbol, {}).get("stale_threshold_pct", RealGridConfig.stale_threshold_pct)
+        cfg.stale_threshold_pct = default_stale * 1.5 if regime == "high_vol" else default_stale
         
         if regime == "low_vol":
             # Tighten: more levels, tighter spacing for more fills
