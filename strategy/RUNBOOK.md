@@ -250,13 +250,23 @@ bot either.
 Every trigger and reset is appended to `data/poly_paper_journal.jsonl`
 (`POLY_JOURNAL_PATH`), with every paper trade. A post-mortem starts there.
 
+The API currently does not start the paper bot (see `infrastructure/api/app.py`
+startup); the reset endpoint then answers 409 instead of resetting an empty
+instance.
+
 ### Full Paper Reset (nuclear option — clears all positions)
 
 ```bash
-# ONLY after dry-run validation is complete. Keep the evidence first:
-docker compose exec redis redis-cli GET poly_paper:state > data/poly_paper_state_$(date -u +%Y%m%dT%H%M%SZ).json
-cp data/poly_paper_journal.jsonl data/poly_paper_journal_$(date -u +%Y%m%dT%H%M%SZ).jsonl
-docker compose exec redis redis-cli DEL poly_paper:state
+# ONLY after dry-run validation is complete. Keep the evidence first.
+# Redis has a password: pass it through REDISCLI_AUTH (never on the command
+# line), and delete only after the backup parses as the real state.
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+docker compose exec -T -e REDISCLI_AUTH="$REDIS_PASSWORD" redis \
+  redis-cli --raw GET poly_paper:state > "data/poly_paper_state_$stamp.json"
+python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert 'positions' in d and 'bankroll' in d" \
+  "data/poly_paper_state_$stamp.json" \
+  && cp data/poly_paper_journal.jsonl "data/poly_paper_journal_$stamp.jsonl" \
+  && docker compose exec -T -e REDISCLI_AUTH="$REDIS_PASSWORD" redis redis-cli DEL poly_paper:state
 ```
 
 **WARNING:** This deletes all position history. Only do this when you're starting a completely fresh paper cycle after dry-run validation.

@@ -15,6 +15,8 @@ import infrastructure.api.app as api_module
 class _FakeBot:
     def __init__(self):
         self.resets = 0
+        self._running = True  # a started bot with its Redis state
+        self._redis = object()
 
     def reset_kill_switch(self):
         self.resets += 1
@@ -72,9 +74,7 @@ async def test_kill_switch_reset_fails_closed_without_configured_token(monkeypat
 @pytest.mark.asyncio
 async def test_kill_switch_reset_accepts_valid_token(monkeypatch, fake_poly_bot):
     app = _api(monkeypatch, "secret-test-token")
-    response = await _post(
-        app, "/api/poly-paper/reset-kill-switch", {"Authorization": "Bearer secret-test-token"}
-    )
+    response = await _post(app, "/api/poly-paper/reset-kill-switch", {"Authorization": "Bearer secret-test-token"})
     assert response.status_code == 200, response.text
     assert fake_poly_bot.resets == 1
 
@@ -111,3 +111,13 @@ def test_require_auth_compares_tokens(monkeypatch):
     assert api_module.require_auth(_Req("Bearer abc")) is True
     assert api_module.require_auth(_Req("Bearer abd")) is False
     assert api_module.require_auth(_Req("abc")) is False
+
+
+@pytest.mark.asyncio
+async def test_kill_switch_reset_refuses_a_bot_that_is_not_running(monkeypatch, fake_poly_bot):
+    """The API does not start the paper bot: a reset must not claim success."""
+    fake_poly_bot._running = False
+    app = _api(monkeypatch, "secret-test-token")
+    response = await _post(app, "/api/poly-paper/reset-kill-switch", {"Authorization": "Bearer secret-test-token"})
+    assert response.status_code == 409, response.text
+    assert fake_poly_bot.resets == 0

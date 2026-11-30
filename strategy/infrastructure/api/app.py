@@ -2299,6 +2299,14 @@ def register_routes(app: FastAPI):
         require_configured_auth(request)
         from app.polymarket.paper_bot import get_poly_paper_bot
         bot = get_poly_paper_bot()
+        # The paper bot is not started by this API (see startup): resetting an
+        # unloaded instance would report success while the halted state in
+        # Redis stays unchanged.
+        if not getattr(bot, "_running", False) or getattr(bot, "_redis", None) is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Polymarket paper bot is not running with its Redis state: nothing was reset",
+            )
         bot.reset_kill_switch()
         return {"status": "reset", "message": "Polymarket paper bot kill switch reset"}
 

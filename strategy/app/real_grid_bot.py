@@ -368,6 +368,10 @@ class RealGridBot:
         # operator's config, captured on first use and on update_config), so
         # a regime never compounds on, or overwrites, the configured value.
         self._regime_base: Dict[str, Dict[str, float]] = {}
+        # Capture each config's base now, before regimes or allocation change
+        # it: a constructed override (e.g. ETHTHB spacing 6%) is the base.
+        for _cfg in self.configs:
+            self._regime_base_for(_cfg)
         # BUY order ids still to re-grid after a regime switch (retried each
         # tick until the cancel is confirmed or the order is gone).
         self._pending_regrid: Dict[str, Set[str]] = {}
@@ -2517,12 +2521,19 @@ class RealGridBot:
         base = self._regime_base.get(cfg.symbol)
         if base is None:
             defaults = SYMBOL_DEFAULTS.get(cfg.symbol, {})
-            base = self._regime_base[cfg.symbol] = {
-                "grid_levels": defaults.get("grid_levels", 2),
-                "grid_spacing_pct": defaults.get("grid_spacing_pct", 1.5),
-                "min_spacing_pct": defaults.get("min_spacing_pct", 1.0),
-                "stale_threshold_pct": cfg.stale_threshold_pct,
-            }
+            # The constructed config wins when it was set (a symbol default or
+            # an explicit override); only an untouched class default falls back
+            # to the value the normal regime has always reset to.
+            fallbacks = {"grid_levels": 2, "grid_spacing_pct": 1.5, "min_spacing_pct": 1.0}
+            base = {}
+            for key in REGIME_BASE_KEYS:
+                current = getattr(cfg, key)
+                class_default = getattr(RealGridConfig, key)
+                if key in defaults or key not in fallbacks or current != class_default:
+                    base[key] = current
+                else:
+                    base[key] = fallbacks[key]
+            self._regime_base[cfg.symbol] = base
         return base
 
     def _apply_regime_adjustment(self, cfg: RealGridConfig, state: RealGridState, regime: str):

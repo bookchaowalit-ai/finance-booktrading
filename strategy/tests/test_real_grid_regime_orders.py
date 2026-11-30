@@ -838,3 +838,11 @@ def test_lowering_grid_levels_applies_the_regime_cap_at_once():
     assert cfg.grid_levels == 3
     bot.update_config("BNBTHB", grid_levels=3)  # high_vol -> 2, immediately
     assert cfg.grid_levels == 2
+
+
+def test_constructed_config_override_is_the_regime_base():
+    cfg = _cfg_for("ETHTHB", grid_spacing_pct=6.0)
+    bot = RealGridBot(configs=[cfg])
+    assert bot.get_config("ETHTHB")["grid_spacing_pct"] == pytest.approx(6.0)
+    bot._apply_regime_adjustment(cfg, RealGridState(symbol="ETHTHB"), "low_vol")
+    assert cfg.grid_spacing_pct == pytest.approx(6.0 * 0.67)

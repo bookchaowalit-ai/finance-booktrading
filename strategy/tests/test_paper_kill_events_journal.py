@@ -144,3 +144,59 @@ def test_redis_overlays_keep_the_last_kill_event():
     state = {"kill_switch_active": True, "kill_events": [{"rule": "daily_loss"}], "positions": {}}
     assert overlay_paper_performance({}, state)["kill_switch"]["last_event"]["rule"] == "daily_loss"
     assert overlay_paper_status({}, state)["kill_switch"]["last_event"]["rule"] == "daily_loss"
+
+
+def test_open_is_journaled_after_the_stake_is_taken():
+    """cash_after of an OPEN line is the cash after the stake was deducted."""
+    import inspect
+
+    src = inspect.getsource(PolymarketPaperBot._maybe_enter)
+    assert src.index("self.bankroll -= size") < src.index('self._journal_trade("OPEN", position)')
+
+
+@pytest.mark.asyncio
+async def test_drawdown_waits_for_a_fully_priced_book(bot):
+    bot.positions["a"] = _pos("a")
+    bot.positions["b"] = _pos("b")
+    bot.bankroll -= 10.0
+    events = [{"markets": [{"conditionId": "m_a", "outcomePrices": '["0.8", "0.2"]'}]}]  # b missing
+    bot._check_exit = lambda pos: _noop()
+    await bot._update_positions(events)
+    assert bot.peak_equity == pytest.approx(100.0)  # no peak from a half-priced book
+
+
+async def _noop():
+    return None
+
+
+@pytest.mark.asyncio
+async def test_held_markets_missing_from_the_scan_are_fetched(bot, monkeypatch):
+    bot.positions["a"] = _pos("a")
+    captured = {}
+
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"conditionId": "m_a", "outcomePrices": '["0.7", "0.3"]', "closed": True}]
+
+    class Client:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, params=None):
+            captured["url"], captured["params"] = url, params
+            return Resp()
+
+    monkeypatch.setattr(paper_bot.httpx, "AsyncClient", Client)
+    extra = await bot._fetch_held_markets([{"markets": []}])
+    assert captured["url"].endswith("/markets")
+    assert ("condition_ids", "m_a") in captured["params"]
+    assert extra[0]["markets"][0]["conditionId"] == "m_a"

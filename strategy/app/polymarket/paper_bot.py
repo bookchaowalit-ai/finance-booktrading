@@ -395,8 +395,11 @@ class PolymarketPaperBot:
 
         logger.info("Alpha scan #%d started", self.scan_count + 1)
 
-        # Fetch active events
+        # Fetch active events, plus any held market the active list no longer
+        # carries (e.g. it closed), so every position can be valued / resolved.
         events = await self._fetch_events()
+        if events:
+            events = events + await self._fetch_held_markets(events)
         if not events:
             self._api_failure_count += 1
             if self._api_failure_count >= API_FAILURE_HALT_THRESHOLD:
@@ -1071,11 +1074,11 @@ class PolymarketPaperBot:
             signals=opp["signals"],
         )
         self.trades.append(trade)
-        self._journal_trade("OPEN", position)
         self.total_trades += 1
 
         # Deduct from bankroll
         self.bankroll -= size
+        self._journal_trade("OPEN", position)
 
         # Notification
         signal_str = "+".join(opp["signals"][:3])
@@ -1105,7 +1108,12 @@ class PolymarketPaperBot:
             await self._update_positions_inner(events)
         finally:
             self._defer_drawdown = False
-        self._check_drawdown()
+        if getattr(self, "_unpriced_positions", 0):
+            # A peak or drawdown from a partly stale book would be wrong in
+            # either direction: wait for a scan that prices every position.
+            logger.warning("Drawdown not evaluated: %d held position(s) unpriced", self._unpriced_positions)
+        else:
+            self._check_drawdown()
 
     async def _update_positions_inner(self, events: List[Dict]):
         price_map: Dict[str, Dict[str, float]] = {}
@@ -1630,6 +1638,28 @@ class PolymarketPaperBot:
         except Exception as e:
             logger.error("Failed to fetch Polymarket events: %s", e)
         return all_events
+
+    async def _fetch_held_markets(self, events: List[Dict]) -> List[Dict]:
+        """Held markets missing from ``events``, fetched by conditionId and
+        wrapped as one pseudo-event (closed markets included). Empty on any
+        failure: those positions then stay unpriced and block new entries."""
+        listed = {m.get("conditionId") for e in events for m in e.get("markets", [])}
+        missing = sorted(
+            {p.market_id for p in self.positions.values() if not p.resolved and p.market_id not in listed}
+        )
+        if not missing:
+            return []
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{GAMMA_API}/markets", params=[("condition_ids", cid) for cid in missing]
+                )
+                resp.raise_for_status()
+                markets = [m for m in resp.json() or [] if isinstance(m, dict) and m.get("conditionId") in missing]
+        except Exception as e:
+            logger.warning("Failed to fetch %d held market(s) by conditionId: %s", len(missing), e)
+            return []
+        return [{"markets": markets}] if markets else []
 
     async def _fetch_crypto_snapshot(self):
         """Fetch current crypto price changes for cross-market signals."""

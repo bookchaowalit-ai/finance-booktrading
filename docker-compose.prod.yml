@@ -176,6 +176,7 @@ services:
       - DISABLE_PAPER_BOT=${DISABLE_PAPER_BOT:-true}
     volumes:
       # Paper journal (trades, kill-switch events) survives container rebuilds.
+      # ./data must be writable by UID 1000 (the deploy job creates it so).
       - ./data:/app/data
     depends_on:
       redis:
