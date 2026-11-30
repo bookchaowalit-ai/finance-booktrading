@@ -183,10 +183,10 @@ Even then: start with **minimum position sizes** ($1-2 per trade).
 ```bash
 # Stop the bot container
 docker compose stop strategy
-
-# Or set kill switch manually via Redis
-docker compose exec redis redis-cli SET poly_paper:kill_override 1
 ```
+
+There is no Redis switch for an emergency stop: `poly_paper:kill_override` is
+not read by any code. Stop the container, or let the kill switch fire.
 
 ### Real grid kill (mainnet)
 
@@ -232,19 +232,30 @@ Resuming is two explicit steps; neither implies the other:
 # 1. Verify conditions are met (run monitor first)
 docker compose exec strategy python scripts/monitor.py
 
-# 2. If monitor says REVIEW_SIGNALS or better, reset via Python
-docker compose exec strategy python -c "
-from app.polymarket.paper_bot import PolymarketPaperBot
-bot = PolymarketPaperBot()
-bot.reset_kill_switch()
-print('Kill switch reset. Monitor closely.')
-"
+# 2. Read the kill event first: rule, equity, open positions, recent trades
+curl -s http://127.0.0.1:8001/api/poly-paper/performance | python -m json.tool | grep -A40 '"last_event"'
+
+# 3. If monitor says REVIEW_SIGNALS or better, reset through the gated API on
+#    the running bot (needs the configured AUTH_TOKEN; fails closed without it)
+curl -s -X POST http://127.0.0.1:8001/api/poly-paper/reset-kill-switch \
+  -H "Authorization: Bearer $AUTH_TOKEN"
 ```
+
+**Never edit `poly_paper:state` in Redis to clear the kill switch** (the
+2026-07-23 reset did; see `docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`).
+A direct edit skips the token, the evidence checklist and the journal entry.
+Constructing a new `PolymarketPaperBot` in a shell does not reset the running
+bot either.
+
+Every trigger and reset is appended to `data/poly_paper_journal.jsonl`
+(`POLY_JOURNAL_PATH`), with every paper trade. A post-mortem starts there.
 
 ### Full Paper Reset (nuclear option — clears all positions)
 
 ```bash
-# ONLY after dry-run validation is complete
+# ONLY after dry-run validation is complete. Keep the evidence first:
+docker compose exec redis redis-cli GET poly_paper:state > data/poly_paper_state_$(date -u +%Y%m%dT%H%M%SZ).json
+cp data/poly_paper_journal.jsonl data/poly_paper_journal_$(date -u +%Y%m%dT%H%M%SZ).jsonl
 docker compose exec redis redis-cli DEL poly_paper:state
 ```
 

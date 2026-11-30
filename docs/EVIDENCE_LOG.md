@@ -22,6 +22,14 @@ Notes: [what changed, why, what to watch]
 
 ## Log
 
+### 2026-11-30 — Paper bot kill events and durable journal (post-mortem actions 4-6, not deployed)
+
+- Every kill-switch trigger records its rule (`daily_loss`, `consecutive_losses`, `max_drawdown`, `api_failures`), reason, cash, equity, peak, deployed capital, open positions and the last 20 trades; kept in `kill_events` (Redis state, `/api/poly-paper/performance` -> `kill_switch.last_event`)
+- Append-only journal `data/poly_paper_journal.jsonl` (`POLY_JOURNAL_PATH`): every OPEN / CLOSE / RESOLVE trade, each trigger and each reset; write failures never stop trading; prod compose now mounts `./data` for the strategy service
+- Runbook: no direct edits of `poly_paper:state`; reset only through the gated API; removed the no-op `poly_paper:kill_override` stop and the snippet that reset a new bot instance instead of the running one
+- Tests: `strategy/tests/test_paper_kill_events_journal.py` (10); full strategy suite 985 passed
+- Decision: **WAIT** — nothing deployed
+
 ### 2026-11-29 — Paper bot drawdown moved to mark-to-market equity (owner-approved code change, not deployed)
 
 - Change: `PolymarketPaperBot` drawdown = (peak equity - equity) / peak equity, equity = cash + open positions at their current price; checked after every price update and at each close (before: cash after stakes, checked only at a close)

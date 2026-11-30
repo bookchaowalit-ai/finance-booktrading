@@ -174,6 +174,9 @@ services:
       - SYMBOLS=BTCUSDT,ETHUSDT
       - REAL_SYMBOLS=${REAL_SYMBOLS:-BTCTHB,ETHTHB}
       - DISABLE_PAPER_BOT=${DISABLE_PAPER_BOT:-true}
+    volumes:
+      # Paper journal (trades, kill-switch events) survives container rebuilds.
+      - ./data:/app/data
     depends_on:
       redis:
         condition: service_healthy

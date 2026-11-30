@@ -14,6 +14,12 @@ def is_resolved_position(position: Dict[str, Any]) -> bool:
     )
 
 
+def _last_kill_event(state: Dict[str, Any]):
+    """Most recent kill-switch event the bot saved (rule, book, trades), or None."""
+    events = state.get("kill_events") or []
+    return events[-1] if isinstance(events, list) and events else None
+
+
 def _num(value, default: float = 0.0) -> float:
     try:
         return float(value)
@@ -166,6 +172,7 @@ def overlay_paper_status(base_status: Dict[str, Any], state: Dict[str, Any]) -> 
         "daily_pnl": state.get("daily_pnl", 0.0),
         "consecutive_losses": state.get("consecutive_losses", 0),
         "api_failures": state.get("api_failure_count", 0),
+        "last_event": _last_kill_event(state),
     }
     status["state_source"] = "redis"
     return status
@@ -204,6 +211,7 @@ def overlay_paper_performance(base_performance: Dict[str, Any], state: Dict[str,
             "daily_pnl": state.get("daily_pnl", 0.0),
             "consecutive_losses": state.get("consecutive_losses", 0),
             "api_failures": state.get("api_failure_count", 0),
+            "last_event": _last_kill_event(state),
         },
         "state_source": "redis",
     })

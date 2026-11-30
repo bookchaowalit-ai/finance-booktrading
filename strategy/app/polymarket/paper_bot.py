@@ -46,6 +46,10 @@ DEFAULT_MIN_VOLUME = 500  # min $500 volume (was $1000)
 # Kelly criterion for position sizing
 KELLY_FRACTION = 0.25  # quarter-Kelly (conservative)
 DEFAULT_BANKROLL_USDC = 100.0  # starting paper bankroll
+# Append-only JSONL journal of trades and kill-switch events (post-mortem
+# 2026-11-29): survives a lost Redis state, so a halt can be replayed.
+DEFAULT_JOURNAL_PATH = "data/poly_paper_journal.jsonl"
+MAX_KILL_EVENTS = 20
 MIN_BANKROLL_USDC = 10.0  # minimum bankroll before we stop trading
 
 # Alpha signal weights (confidence scoring)
@@ -282,6 +286,10 @@ class PolymarketPaperBot:
 
         # Notifications
         self.notifications: List[Dict] = []
+        self.journal_path: str = os.getenv("POLY_JOURNAL_PATH", DEFAULT_JOURNAL_PATH)
+        # Full context of each kill-switch trigger (rule, cash, equity, open
+        # positions, recent trades): the evidence a post-mortem needs.
+        self.kill_events: List[Dict] = []
         self.max_notifications = 50
 
         # Cross-market data cache (updated externally or via scan)
@@ -392,7 +400,7 @@ class PolymarketPaperBot:
         if not events:
             self._api_failure_count += 1
             if self._api_failure_count >= API_FAILURE_HALT_THRESHOLD:
-                self._trigger_kill_switch(f"API failures: {self._api_failure_count} consecutive")
+                self._trigger_kill_switch(f"API failures: {self._api_failure_count} consecutive", rule="api_failures")
             logger.info("No events fetched (api_failures=%d), skipping scan", self._api_failure_count)
             return
         self._api_failure_count = 0  # reset on success
@@ -1063,6 +1071,7 @@ class PolymarketPaperBot:
             signals=opp["signals"],
         )
         self.trades.append(trade)
+        self._journal_trade("OPEN", position)
         self.total_trades += 1
 
         # Deduct from bankroll
@@ -1216,6 +1225,7 @@ class PolymarketPaperBot:
             signals=position.signals,
         )
         self.trades.append(trade)
+        self._journal_trade("CLOSE", position, reason=reason)
 
         result = "WIN" if position.pnl > 0 else "LOSS"
         self._notify(
@@ -1295,6 +1305,7 @@ class PolymarketPaperBot:
             signals=position.signals,
         )
         self.trades.append(trade)
+        self._journal_trade("RESOLVE", position, reason="resolved")
 
         result = "WIN" if position.pnl > 0 else "LOSS"
         self._notify(
@@ -1346,11 +1357,13 @@ class PolymarketPaperBot:
         # Check kill switch conditions
         if self._daily_pnl <= -DAILY_LOSS_LIMIT_USDC:
             self._trigger_kill_switch(
-                f"Daily loss limit hit: ${self._daily_pnl:.2f} (limit: -${DAILY_LOSS_LIMIT_USDC:.2f})"
+                f"Daily loss limit hit: ${self._daily_pnl:.2f} (limit: -${DAILY_LOSS_LIMIT_USDC:.2f})",
+                rule="daily_loss",
             )
         elif self._consecutive_losses >= MAX_CONSECUTIVE_LOSSES:
             self._trigger_kill_switch(
-                f"Consecutive losses: {self._consecutive_losses} (max: {MAX_CONSECUTIVE_LOSSES})"
+                f"Consecutive losses: {self._consecutive_losses} (max: {MAX_CONSECUTIVE_LOSSES})",
+                rule="consecutive_losses",
             )
         elif not getattr(self, "_defer_drawdown", False):
             # Inside a price update the check runs once at its end.
@@ -1390,19 +1403,99 @@ class PolymarketPaperBot:
             self._trigger_kill_switch(
                 f"Max drawdown hit: {dd*100:.1f}% of mark-to-market equity "
                 f"(equity ${self.equity():.2f}, peak ${self.peak_equity:.2f}, "
-                f"deployed ${self.deployed_usdc():.2f}; limit {MAX_DRAWDOWN_PCT*100:.0f}%)"
+                f"deployed ${self.deployed_usdc():.2f}; limit {MAX_DRAWDOWN_PCT*100:.0f}%)",
+                rule="max_drawdown",
             )
 
-    def _trigger_kill_switch(self, reason: str):
-        """Activate kill switch — stop all trading."""
+    def _trigger_kill_switch(self, reason: str, rule: str = "unknown"):
+        """Activate kill switch — stop all trading — and record why.
+
+        The event keeps the rule that fired and the book at that moment, in
+        memory, in the Redis state and in the journal: the 2026-06 halt could
+        not be explained because none of this was kept.
+        """
         if not self._kill_switch_active:
             self._kill_switch_active = True
             self._kill_reason = reason
-            logger.error("KILL SWITCH ACTIVATED: %s", reason)
-            self._notify(f"KILL SWITCH: {reason}", level="critical")
+            event = self._kill_event_snapshot(reason, rule)
+            self.kill_events.append(event)
+            self.kill_events = self.kill_events[-MAX_KILL_EVENTS:]
+            self._journal({"event": "kill_switch", **event})
+            logger.error("KILL SWITCH ACTIVATED [%s]: %s", rule, reason)
+            self._notify(f"KILL SWITCH: {reason}", level="critical", metadata={"rule": rule})
+
+    def _kill_event_snapshot(self, reason: str, rule: str) -> Dict:
+        open_positions = [
+            {
+                "position_id": p.position_id,
+                "market_id": p.market_id,
+                "side": p.side,
+                "stake_usdc": round(p.size_usdc, 4),
+                "entry_price": p.entry_price,
+                "current_price": p.current_price,
+                "pnl": round(p.pnl, 4),
+                "signals": list(p.signals),
+            }
+            for p in self._open_positions()
+        ]
+        return {
+            "at": time.time(),
+            "rule": rule,
+            "reason": reason,
+            "cash": round(self.bankroll, 4),
+            "equity": round(self.equity(), 4),
+            "peak_equity": round(self.peak_equity, 4),
+            "deployed_usdc": round(self.deployed_usdc(), 4),
+            "drawdown_pct": round(self.drawdown() * 100, 2),
+            "daily_pnl": round(self._daily_pnl, 4),
+            "consecutive_losses": self._consecutive_losses,
+            "api_failures": self._api_failure_count,
+            "open_positions": open_positions,
+            "recent_trades": [t.to_dict() for t in self.trades[-20:]],
+        }
+
+    def _journal(self, record: Dict):
+        """Append one JSON line to the journal; never raises."""
+        try:
+            path = self.journal_path
+            parent = os.path.dirname(path)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": time.time(), **record}, default=str) + "\n")
+        except Exception as e:
+            logger.warning("Paper journal write failed (%s): %s", self.journal_path, e)
+
+    def _journal_trade(self, action: str, position: "PaperPosition", reason: str = ""):
+        self._journal(
+            {
+                "event": "trade",
+                "action": action,
+                "reason": reason,
+                "position_id": position.position_id,
+                "market_id": position.market_id,
+                "side": position.side,
+                "entry_price": position.entry_price,
+                "price": position.current_price,
+                "stake_usdc": position.size_usdc,
+                "shares": position.shares,
+                "pnl": position.pnl,
+                "signals": list(position.signals),
+                "cash_after": self.bankroll,
+            }
+        )
 
     def reset_kill_switch(self):
         """Manual reset of kill switch (via API). Also resets peak bankroll to current to clear drawdown."""
+        self._journal(
+            {
+                "event": "kill_reset",
+                "previous_reason": self._kill_reason,
+                "cash": self.bankroll,
+                "equity": self.equity(),
+                "peak_equity": self.peak_equity,
+            }
+        )
         self._kill_switch_active = False
         self._kill_reason = ""
         self._consecutive_losses = 0
@@ -1641,6 +1734,7 @@ class PolymarketPaperBot:
                 "daily_pnl_date": self._daily_pnl_date,
                 "consecutive_losses": self._consecutive_losses,
                 "api_failure_count": self._api_failure_count,
+                "kill_events": self.kill_events[-MAX_KILL_EVENTS:],
             }
             await self._redis.set("poly_paper:state", json.dumps(data))
         except Exception as e:
@@ -1691,6 +1785,7 @@ class PolymarketPaperBot:
             self._daily_pnl_date = data.get("daily_pnl_date", "")
             self._consecutive_losses = data.get("consecutive_losses", 0)
             self._api_failure_count = data.get("api_failure_count", 0)
+            self.kill_events = list(data.get("kill_events", []))[-MAX_KILL_EVENTS:]
             if self._kill_switch_active:
                 logger.warning("Restored with KILL SWITCH ACTIVE: %s", self._kill_reason)
 
@@ -1863,6 +1958,7 @@ class PolymarketPaperBot:
                 "daily_pnl": round(self._daily_pnl, 4),
                 "consecutive_losses": self._consecutive_losses,
                 "api_failures": self._api_failure_count,
+                "last_event": self.kill_events[-1] if self.kill_events else None,
             },
             "dry_run_mode": DRY_RUN_MODE,
             "dry_run_trades_count": len(self.dry_run_trades),
