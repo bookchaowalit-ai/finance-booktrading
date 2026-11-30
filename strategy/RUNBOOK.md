@@ -261,11 +261,12 @@ instance.
 # Redis has a password: pass it through REDISCLI_AUTH (never on the command
 # line), and delete only after the backup parses as the real state.
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
+mkdir -p data
 docker compose exec -T -e REDISCLI_AUTH="$REDIS_PASSWORD" redis \
   redis-cli --raw GET poly_paper:state > "data/poly_paper_state_$stamp.json"
 python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert 'positions' in d and 'bankroll' in d" \
   "data/poly_paper_state_$stamp.json" \
-  && cp data/poly_paper_journal.jsonl "data/poly_paper_journal_$stamp.jsonl" \
+  && docker compose exec -T strategy cat /app/data/poly_paper_journal.jsonl > "data/poly_paper_journal_$stamp.jsonl" \
   && docker compose exec -T -e REDISCLI_AUTH="$REDIS_PASSWORD" redis redis-cli DEL poly_paper:state
 ```
 

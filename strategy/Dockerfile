@@ -23,7 +23,9 @@ ENV PYTHONPATH=/app
 
 # Never run as root. uid 1000 matches the usual host user, so the dev compose bind mount
 # (./strategy:/app) stays writable for journals and checkpoints.
-RUN useradd --uid 1000 --create-home app && chown -R app /app
+# /app/data exists in the image owned by app, so a named volume mounted there
+# starts writable for the paper journal on every deploy path.
+RUN useradd --uid 1000 --create-home app && mkdir -p /app/data && chown -R app /app
 USER app
 
 EXPOSE 8000

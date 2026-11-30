@@ -200,3 +200,38 @@ async def test_held_markets_missing_from_the_scan_are_fetched(bot, monkeypatch):
     assert captured["url"].endswith("/markets")
     assert ("condition_ids", "m_a") in captured["params"]
     assert extra[0]["markets"][0]["conditionId"] == "m_a"
+
+
+def test_reading_status_never_moves_the_equity_peak(bot):
+    bot.positions["up"] = _pos("up", current=0.8)  # only the rising side priced
+    bot.bankroll -= 5.0
+    bot.get_performance()
+    bot.get_status()
+    assert bot.peak_equity == pytest.approx(100.0)
+
+
+@pytest.mark.asyncio
+async def test_held_markets_are_priced_even_when_the_allowlist_drops_them(bot, monkeypatch):
+    bot.positions["a"] = _pos("a")
+    bot.bankroll -= 5.0
+    held = [{"markets": [{"conditionId": "m_a", "outcomePrices": '["0.9", "0.1"]'}]}]
+    bot._fetch_events = lambda: _ret([{"title": "other", "markets": []}])
+    bot._fetch_held_markets = lambda events: _ret(held)
+    bot._filter_events = lambda events: []  # allowlist keeps nothing
+    seen = {}
+
+    async def update(events):
+        seen["events"] = events
+
+    bot._update_positions = update
+    bot._fetch_crypto_snapshot = lambda: _ret(None)
+    bot._fetch_news_headlines = lambda: _ret(None)
+    try:
+        await bot._scan_and_trade()
+    except Exception:
+        pass
+    assert any(m.get("conditionId") == "m_a" for e in seen.get("events", []) for m in e.get("markets", []))
+
+
+async def _ret(value):
+    return value

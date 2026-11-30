@@ -1161,6 +1161,24 @@ class RealGridBot:
             # The cancelled BUY's lifecycle ends; its fill stays as a lot.
             await journal(buy_price, "FILLED_BUY")
 
+    async def _settle_uncertain_buy_cancels(self, result: Dict):
+        """Book or flag BUYs whose cancel was never confirmed (containment)."""
+        # A re-grid / stale / bear cancel that timed out may have left the
+        # book with a partial fill: settle its final status before reporting.
+        for sym, ids in list(self._uncertain_buy_cancels.items()):
+            state = self.states.get(sym)
+            for oid in list(ids):
+                known = await self._order_status(self._http, sym, oid)
+                if known and str(known.get("status", "")).upper() in self.FINAL_ORDER_STATUSES:
+                    price = next((p for p, o in (state.active_buys.items() if state else []) if o == oid), None)
+                    if state is not None and price is not None:
+                        if not await self._book_cancelled_buy(sym, state, price, oid):
+                            result["unreconciled"].append({"symbol": sym, "orderId": oid, "reason": "uncertain_cancel"})
+                            continue
+                    ids.discard(oid)
+                else:
+                    result["unreconciled"].append({"symbol": sym, "orderId": oid, "reason": "uncertain_cancel"})
+
     async def contain(self) -> Dict:
         """Stop the Go bot loop, then cancel every open exchange order.
 
@@ -1390,6 +1408,8 @@ class RealGridBot:
             if client is not self._http:
                 await client.aclose()
 
+        await self._settle_uncertain_buy_cancels(result)
+
         result["contained"] = (
             result["go_bot_stopped"]
             and result["inflight_settled"]
@@ -1446,6 +1466,13 @@ class RealGridBot:
                         if key in REGIME_BASE_KEYS:
                             self._regime_base_for(cfg)[key] = value
                         logger.info("[RealGrid %s] Config updated: %s = %s", symbol, key, value)
+                if state and any(k in ("grid_spacing_pct", "min_spacing_pct") for k in kwargs):
+                    # New spacing: re-grid RealGrid's own BUYs next tick, so an
+                    # order at the old distance does not keep the slot.
+                    owned = self._owned(symbol)
+                    self._pending_regrid.setdefault(symbol, set()).update(
+                        oid for oid in state.active_buys.values() if oid in owned
+                    )
                 if state and state.regime != "extreme" and any(k in REGIME_BASE_KEYS for k in kwargs):
                     # Apply the regime to the new base at once (not at the next
                     # tick), so a placement in flight sees the effective cap.

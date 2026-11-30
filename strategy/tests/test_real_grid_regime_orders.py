@@ -846,3 +846,36 @@ def test_constructed_config_override_is_the_regime_base():
     assert bot.get_config("ETHTHB")["grid_spacing_pct"] == pytest.approx(6.0)
     bot._apply_regime_adjustment(cfg, RealGridState(symbol="ETHTHB"), "low_vol")
     assert cfg.grid_spacing_pct == pytest.approx(6.0 * 0.67)
+
+
+def test_changing_spacing_regrids_own_buys():
+    cfg = _cfg_for("BNBTHB")
+    bot, state = _bot(cfg, owned=("b1",))
+    state.active_buys = {9_700.0: "b1", 9_500.0: "manual"}
+    bot.update_config("BNBTHB", grid_spacing_pct=4.0)
+    assert bot._pending_regrid["BNBTHB"] == {"b1"}
+
+
+@pytest.mark.asyncio
+async def test_contain_settles_uncertain_buy_cancels_before_reporting(monkeypatch):
+    cfg = _cfg_for("BNBTHB")
+    bot = RealGridBot(configs=[cfg])
+    state = RealGridState(symbol="BNBTHB")
+    bot.states[cfg.symbol] = state
+    state.active_buys = {9_700.0: "b1"}
+    bot._uncertain("BNBTHB").add("b1")
+    bot._order_status = AsyncMock(return_value=None)  # cannot read it
+    # Reuse contain() only for the settlement step: stub the rest of the drain.
+    result = {"go_bot_stopped": True, "inflight_settled": True, "failed": [], "unreconciled": [], "uncertain": []}
+    await bot._settle_uncertain_buy_cancels(result)
+    assert result["unreconciled"] == [{"symbol": "BNBTHB", "orderId": "b1", "reason": "uncertain_cancel"}]
+    bot._order_status = AsyncMock(return_value={"status": "CANCELED", "executedQty": "0.002"})
+    bot._final_executed_qty = AsyncMock(return_value=0.002)
+    bot._book_buy_fill = MagicMock()
+    bot._journal = MagicMock()
+    bot._journal.record_exit = AsyncMock()
+    result["unreconciled"] = []
+    await bot._settle_uncertain_buy_cancels(result)
+    assert result["unreconciled"] == []
+    bot._book_buy_fill.assert_called_once()
+    assert "b1" not in bot._uncertain("BNBTHB")

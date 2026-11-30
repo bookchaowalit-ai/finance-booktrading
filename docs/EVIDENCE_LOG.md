@@ -28,7 +28,8 @@ Notes: [what changed, why, what to watch]
 - Append-only journal `data/poly_paper_journal.jsonl` (`POLY_JOURNAL_PATH`): every OPEN / CLOSE / RESOLVE trade, each trigger and each reset; write failures never stop trading; prod compose now mounts `./data` for the strategy service
 - Runbook: no direct edits of `poly_paper:state`; reset only through the gated API; removed the no-op `poly_paper:kill_override` stop and the snippet that reset a new bot instance instead of the running one
 - Review fixes: drawdown and the equity peak wait for a scan that prices every held position; held markets missing from the active list are fetched by conditionId (closed ones included); the reset endpoint answers 409 when the paper bot is not running with its Redis state (the API does not start it today), instead of resetting an empty instance; the runbook backup authenticates through `REDISCLI_AUTH` and deletes only after the backup parses; the deploy job creates `./data` writable by UID 1000; RealGrid's regime base comes from the constructed config; OPEN journal lines carry the cash after the stake
-- Tests: `strategy/tests/test_paper_kill_events_journal.py` (13); full strategy suite 990 passed
+- Second review: RealGrid containment settles BUYs with an unconfirmed cancel (booking a partial fill) before reporting contained; changing spacing re-grids RealGrid's own BUYs; reading status never moves the equity peak; held markets missing from the active list are priced outside the entry allowlist; prod keeps the journal on a named volume (`strategy_data`, owned by UID 1000 from the image) so every deploy path can write it
+- Tests: `strategy/tests/test_paper_kill_events_journal.py` (15); full strategy suite 994 passed
 - Decision: **WAIT** — nothing deployed
 
 ### 2026-11-29 — Paper bot drawdown moved to mark-to-market equity (owner-approved code change, not deployed)

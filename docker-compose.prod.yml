@@ -176,8 +176,9 @@ services:
       - DISABLE_PAPER_BOT=${DISABLE_PAPER_BOT:-true}
     volumes:
       # Paper journal (trades, kill-switch events) survives container rebuilds.
-      # ./data must be writable by UID 1000 (the deploy job creates it so).
-      - ./data:/app/data
+      # A named volume copies /app/data's ownership (UID 1000) from the image,
+      # so it is writable whether deployed by CI, deploy.sh or plain compose.
+      - strategy_data:/app/data
     depends_on:
       redis:
         condition: service_healthy
@@ -260,5 +261,6 @@ networks:
 volumes:
   redis_data:
   postgres_data:
+  strategy_data:
   caddy_data:
   caddy_config:

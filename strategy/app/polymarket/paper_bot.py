@@ -398,8 +398,9 @@ class PolymarketPaperBot:
         # Fetch active events, plus any held market the active list no longer
         # carries (e.g. it closed), so every position can be valued / resolved.
         events = await self._fetch_events()
-        if events:
-            events = events + await self._fetch_held_markets(events)
+        # Held markets the active list no longer carries are priced and
+        # resolved, but kept out of the entry filter and signal search.
+        held_events = await self._fetch_held_markets(events) if events else []
         if not events:
             self._api_failure_count += 1
             if self._api_failure_count >= API_FAILURE_HALT_THRESHOLD:
@@ -525,7 +526,7 @@ class PolymarketPaperBot:
 
         # Update existing positions with latest prices & check exits FIRST
         # so freed slots are available for new entries
-        await self._update_positions(events)
+        await self._update_positions(events + held_events)
 
         for opp in scored:
             # The price update above can trip the kill switch (drawdown on
@@ -1396,9 +1397,14 @@ class PolymarketPaperBot:
         return eq
 
     def drawdown(self) -> float:
-        """Fractional drawdown of mark-to-market equity from its peak."""
-        eq = self._update_peak_equity()
-        return max(0.0, (self.peak_equity - eq) / self.peak_equity) if self.peak_equity > 0 else 0.0
+        """Fractional drawdown of mark-to-market equity from its peak.
+
+        Read-only: status and performance reads must not move the peak (a
+        half-priced book could set a false one). _check_drawdown updates it.
+        """
+        eq = self.equity()
+        peak = max(self.peak_equity, eq)
+        return max(0.0, (peak - eq) / peak) if peak > 0 else 0.0
 
     def _check_drawdown(self):
         """Trip the kill switch when equity is MAX_DRAWDOWN_PCT below its peak.
@@ -1406,6 +1412,7 @@ class PolymarketPaperBot:
         Before 2026-11-29 this used cash after stakes, so deployed capital
         counted as loss and the switch could fire with no loss at all.
         """
+        self._update_peak_equity()
         dd = self.drawdown()
         if dd >= MAX_DRAWDOWN_PCT:
             self._trigger_kill_switch(

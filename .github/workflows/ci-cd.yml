@@ -210,9 +210,6 @@ jobs:
           script: |
             cd /opt/bookfinance
             git pull origin main
-            # The strategy container runs as UID 1000 and bind-mounts ./data
-            # (paper journal): create it writable for that user before start.
-            install -d -m 0775 -o 1000 -g 1000 data || sudo install -d -m 0775 -o 1000 -g 1000 data
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d --build
             docker system prune -af --volumes
