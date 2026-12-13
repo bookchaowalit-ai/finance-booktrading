@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -49,29 +50,34 @@ func TestSensitiveRoutesRequireSession(t *testing.T) {
 // server-wide settings; the handler must not even run. An admin session on the
 // same routes gets through, so the 403 comes from the role, not the session.
 func TestRoleNonAdminCannotCallExecutionOrSettingsRoutes(t *testing.T) {
-	routes := []struct{ method, pattern string }{
-		{http.MethodPost, "/api/trade/order"},
-		{http.MethodPost, "/api/trade/cancel-order"},
-		{http.MethodPost, "/api/orders"},
-		{http.MethodDelete, "/api/orders/"},
-		{http.MethodPost, "/api/bot/start"},
-		{http.MethodPost, "/api/bot/stop"},
-		{http.MethodPost, "/api/trading/configure"},
-		{http.MethodPost, "/api/trading/start"},
-		{http.MethodPost, "/api/trading/stop"},
-		{http.MethodPost, "/api/exchange/set"},
-		{http.MethodPost, "/api/exchange/configure"},
-		{http.MethodDelete, "/api/exchange/configure"},
-		{http.MethodPost, "/api/paper/order"},
-		{http.MethodPost, "/api/paper/cancel"},
-		{http.MethodPost, "/api/paper/reset"},
-		{http.MethodPost, "/api/alerts/config"},
-		{http.MethodPost, "/api/settings/preferences"},
-		{http.MethodPost, "/api/settings/import"},
-		{http.MethodPost, "/api/settings/reset"},
-		{http.MethodPost, "/api/risk/config"},
-		{http.MethodPost, "/api/dex/provider/switch"},
-		{http.MethodPost, StrategyProxyPrefix + "/"},
+	// path, when set, is the concrete URL sent; otherwise the pattern is used.
+	routes := []struct{ method, pattern, path string }{
+		{http.MethodPost, "/api/trade/order", ""},
+		{http.MethodPost, "/api/trade/cancel-order", ""},
+		{http.MethodPost, "/api/orders", ""},
+		{http.MethodDelete, "/api/orders/", ""},
+		{http.MethodPost, "/api/bot/start", ""},
+		{http.MethodPost, "/api/bot/stop", ""},
+		{http.MethodPost, "/api/trading/configure", ""},
+		{http.MethodPost, "/api/trading/start", ""},
+		{http.MethodPost, "/api/trading/stop", ""},
+		{http.MethodPost, "/api/exchange/set", ""},
+		{http.MethodPost, "/api/exchange/configure", ""},
+		{http.MethodDelete, "/api/exchange/configure", ""},
+		{http.MethodPost, "/api/paper/order", ""},
+		{http.MethodPost, "/api/paper/cancel", ""},
+		{http.MethodPost, "/api/paper/reset", ""},
+		{http.MethodPost, "/api/paper/update-price", ""},
+		{http.MethodPost, "/api/paper/seed", ""},
+		{http.MethodPost, "/api/alerts/config", ""},
+		{http.MethodPost, "/api/settings/preferences", ""},
+		{http.MethodPost, "/api/settings/import", ""},
+		{http.MethodPost, "/api/settings/reset", ""},
+		{http.MethodPost, "/api/settings/export", ""},
+		{http.MethodPost, "/api/risk/config", ""},
+		{http.MethodPost, "/api/dex/provider/switch", ""},
+		// A real strategy execution endpoint the production proxy forwards.
+		{http.MethodPost, StrategyProxyPrefix + "/", StrategyProxyPrefix + "/api/real-grid/kill"},
 	}
 	router := newMatrixRouter(t, nil)
 	reached := map[string]int{}
@@ -87,9 +93,20 @@ func TestRoleNonAdminCannotCallExecutionOrSettingsRoutes(t *testing.T) {
 		})
 	}
 	for i, r := range routes {
-		path := r.pattern
-		if path[len(path)-1] == '/' {
-			path += "x"
+		path := r.path
+		if path == "" {
+			path = r.pattern
+			if path[len(path)-1] == '/' {
+				path += "x"
+			}
+		}
+		if strings.HasPrefix(path, StrategyProxyPrefix+"/") {
+			// The stub stands in for the proxy; make sure the production
+			// proxy would forward this path rather than reject it.
+			pr := httptest.NewRequest(r.method, path, nil)
+			if _, _, status := strategyUpstreamPath(pr); status != 0 {
+				t.Fatalf("%s is rejected by the strategy proxy (%d); use a forwarded path", path, status)
+			}
 		}
 		for _, c := range []struct {
 			session string
