@@ -61,6 +61,7 @@ func TestRoleNonAdminCannotCallExecutionOrSettingsRoutes(t *testing.T) {
 		{http.MethodPost, "/api/trading/stop"},
 		{http.MethodPost, "/api/exchange/set"},
 		{http.MethodPost, "/api/exchange/configure"},
+		{http.MethodDelete, "/api/exchange/configure"},
 		{http.MethodPost, "/api/paper/order"},
 		{http.MethodPost, "/api/paper/reset"},
 		{http.MethodPost, "/api/settings/preferences"},
@@ -74,6 +75,10 @@ func TestRoleNonAdminCannotCallExecutionOrSettingsRoutes(t *testing.T) {
 	reached := map[string]int{}
 	for _, route := range routes {
 		p := route.pattern
+		if _, ok := reached[p]; ok {
+			continue // one handler per pattern; ServeMux panics on a duplicate
+		}
+		reached[p] = 0
 		router.mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
 			reached[p]++
 			w.WriteHeader(http.StatusNoContent)
