@@ -63,7 +63,7 @@ func TestRoleNonAdminCannotCallExecutionOrSettingsRoutes(t *testing.T) {
 		{http.MethodPost, "/api/exchange/configure"},
 		{http.MethodPost, "/api/paper/order"},
 		{http.MethodPost, "/api/paper/reset"},
-		{http.MethodPut, "/api/settings/preferences"},
+		{http.MethodPost, "/api/settings/preferences"},
 		{http.MethodPost, "/api/settings/import"},
 		{http.MethodPost, "/api/settings/reset"},
 		{http.MethodPost, "/api/risk/config"},
