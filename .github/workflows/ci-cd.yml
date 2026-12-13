@@ -112,7 +112,7 @@ jobs:
   # Public repo: GitHub-hosted runner. working-directory points the reusable job at frontend/
   # (it reads frontend/design-floor.json and runs npm ci there).
   design-floor:
-    uses: bookchaowalit/platform-ci-workflows/.github/workflows/design-floor.yml@44f839d54c30b968234e0b030a9da414662d3dbe # v1.7.0
+    uses: bookchaowalit/platform-ci-workflows/.github/workflows/design-floor.yml@94e6da380d371b361d317fb9ec1985aa32a7a3d0 # v1.8.0
     with:
       working-directory: frontend
       node-version: "24"
