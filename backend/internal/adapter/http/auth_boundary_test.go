@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,6 +40,89 @@ func TestSensitiveRoutesRequireSession(t *testing.T) {
 				if res.Code != want {
 					t.Fatalf("%s %s token-present=%t: got %d want %d", method, path, token != "", res.Code, want)
 				}
+			}
+		}
+	}
+}
+
+// A signed-in non-admin ("trader") must not reach any route that places or
+// cancels real orders, starts bots, changes exchange keys or changes
+// server-wide settings; the handler must not even run. An admin session on the
+// same routes gets through, so the 403 comes from the role, not the session.
+func TestRoleNonAdminCannotCallExecutionOrSettingsRoutes(t *testing.T) {
+	// path, when set, is the concrete URL sent; otherwise the pattern is used.
+	routes := []struct{ method, pattern, path string }{
+		{http.MethodPost, "/api/trade/order", ""},
+		{http.MethodPost, "/api/trade/cancel-order", ""},
+		{http.MethodPost, "/api/orders", ""},
+		{http.MethodDelete, "/api/orders/", ""},
+		{http.MethodPost, "/api/bot/start", ""},
+		{http.MethodPost, "/api/bot/stop", ""},
+		{http.MethodPost, "/api/trading/configure", ""},
+		{http.MethodPost, "/api/trading/start", ""},
+		{http.MethodPost, "/api/trading/stop", ""},
+		{http.MethodPost, "/api/exchange/set", ""},
+		{http.MethodPost, "/api/exchange/configure", ""},
+		{http.MethodDelete, "/api/exchange/configure", ""},
+		{http.MethodPost, "/api/paper/order", ""},
+		{http.MethodPost, "/api/paper/cancel", ""},
+		{http.MethodPost, "/api/paper/reset", ""},
+		{http.MethodPost, "/api/paper/update-price", ""},
+		{http.MethodPost, "/api/paper/seed", ""},
+		{http.MethodPost, "/api/alerts/config", ""},
+		{http.MethodPost, "/api/settings/preferences", ""},
+		{http.MethodPost, "/api/settings/import", ""},
+		{http.MethodPost, "/api/settings/reset", ""},
+		{http.MethodPost, "/api/settings/export", ""},
+		{http.MethodPost, "/api/risk/config", ""},
+		{http.MethodPost, "/api/dex/provider/switch", ""},
+		// A real strategy execution endpoint the production proxy forwards.
+		{http.MethodPost, StrategyProxyPrefix + "/", StrategyProxyPrefix + "/api/real-grid/kill"},
+	}
+	router := newMatrixRouter(t, nil)
+	reached := map[string]int{}
+	for _, route := range routes {
+		p := route.pattern
+		if _, ok := reached[p]; ok {
+			continue // one handler per pattern; ServeMux panics on a duplicate
+		}
+		reached[p] = 0
+		router.mux.HandleFunc(p, func(w http.ResponseWriter, r *http.Request) {
+			reached[p]++
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}
+	for i, r := range routes {
+		path := r.path
+		if path == "" {
+			path = r.pattern
+			if path[len(path)-1] == '/' {
+				path += "x"
+			}
+		}
+		if strings.HasPrefix(path, StrategyProxyPrefix+"/") {
+			// The stub stands in for the proxy; make sure the production
+			// proxy would forward this path rather than reject it.
+			pr := httptest.NewRequest(r.method, path, nil)
+			if _, _, status := strategyUpstreamPath(pr); status != 0 {
+				t.Fatalf("%s is rejected by the strategy proxy (%d); use a forwarded path", path, status)
+			}
+		}
+		for _, c := range []struct {
+			session string
+			want    int
+		}{{matrixUserSession, http.StatusForbidden}, {matrixAdminSession, http.StatusNoContent}} {
+			before := reached[r.pattern]
+			req := httptest.NewRequest(r.method, path, nil)
+			req.Header.Set("Authorization", "Bearer "+c.session)
+			req.RemoteAddr = "10.6." + strconv.Itoa(i) + "." + strconv.Itoa(len(c.session)) + ":1"
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			if res.Code != c.want {
+				t.Errorf("%s %s with %s: got %d want %d", r.method, path, c.session, res.Code, c.want)
+			}
+			if c.want == http.StatusForbidden && reached[r.pattern] != before {
+				t.Errorf("%s %s: handler ran for a non-admin", r.method, path)
 			}
 		}
 	}
