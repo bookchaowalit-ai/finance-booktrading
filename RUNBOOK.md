@@ -32,6 +32,17 @@ Safety flags to check before every start: `FUTURES_EXECUTION_MODE=paper` (or
 separate from `ENCRYPTION_KEY`) is set; the backend refuses to start with
 `DEX_ENABLED=true` and no key.
 
+Real-money Binance TH orders (real grid, DCA, trend bots) need an explicit
+`BINANCE_TH_USE_TESTNET=false` in the `strategy` container; unset or `true`
+keeps them in safety mode. `docker-compose.yml` passes it (default `true`);
+`docker-compose.prod.yml` does not pass it, so it is unset there. Check before
+every start and after every restart:
+
+```bash
+docker compose -f <compose-file> exec strategy env | grep '^BINANCE_TH_USE_TESTNET' \
+  || echo "unset (safety mode)"
+```
+
 The compose files do **not** pass `POLY_DRY_RUN` or `POLY_DISABLED_SIGNALS` to
 the `strategy` container, so setting them in `.env` alone has no effect. Add
 them to the `strategy` service `environment:` (or a compose override file),
@@ -61,13 +72,18 @@ meant to go.
 
 Logs: `docker compose logs -f <service>`.
 
+All `docker compose` commands below use the local file. On the production
+host add `-f docker-compose.prod.yml` to every one of them (stop, exec, ps,
+logs); without it compose targets the local stack, not production.
+
 ## Health check
 
 ```bash
 curl -s http://127.0.0.1:8080/api/health     # backend, expect 200
-curl -s http://127.0.0.1:8001/api/health     # strategy, expect 200
+# strategy answers 200 even without Redis: require both fields below
+curl -s http://127.0.0.1:8001/api/health     # expect "status":"healthy","redis_connected":true
 docker compose exec postgres pg_isready
-docker compose exec redis redis-cli ping     # add -a "$REDIS_PASSWORD" if set
+REDISCLI_AUTH="$REDIS_PASSWORD" docker compose exec -e REDISCLI_AUTH redis redis-cli ping   # expect PONG
 ```
 
 ### Daily monitor (`monitor.py`)
@@ -88,6 +104,13 @@ drawdown, kill-switch status and reason, per-signal PnL and one decision:
 
 Record each run in `docs/EVIDENCE_LOG.md`.
 
+The strategy API does not start the Polymarket paper bot (the start call in
+`strategy/infrastructure/api/app.py` is commented out), and there is no
+supported start command in this deployment yet. Setting `POLY_DRY_RUN=true`
+alone runs nothing. Do not start counting a 2-4 week dry run until the paper
+bot is shown running (e.g. `/api/poly-paper/performance` shows new would-trade
+entries day to day).
+
 ## Emergency stop
 
 If real grid (mainnet) may be trading, kill it **before** stopping any
@@ -101,7 +124,8 @@ grid loop and cancels open orders:
    by hand).
 3. Then stop the strategy service:
    ```bash
-   docker compose stop strategy
+   docker compose stop strategy                                # local
+   docker compose -f docker-compose.prod.yml stop strategy     # production
    ```
 
 There is no Redis switch for a stop (`poly_paper:kill_override` is not read by
@@ -164,44 +188,62 @@ docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_D
 export REDISCLI_AUTH="$REDIS_PASSWORD"
 R="docker exec -e REDISCLI_AUTH bookfinance-redis redis-cli"
 BEFORE=$($R LASTSAVE); $R BGSAVE
-until [ "$($R LASTSAVE)" != "$BEFORE" ]; do sleep 1; done
-$R INFO persistence | grep rdb_last_bgsave_status    # must say ok
-docker cp bookfinance-redis:/data/dump.rdb redis_$D.rdb
+for i in $(seq 1 120); do [ "$($R LASTSAVE)" != "$BEFORE" ] && break; sleep 1; done
+if [ "$($R LASTSAVE)" != "$BEFORE" ] \
+   && $R INFO persistence | grep -q 'rdb_last_bgsave_status:ok'; then
+  docker cp bookfinance-redis:/data/dump.rdb redis_$D.rdb && echo "redis backup ok"
+else
+  echo "redis backup FAILED (no new snapshot in 120 s or save error)"
+fi
 ```
 
 Keep a file as a backup only when its command printed `ok`.
 
 ## Rollback
 
+All commands here are for production (`-f docker-compose.prod.yml`).
+
 1. Safety first. If real grid may be trading, run the kill from
-   §Emergency stop and wait for `contained: true`. Set `POLY_DRY_RUN=true` in
-   the `strategy` environment (see §Configure). Leave the paper kill switch
-   active.
-2. Check out the last good commit or tag and rebuild:
+   §Emergency stop and wait for `contained: true`. Then make sure the new
+   containers cannot send real orders: `BINANCE_TH_USE_TESTNET` must not be
+   `false` for `strategy` (see §Configure), and `POLY_DRY_RUN=true`. Leave the
+   paper kill switch active.
+2. Stop the services that write data:
+   ```bash
+   docker compose -f docker-compose.prod.yml stop backend strategy frontend
+   ```
+3. Database, only if the bad deploy ran a migration. Those with a `.down.sql`
+   in `backend/migrations/` can be reversed. `013`, `014`, `018`, `019` and
+   `020` have none and are one-way: restore the backup taken **before** the
+   bad deploy into a separate database, check it, then swap:
+   ```bash
+   set -o pipefail
+   gunzip -t db_<before-deploy>.sql.gz && echo "backup file ok"
+   docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check'
+   gunzip -c db_<before-deploy>.sql.gz | docker exec -i bookfinance-postgres \
+     sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check' && echo "restore ok"
+   ```
+   Only on `backup file ok` and `restore ok`: compare row counts of the main
+   tables in `restore_check`, then swap (the old database is kept):
+   ```bash
+   docker exec bookfinance-postgres sh -c '
+     psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+       -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"${POSTGRES_DB}_bad_$(date +%Y%m%d)\"" \
+       -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""'
+   ```
+4. Check out the last good commit or tag and rebuild:
    ```bash
    git fetch --tags
    git checkout <previous-tag-or-commit>
    docker compose -f docker-compose.prod.yml up -d --build
    ```
    Do not run `./deploy.sh` for this step: it pulls `main` again.
-3. Right after the restart, kill real grid again and confirm
+5. Right after the restart, check `BINANCE_TH_USE_TESTNET` in the new
+   `strategy` container, then kill real grid again and confirm
    `contained: true`. The real-grid on/off switch lives in memory and a new
    `strategy` container starts with it on.
-4. Migrations: those with a `.down.sql` in `backend/migrations/` can be
-   reversed. `013`, `014`, `018`, `019` and `020` have none and are one-way:
-   restore the backup taken **before** the bad deploy, into an empty database,
-   with the writers stopped:
-   ```bash
-   docker compose -f docker-compose.prod.yml stop backend strategy frontend
-   docker exec bookfinance-postgres sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-   gunzip -c db_<before-deploy>.sql.gz | docker exec -i bookfinance-postgres \
-     sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' && echo "restore ok"
-   ```
-   Only on `restore ok`: check row counts of the main tables, then
-   `docker compose -f docker-compose.prod.yml start backend strategy frontend`
-   and repeat step 3.
-5. Run the health checks and `monitor.py` above; record the rollback in
-   `docs/EVIDENCE_LOG.md`.
+6. Run the health checks and `monitor.py` above with
+   `-f docker-compose.prod.yml`; record the rollback in `docs/EVIDENCE_LOG.md`.
 
 ## Re-key DEX wallets (one time, owner-approved)
 
