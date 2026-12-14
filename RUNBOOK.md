@@ -39,8 +39,9 @@ keeps them in safety mode. `docker-compose.yml` passes it (default `true`);
 every start and after every restart:
 
 ```bash
-if OUT=$(docker compose -f <compose-file> exec -T strategy env); then
-  echo "$OUT" | grep '^BINANCE_TH_USE_TESTNET' || echo "unset (safety mode)"
+if V=$(docker compose -f <compose-file> exec -T strategy \
+     sh -c 'echo "${BINANCE_TH_USE_TESTNET-<unset>}"'); then
+  echo "BINANCE_TH_USE_TESTNET=$V"   # <unset> or anything but false = safety mode
 else
   echo "CHECK FAILED: could not read strategy env (not running?); this is not safe, check again"
 fi
@@ -184,8 +185,8 @@ migration ran. Names come from the container's own settings; `pipefail`
 makes a failed `pg_dump` fail the whole command.
 
 ```bash
-set -o pipefail
-D=$(date +%F-%H%M)
+set -o pipefail -o noclobber   # never overwrite an existing backup file
+D=$(date +%F-%H%M%S)
 docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
   | gzip > db_$D.sql.gz && gunzip -t db_$D.sql.gz && echo "db backup ok"
 
@@ -265,11 +266,13 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    gunzip -t db_<before-deploy>.sql.gz && echo "backup file ok" \
    && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
    && gunzip -c db_<before-deploy>.sql.gz | docker exec -i bookfinance-postgres \
-     sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check' && echo "restore ok"
+     sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -f -' && echo "restore ok"
    ```
    `createdb` must succeed: it fails if `restore_check` is left from an
-   earlier try, and then nothing is restored. Drop that leftover
-   (`dropdb -U "$POSTGRES_USER" restore_check`) and run again. `-1` restores in
+   earlier try, and then nothing is restored. `restore_check` is only ever
+   this temporary copy; drop the leftover inside the same container and run
+   again:
+   `docker exec bookfinance-postgres sh -c 'dropdb -U "$POSTGRES_USER" restore_check'`. `-1` restores in
    one transaction, so a failed restore leaves `restore_check` empty.
    Only on `backup file ok` and `restore ok`: compare row counts of the main
    tables in `restore_check`, then swap (the old database is kept). `-1` runs
