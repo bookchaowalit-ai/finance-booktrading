@@ -39,9 +39,10 @@ keeps them in safety mode. `docker-compose.yml` passes it (default `true`);
 every start and after every restart:
 
 ```bash
-if V=$(docker compose -f <compose-file> exec -T strategy \
-     sh -c 'echo "${BINANCE_TH_USE_TESTNET-<unset>}"'); then
-  echo "BINANCE_TH_USE_TESTNET=$V"   # <unset> or anything but false = safety mode
+# same rule as the bots: os.getenv(..., "true").strip().lower() == "false"
+if M=$(docker compose -f <compose-file> exec -T strategy python -c \
+     'import os; print("MAINNET: REAL MONEY" if os.getenv("BINANCE_TH_USE_TESTNET", "true").strip().lower() == "false" else "safety mode")'); then
+  echo "$M"
 else
   echo "CHECK FAILED: could not read strategy env (not running?); this is not safe, check again"
 fi
@@ -256,18 +257,24 @@ All commands here are for production (`-f docker-compose.prod.yml`).
       **before** the bad deploy into a separate database, check it, then swap.
       The backup has no orders placed after it was taken, so real orders
       also need the exchange here: first take a fresh backup of the current
-      database (§Backup) and keep it, then for every row in
-      `bot_unresolved_orders` (and any other real-order record newer than
-      the backup) check the order's real status on the exchange and write
-      down what is still open. Cancel those orders or track them by hand
-      before trading is turned back on.
+      database (§Backup) and keep it. Then take the truth from the exchange
+      itself, not from the database (rows leave `bot_unresolved_orders`
+      once confirmed, and old orders may have filled after the backup): list
+      every open order and every fill since the before-deploy backup was
+      taken on the exchange, and compare them with the orders and positions
+      in the backup you are about to restore. Cancel what is still open or
+      track it by hand, and write down every fill the backup does not know
+      about, before trading is turned back on.
    ```bash
-   set -o pipefail
-   gunzip -t db_<before-deploy>.sql.gz && echo "backup file ok" \
+   set -o pipefail -o noclobber
+   gunzip -c db_<before-deploy>.sql.gz > restore_<before-deploy>.sql && echo "backup file ok" \
    && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
-   && gunzip -c db_<before-deploy>.sql.gz | docker exec -i bookfinance-postgres \
-     sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -f -' && echo "restore ok"
+   && docker exec -i bookfinance-postgres \
+     sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -f -' \
+     < restore_<before-deploy>.sql && echo "restore ok"
    ```
+   The file is unpacked in full first, so `psql` never sees a cut-off dump.
+   Delete `restore_<before-deploy>.sql` afterwards (the `.gz` stays).
    `createdb` must succeed: it fails if `restore_check` is left from an
    earlier try, and then nothing is restored. `restore_check` is only ever
    this temporary copy; drop the leftover inside the same container and run
