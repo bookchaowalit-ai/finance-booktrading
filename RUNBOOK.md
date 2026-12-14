@@ -39,9 +39,15 @@ keeps them in safety mode. `docker-compose.yml` passes it (default `true`);
 every start and after every restart:
 
 ```bash
-docker compose -f <compose-file> exec strategy env | grep '^BINANCE_TH_USE_TESTNET' \
-  || echo "unset (safety mode)"
+if OUT=$(docker compose -f <compose-file> exec -T strategy env); then
+  echo "$OUT" | grep '^BINANCE_TH_USE_TESTNET' || echo "unset (safety mode)"
+else
+  echo "CHECK FAILED: could not read strategy env (not running?); this is not safe, check again"
+fi
 ```
+
+Only a successful `exec` counts: if it fails (container stopped or
+restarting), the flag is unknown, not unset.
 
 The compose files do **not** pass `POLY_DRY_RUN` or `POLY_DISABLED_SIGNALS` to
 the `strategy` container, so setting them in `.env` alone has no effect. Add
@@ -246,14 +252,25 @@ All commands here are for production (`-f docker-compose.prod.yml`).
       stop on any run that does not print `ok`.
    b. `dirty` is `true`, or any of them has no `.down.sql` (`013`, `014`,
       `018`, `019` and `020` are one-way): restore the backup taken
-      **before** the bad deploy into a separate database, check it, then swap:
+      **before** the bad deploy into a separate database, check it, then swap.
+      The backup has no orders placed after it was taken, so real orders
+      also need the exchange here: first take a fresh backup of the current
+      database (§Backup) and keep it, then for every row in
+      `bot_unresolved_orders` (and any other real-order record newer than
+      the backup) check the order's real status on the exchange and write
+      down what is still open. Cancel those orders or track them by hand
+      before trading is turned back on.
    ```bash
    set -o pipefail
-   gunzip -t db_<before-deploy>.sql.gz && echo "backup file ok"
-   docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check'
-   gunzip -c db_<before-deploy>.sql.gz | docker exec -i bookfinance-postgres \
-     sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check' && echo "restore ok"
+   gunzip -t db_<before-deploy>.sql.gz && echo "backup file ok" \
+   && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
+   && gunzip -c db_<before-deploy>.sql.gz | docker exec -i bookfinance-postgres \
+     sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check' && echo "restore ok"
    ```
+   `createdb` must succeed: it fails if `restore_check` is left from an
+   earlier try, and then nothing is restored. Drop that leftover
+   (`dropdb -U "$POSTGRES_USER" restore_check`) and run again. `-1` restores in
+   one transaction, so a failed restore leaves `restore_check` empty.
    Only on `backup file ok` and `restore ok`: compare row counts of the main
    tables in `restore_check`, then swap (the old database is kept). `-1` runs
    both renames in one transaction: if either fails, neither happens and the
