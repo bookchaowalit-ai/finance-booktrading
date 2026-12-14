@@ -225,18 +225,20 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    a. `dirty` is `false` and every migration above the previous release's
       number has a `.down.sql`. Down files can delete data (`025` drops
       `bot_unresolved_orders`, `023` drops `bot_traded_symbols`, `021` drops
-      `paper_trades`). So first take a fresh backup (§Backup) and keep it,
-      and check every row of a table that will be dropped against the
-      exchange (for `bot_unresolved_orders`: each order's real status) and
-      write down what is still open. Then undo them one at a time, newest
-      first. Each run applies the down file and sets the version below it in
-      one transaction (`-1` with `-f -`, the SQL read from stdin), so a
-      failure changes nothing. Example for `025` (version goes back to `24`):
+      `paper_trades`). So first take a fresh backup (§Backup) and keep it;
+      that backup is the copy of dropped tables. Real orders also need the
+      exchange: for `bot_unresolved_orders`, check each order's real status
+      on the exchange and write down what is still open. `paper_trades` is
+      simulated and has nothing to check on an exchange; the backup keeps
+      it. Then undo them one at a time, newest first. Each run applies the
+      down file and sets the version below it in one transaction (`-1` with
+      `-f -`, the SQL read from stdin), so a failure changes nothing. The
+      file is read first; if that fails or it is empty, nothing is sent.
+      Example for `025` (version goes back to `24`):
       ```bash
-      set -o pipefail
-      { cat backend/migrations/025_*.down.sql
-        echo "UPDATE schema_migrations SET version = 24, dirty = false;"
-      } | docker exec -i bookfinance-postgres \
+      SQL=$(cat backend/migrations/025_*.down.sql) && [ -n "$SQL" ] \
+      && printf '%s\nUPDATE schema_migrations SET version = 24, dirty = false;\n' "$SQL" \
+      | docker exec -i bookfinance-postgres \
         sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB" -f -' \
         && echo "down 025 ok"
       ```
