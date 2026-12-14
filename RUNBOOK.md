@@ -212,10 +212,30 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    ```bash
    docker compose -f docker-compose.prod.yml stop backend strategy frontend
    ```
-3. Database, only if the bad deploy ran a migration. Those with a `.down.sql`
-   in `backend/migrations/` can be reversed. `013`, `014`, `018`, `019` and
-   `020` have none and are one-way: restore the backup taken **before** the
-   bad deploy into a separate database, check it, then swap:
+3. Database, only if the bad deploy ran a migration. Do this step **before**
+   step 4, while the newer checkout (with its `.down.sql` files) is still in
+   place. Compare the current version with the highest migration number in the
+   previous release's `backend/migrations/`:
+   ```bash
+   docker exec bookfinance-postgres sh -c \
+     'psql -U "$POSTGRES_USER" "$POSTGRES_DB" -c "SELECT version, dirty FROM schema_migrations"'
+   ```
+   a. Every migration above the previous release's number has a `.down.sql`:
+      undo them one at a time, newest first. Each run applies the down file
+      and sets the version below it in one transaction, so a failure changes
+      nothing. Example for `025` (version goes back to `24`):
+      ```bash
+      { cat backend/migrations/025_*.down.sql
+        echo "UPDATE schema_migrations SET version = 24, dirty = false;"
+      } | docker exec -i bookfinance-postgres \
+        sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+        && echo "down 025 ok"
+      ```
+      Repeat until the version equals the previous release's highest number;
+      stop on any run that does not print `ok`.
+   b. Any of them has no `.down.sql` (`013`, `014`, `018`, `019` and `020`
+      are one-way): restore the backup taken **before** the bad deploy into a
+      separate database, check it, then swap:
    ```bash
    set -o pipefail
    gunzip -t db_<before-deploy>.sql.gz && echo "backup file ok"
@@ -224,10 +244,13 @@ All commands here are for production (`-f docker-compose.prod.yml`).
      sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check' && echo "restore ok"
    ```
    Only on `backup file ok` and `restore ok`: compare row counts of the main
-   tables in `restore_check`, then swap (the old database is kept):
+   tables in `restore_check`, then swap (the old database is kept). `-1` runs
+   both renames in one transaction: if either fails, neither happens and the
+   original database keeps its name. A rename fails while anything is still
+   connected to either database, so the services must be stopped (step 2):
    ```bash
    docker exec bookfinance-postgres sh -c '
-     psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+     psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
        -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"${POSTGRES_DB}_bad_$(date +%Y%m%d)\"" \
        -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""'
    ```
