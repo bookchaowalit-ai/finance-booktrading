@@ -27,10 +27,20 @@ Copy `.env.example` to `.env` and fill values from the private secrets store
 (Infisical). **Do not** commit `.env`. Full variable list:
 `DOCPACK/04-runbook.md` §3.
 
-Safety flags to check before every start: `POLY_DRY_RUN=true`,
-`FUTURES_EXECUTION_MODE=paper` (or `testnet`), `DEX_ENABLED` off unless
-`DEX_WALLET_ENCRYPTION_KEY` (32+ chars, separate from `ENCRYPTION_KEY`) is set;
-the backend refuses to start with `DEX_ENABLED=true` and no key.
+Safety flags to check before every start: `FUTURES_EXECUTION_MODE=paper` (or
+`testnet`), `DEX_ENABLED` off unless `DEX_WALLET_ENCRYPTION_KEY` (32+ chars,
+separate from `ENCRYPTION_KEY`) is set; the backend refuses to start with
+`DEX_ENABLED=true` and no key.
+
+The compose files do **not** pass `POLY_DRY_RUN` or `POLY_DISABLED_SIGNALS` to
+the `strategy` container, so setting them in `.env` alone has no effect. Add
+them to the `strategy` service `environment:` (or a compose override file),
+recreate it, and check what the bot sees:
+
+```bash
+docker compose up -d strategy
+docker compose exec strategy env | grep '^POLY_'
+```
 
 ## Start (docker compose up)
 
@@ -80,20 +90,35 @@ Record each run in `docs/EVIDENCE_LOG.md`.
 
 ## Emergency stop
 
-```bash
-docker compose stop strategy
-```
+If real grid (mainnet) may be trading, kill it **before** stopping any
+container — the kill endpoint lives in `strategy`, and it also stops the Go
+grid loop and cancels open orders:
+
+1. `POST /strategy-api/api/real-grid/kill` (admin).
+2. Read the response. Go on only with `contained: true`. With
+   `contained: false`, read `failed` / `uncertain` and follow
+   `strategy/RUNBOOK.md` §Real grid kill (retry after 60 s, check the exchange
+   by hand).
+3. Then stop the strategy service:
+   ```bash
+   docker compose stop strategy
+   ```
 
 There is no Redis switch for a stop (`poly_paper:kill_override` is not read by
-any code). Real grid (mainnet): `POST /strategy-api/api/real-grid/kill` (admin).
-If the response has `contained: false`, read `failed` / `uncertain` and follow
-`strategy/RUNBOOK.md` §Real grid kill.
+any code).
 
 ## Kill-switch reset
 
-Do **not** reset while any of these is true: active positions > 8, per-signal
+Reset only when Gate 2 in `docs/READINESS_CHECKLIST.md` is fully met and the
+owner has approved it. The API checks the token, not these conditions. Do
+**not** reset while any of these is true: active positions > 8, per-signal
 PnL not reviewed, dry run shorter than 2 weeks, drawdown cause not identified
 (`strategy/RUNBOOK.md` §When NOT to Reset Kill Switch).
+
+The reset works only on a paper bot that is running and connected to Redis.
+The API does not start the paper bot on its own (`strategy/infrastructure/api/app.py`
+startup), so with the stock compose files the call answers `409` and nothing
+is reset.
 
 ```bash
 # 1. Monitor says WAIT while the switch is active; check its numbers instead:
@@ -122,28 +147,59 @@ Real-grid risk halt is separate and takes two explicit steps:
 `POST /strategy-api/api/risk/reset` (clears the halt), then
 `POST /strategy-api/api/real-grid/enable` (resumes; 409 while still halted).
 
+## Backup (before every deploy)
+
+Take this **before** a deploy, so a rollback has a copy from before any new
+migration ran. Names come from the container's own settings; `pipefail`
+makes a failed `pg_dump` fail the whole command.
+
+```bash
+set -o pipefail
+D=$(date +%F-%H%M)
+docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  | gzip > db_$D.sql.gz && gunzip -t db_$D.sql.gz && echo "db backup ok"
+
+# Redis writes to AOF; force a fresh RDB snapshot, wait for it, then copy.
+# REDISCLI_AUTH is passed by name from the shell (set it from the secrets store).
+export REDISCLI_AUTH="$REDIS_PASSWORD"
+R="docker exec -e REDISCLI_AUTH bookfinance-redis redis-cli"
+BEFORE=$($R LASTSAVE); $R BGSAVE
+until [ "$($R LASTSAVE)" != "$BEFORE" ]; do sleep 1; done
+$R INFO persistence | grep rdb_last_bgsave_status    # must say ok
+docker cp bookfinance-redis:/data/dump.rdb redis_$D.rdb
+```
+
+Keep a file as a backup only when its command printed `ok`.
+
 ## Rollback
 
-1. Put safety on first: `POLY_DRY_RUN=true` in `.env`; leave the kill switch
-   active; stop real grid with the kill endpoint if it runs.
-2. Back up before touching the database:
-   ```bash
-   docker exec bookfinance-postgres pg_dump -U trading trading_bot | gzip > db_$(date +%F).sql.gz
-   docker cp bookfinance-redis:/data/dump.rdb redis_$(date +%F).rdb
-   ```
-3. Check out the last good commit or tag and rebuild:
+1. Safety first. If real grid may be trading, run the kill from
+   §Emergency stop and wait for `contained: true`. Set `POLY_DRY_RUN=true` in
+   the `strategy` environment (see §Configure). Leave the paper kill switch
+   active.
+2. Check out the last good commit or tag and rebuild:
    ```bash
    git fetch --tags
    git checkout <previous-tag-or-commit>
    docker compose -f docker-compose.prod.yml up -d --build
    ```
    Do not run `./deploy.sh` for this step: it pulls `main` again.
+3. Right after the restart, kill real grid again and confirm
+   `contained: true`. The real-grid on/off switch lives in memory and a new
+   `strategy` container starts with it on.
 4. Migrations: those with a `.down.sql` in `backend/migrations/` can be
-   reversed; `013`, `014`, `018`, `019` and `020` have none and are one-way —
-   restore the backup instead:
+   reversed. `013`, `014`, `018`, `019` and `020` have none and are one-way:
+   restore the backup taken **before** the bad deploy, into an empty database,
+   with the writers stopped:
    ```bash
-   gunzip -c db_<date>.sql.gz | docker exec -i bookfinance-postgres psql -U trading trading_bot
+   docker compose -f docker-compose.prod.yml stop backend strategy frontend
+   docker exec bookfinance-postgres sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+   gunzip -c db_<before-deploy>.sql.gz | docker exec -i bookfinance-postgres \
+     sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' && echo "restore ok"
    ```
+   Only on `restore ok`: check row counts of the main tables, then
+   `docker compose -f docker-compose.prod.yml start backend strategy frontend`
+   and repeat step 3.
 5. Run the health checks and `monitor.py` above; record the rollback in
    `docs/EVIDENCE_LOG.md`.
 
