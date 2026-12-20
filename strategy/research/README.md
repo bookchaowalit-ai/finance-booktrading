@@ -24,6 +24,7 @@ is ever considered.
 | `significance.py` | t-test (autocorrelation-adjusted), bootstrap p-value, Sharpe and win-rate CIs, deflated Sharpe (registry CR-10-03/04/09) |
 | `monte_carlo.py` | trade-order bootstrap of drawdown, final return and risk of ruin (registry CR-11-07, CR-12-09) |
 | `attribution.py` | expectancy per trade (currency and R) and P&L attribution by cost, side, exit reason and chosen variant (registry CR-15-06, CR-15-10) |
+| `grid_backtest.py` | replay of the live RealGridBot tick (regime, bear filter, stop-loss, lots, fees) on hourly bars, `as_live` and `resume` halt modes, gate vs buy-and-hold; results in `docs/research/grid-backtest-2026-12-20/` |
 | `regimes.py` | causal bull / bear / range / crash labels, per-regime window returns, mirror of the RealGrid ATR regime (registry CR-01-10) |
 | `risk_metrics.py` | daily VaR / CVaR and price-shock stress scenarios (registry CR-12-01, CR-12-02, CR-12-04) |
 | `fixtures.py` | Deterministic synthetic data generator (seed 42) |
