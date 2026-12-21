@@ -59,6 +59,8 @@ class SmaPaperTest(unittest.TestCase):
         self.assertTrue(res["signals_today"]["AAATHB"])
         self.assertFalse(res["signals_today"]["BBBTHB"])
         self.assertEqual(res["data_changed"], [])
+        self.assertIn("sized", res)
+        self.assertIn("volatility sizing", (self.out / "report.md").read_text())
 
     def test_revised_bars_are_flagged(self):
         up = [100.0 * (1.002**i) for i in range(400)]

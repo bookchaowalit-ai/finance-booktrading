@@ -117,6 +117,22 @@ class MomentumBacktestTest(unittest.TestCase):
         out = m.align(res, ["2018-01-01", "2018-01-02"])
         self.assertEqual(out["returns"], [0.0, 0.1])
 
+    def test_ensemble_holds_the_share_of_averages_above(self):
+        closes = [100.0] * 250 + [150.0] * 30  # above the 50/100/200-day averages, at its 20-day one
+        self.assertAlmostEqual(m.holding_share(closes, len(closes) - 1, "ens"), 0.75)
+
+    def test_vol_target_scales_down_and_never_up(self):
+        calm = [100.0 * (1.001**i) for i in range(300)]
+        self.assertAlmostEqual(m.holding_share(calm, 299, "sma50_vt"), 1.0)
+        wild = [100.0 * (1.10 if i % 2 else 0.95) ** (i % 2) * (1.003**i) for i in range(300)]
+        vol = m.realized_vol(wild, 299)
+        self.assertGreater(vol, m.VOL_TARGET)
+        self.assertAlmostEqual(m.holding_share(wild, 299, "hold_vt"), m.VOL_TARGET / vol)
+
+    def test_vol_target_keeps_cash_when_the_signal_is_off(self):
+        falling = [100.0 * (0.995**i) for i in range(300)]
+        self.assertEqual(m.holding_share(falling, 299, "sma50_vt"), 0.0)
+
     def test_drawdown(self):
         self.assertAlmostEqual(m.max_drawdown([0.5, -0.5]), 0.5)
 

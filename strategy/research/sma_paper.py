@@ -43,6 +43,7 @@ from data import _get_json
 BASE_URL = "https://api.binance.th"
 SYMBOLS = ("BTCTHB", "ETHTHB", "BNBTHB", "XRPTHB", "SOLTHB")
 VARIANT = "sma50"
+SIZED = "sma50_vt"  # the same rule with volatility sizing, tracked alongside (not traded)
 COST_BPS = 15.0
 LAG = 1
 REVIEW_DAYS = 56
@@ -89,12 +90,14 @@ def signals_at(series: dict[str, dict[str, float]], day: str) -> dict[str, bool 
 def evaluate(series: dict[str, dict[str, float]], start: str, cost: float = COST_BPS / 1e4) -> dict:
     strat = mb.run(series, VARIANT, cost, LAG)
     hold = mb.run(series, "hold", cost, LAG)
+    sized = mb.run(series, SIZED, cost, LAG)
     dates = strat["dates"]
     if hold["dates"] != dates:
         raise RuntimeError("strategy and benchmark calendars differ")
     first = next((i for i, d in enumerate(dates) if d > start), len(dates))
     paper = strat["returns"][first:]
     paper_hold = hold["returns"][first:]
+    paper_sized = sized["returns"][first:]
     last = max(max(s) for s in series.values())
     prev = (dt.date.fromisoformat(last) - dt.timedelta(days=1)).isoformat()
     return {
@@ -106,6 +109,7 @@ def evaluate(series: dict[str, dict[str, float]], start: str, cost: float = COST
         "exposure_now": strat["exposure"][-1] if strat["exposure"] else 0.0,
         "paper": mb.stats(paper) | {"equity": mb.equity(paper)[-1] if paper else 1.0},
         "hold": mb.stats(paper_hold) | {"equity": mb.equity(paper_hold)[-1] if paper_hold else 1.0},
+        "sized": mb.stats(paper_sized) | {"equity": mb.equity(paper_sized)[-1] if paper_sized else 1.0},
         "paper_dates": dates[first:],
         "paper_equity": mb.equity(paper),
         "hold_equity": mb.equity(paper_hold),
@@ -149,7 +153,7 @@ def fmt_num(x: float | None) -> str:
 def report(res: dict, changed: Sequence[str]) -> str:
     on = [s for s, v in res["signals_today"].items() if v]
     held = [s for s, v in res["held_since_this_close"].items() if v]
-    p, h = res["paper"], res["hold"]
+    p, h, z = res["paper"], res["hold"], res["sized"]
     lines = [
         f"# sma50 paper trading, {res['last_closed_day']}",
         "",
@@ -162,6 +166,8 @@ def report(res: dict, changed: Sequence[str]) -> str:
         "| Since start | Return | Max drawdown | Sharpe |",
         "|---|---:|---:|---:|",
         f"| sma50 paper | {fmt_pct(p['equity'] - 1)} | {fmt_pct(p.get('max_dd'))} | {fmt_num(p.get('sharpe'))} |",
+        f"| sma50 with volatility sizing (tracked) | {fmt_pct(z['equity'] - 1)} | {fmt_pct(z.get('max_dd'))} | "
+        f"{fmt_num(z.get('sharpe'))} |",
         f"| Basket held | {fmt_pct(h['equity'] - 1)} | {fmt_pct(h.get('max_dd'))} | {fmt_num(h.get('sharpe'))} |",
         "",
     ]

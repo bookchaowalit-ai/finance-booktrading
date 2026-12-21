@@ -16,6 +16,10 @@ Design (fixed before looking at results, so nothing is fitted):
 * Variants: hold a coin when its close is above its 50 / 100 / 200-day simple
   average (``sma50``, ``sma100``, ``sma200``), or when its 90 / 180-day return
   is positive (``tsmom90``, ``tsmom180``). Out of the market = cash (0 %).
+  Overlays: ``ens`` holds the share of the 20/50/100/200-day averages the
+  close is above; ``_vt`` scales a coin's slot down to a 50 % annual
+  volatility (30-day realized, never above the slot); ``hold_vt`` is the
+  held basket with only that scaling.
 * Timing: the signal is read at a day's close and traded at the close
   ``--lag`` days later (default 1), so the bar that makes the signal never
   pays it; the position earns from the day after the trade.
@@ -47,7 +51,23 @@ from significance import autocorr_adjusted_t_test, deflated_sharpe, per_period_s
 
 DAYS_PER_YEAR = 365
 WARMUP = 200  # longest look-back
-VARIANTS = ("sma50", "sma100", "sma200", "tsmom90", "tsmom180")
+# The first five were tested on 2026-12-21; the overlays were added the same
+# day, fixed before their results were seen. All count as trials in the
+# deflated Sharpe, so adding variants makes the bar higher, not lower.
+VARIANTS = (
+    "sma50",
+    "sma100",
+    "sma200",
+    "tsmom90",
+    "tsmom180",
+    "ens",
+    "sma50_vt",
+    "ens_vt",
+    "hold_vt",
+)
+ENSEMBLE = (20, 50, 100, 200)  # "ens": the share of these averages the close is above
+VOL_TARGET = 0.50  # "_vt": scale a coin to this annual volatility (never above its 1/N)
+VOL_WINDOW = 30  # days of returns in the realized volatility
 
 
 def day_of(ms: int) -> str:
@@ -56,6 +76,32 @@ def day_of(ms: int) -> str:
 
 def load_closes(path: str) -> dict[str, float]:
     return {day_of(b.open_time_ms): b.close for b in load_csv(path)}
+
+
+def realized_vol(closes: Sequence[float], i: int, window: int = VOL_WINDOW) -> float | None:
+    """Annualized volatility of the daily log returns ending at close i."""
+    if i < window:
+        return None
+    rets = [math.log(closes[k] / closes[k - 1]) for k in range(i - window + 1, i + 1)]
+    mean = sum(rets) / window
+    sd = math.sqrt(sum((r - mean) ** 2 for r in rets) / (window - 1))
+    return sd * math.sqrt(DAYS_PER_YEAR)
+
+
+def holding_share(closes: Sequence[float], i: int, variant: str) -> float:
+    """Share (0..1) of a coin's 1/N slot the variant holds after close i."""
+    base, _, overlay = variant.partition("_")
+    if base == "hold":
+        frac = 1.0
+    elif base == "ens":
+        frac = sum(1 for n in ENSEMBLE if signal(closes, i, f"sma{n}")) / len(ENSEMBLE)
+    else:
+        frac = 1.0 if signal(closes, i, base) else 0.0
+    if overlay == "vt" and frac > 0:
+        vol = realized_vol(closes, i)
+        if vol:
+            frac *= min(1.0, VOL_TARGET / vol)
+    return frac
 
 
 def signal(closes: Sequence[float], i: int, variant: str) -> bool | None:
@@ -100,8 +146,7 @@ def run(series: dict[str, dict[str, float]], variant: str, cost: float, lag: int
         target = {}
         for sym in avail:
             c = closes[sym]
-            on = True if variant == "hold" else signal(c, len(c) - 1, variant)
-            target[sym] = (1.0 / len(avail)) if on else 0.0
+            target[sym] = holding_share(c, len(c) - 1, variant) / len(avail)
         targets.append(target)
         if len(targets) > lag:  # trade at this close to the target read lag days ago
             new = dict(targets[-1 - lag])
