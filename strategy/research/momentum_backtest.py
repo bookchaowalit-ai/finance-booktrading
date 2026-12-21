@@ -104,14 +104,21 @@ def run(series: dict[str, dict[str, float]], variant: str, cost: float, lag: int
             target[sym] = (1.0 / len(avail)) if on else 0.0
         targets.append(target)
         if len(targets) > lag:  # trade at this close to the target read lag days ago
-            new = targets[-1 - lag]
+            new = dict(targets[-1 - lag])
+            # A coin with no bar today cannot trade: it keeps its held weight.
+            for x in set(new) | set(held):
+                if d not in series[x]:
+                    if x in held:
+                        new[x] = held[x]
+                    else:
+                        new.pop(x, None)
             if new or held:
                 traded = sum(abs(new.get(x, 0.0) - held.get(x, 0.0)) for x in set(new) | set(held))
-                if returns:
-                    returns[-1] -= cost * traded
+                if returns:  # the fee is paid on the book's value at this close
+                    returns[-1] = (1.0 + returns[-1]) * (1.0 - cost * traded) - 1.0
                 else:
                     pending_cost = cost * traded
-                held = dict(new)
+                held = new
     return {"dates": dates, "returns": returns, "exposure": exposure}
 
 

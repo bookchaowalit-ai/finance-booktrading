@@ -81,6 +81,25 @@ class MomentumBacktestTest(unittest.TestCase):
         res = m.run({"A": s}, "hold", 0.0)
         self.assertLess(min(res["returns"]), -0.49)
 
+    def test_no_trade_on_a_day_without_a_bar(self):
+        # The signal turns off during a gap: the exit waits for the next bar, so the
+        # strategy takes the gap loss like the held basket does.
+        prices = [100.0 + i for i in range(300)]
+        s = series(prices)
+        gap = days(4, offset=280)
+        for d in gap:
+            del s[d]
+        s[days(1, offset=284)[0]] = 40.0
+        res = m.run({"A": s}, "sma50", 0.0)
+        self.assertLess(min(res["returns"]), -0.5)
+
+    def test_fee_is_charged_on_the_value_at_the_close(self):
+        prices = [100.0] * 250 + [50.0] + [50.0] * 10
+        free = m.run({"A": series(prices)}, "hold", 0.0)["returns"]
+        paid = m.run({"A": series(prices)}, "hold", 0.01)["returns"]
+        i = free.index(min(free))
+        self.assertAlmostEqual(paid[i], free[i])  # no trade that day (one coin, weight 1)
+
     def test_calendar_days_without_any_bar_are_kept(self):
         s = series([100.0 * (1.001**i) for i in range(400)])
         del s[days(1, offset=300)[0]]

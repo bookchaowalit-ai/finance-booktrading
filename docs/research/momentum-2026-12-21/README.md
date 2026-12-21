@@ -13,8 +13,8 @@ cleared for real money.
 
 | | CAGR | Sharpe | Max drawdown | Sharpe 2018-22 / 2022-26 |
 |---|---:|---:|---:|---|
-| Basket held (benchmark) | 40.4 % | 0.84 | 79.5 % | 0.96 / 0.70 |
-| `sma50` | 62.4 % | 1.32 | 52.2 % | 1.66 / 0.86 |
+| Basket held (benchmark) | 40.3 % | 0.84 | 79.5 % | 0.96 / 0.70 |
+| `sma50` | 62.3 % | 1.32 | 52.2 % | 1.66 / 0.86 |
 
 - The gain is lower risk, not a higher daily return: the mean daily excess over the held basket is about
   zero (p 0.92). Being out of the market about half the time cut the drawdown from 80 % to 52 % and the
@@ -53,7 +53,8 @@ second half its lead is small and turns negative (bold) with 50 bps costs or a 7
 
 An independent Codex review of the first version found that trades happened at the signal's own close,
 rebalancing drift was not charged, gaps were skipped, calendar days without bars were dropped and the BTC
-benchmark was not aligned by date. All five are fixed in this version (default one-day lag, drift-based
+benchmark was not aligned by date; a second review added no trades on a day without a bar and the fee on the
+  value at the close. All are fixed in this version (default one-day lag, drift-based
 turnover, carried-forward closes, a full calendar, date alignment); the numbers above are after the fixes.
 
 ## Next step
