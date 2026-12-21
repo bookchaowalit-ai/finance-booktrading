@@ -34,12 +34,11 @@ import datetime as dt
 import json
 import sys
 import time
-import urllib.parse
-import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import momentum_backtest as mb
+from data import _get_json
 
 BASE_URL = "https://api.binance.th"
 SYMBOLS = ("BTCTHB", "ETHTHB", "BNBTHB", "XRPTHB", "SOLTHB")
@@ -53,10 +52,10 @@ Fetcher = Callable[[str], list]
 
 
 def fetch_klines(symbol: str, base_url: str = BASE_URL, timeout: float = 15.0) -> list:
-    query = urllib.parse.urlencode({"symbol": symbol, "interval": "1d", "limit": 1000})
-    req = urllib.request.Request(f"{base_url}/api/v1/klines?{query}", headers={"User-Agent": "sma-paper/1"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode())
+    """Public daily klines (no auth). The base URL must be https."""
+    if not base_url.startswith("https://"):
+        raise ValueError(f"base URL must be https: {base_url!r}")
+    return _get_json(f"{base_url}/api/v1/klines", {"symbol": symbol, "interval": "1d", "limit": 1000}, timeout)
 
 
 def closed_closes(klines: list, now_ms: int) -> dict[str, float]:
