@@ -22,6 +22,16 @@ Notes: [what changed, why, what to watch]
 
 ## Log
 
+### 2026-12-21 — RealGrid fixes from the grid backtest (code change, not deployed)
+
+- Source: `docs/research/grid-backtest-2026-12-20/` (three years of hourly bars; the defaults lose on every pair)
+- Extreme regime (ATR >= 90th percentile) now pauses the grid instead of setting `state.halted`: open BUYs are cancelled through the confirmed-cancel path, stop-losses keep running, nothing new is placed, and the grid resumes when the regime leaves extreme. `state.halted` stays for the daily loss limit, the flash-crash breaker and `kill()`. A symbol already halted by an earlier extreme regime stays halted until it is re-enabled
+- The stop-loss check now runs before the bear filter; before, a bearish SMA10/SMA30 ended the tick first, so lots had no stop exactly while prices fell
+- `max_position` is enforced: a BUY is refused when held lots + open BUYs + the new order exceed it (before, no code read it)
+- A grid SELL is placed only for lots the grid bought whose cost plus both fees is below the sell price, net of what open SELLs already cover, and sized to that quantity; the grid no longer sells coins it did not buy or a lot below cost (stop-losses are unchanged)
+- Tests: `strategy/tests/test_real_grid_backtest_fixes.py` (9); two sell-placement tests now hold a lot first; full strategy suite 1003 passed
+- Decision: **WAIT** — nothing deployed; the grid still has no proven edge
+
 ### 2026-11-30 — Paper bot kill events and durable journal (post-mortem actions 4-6, not deployed)
 
 - Every kill-switch trigger records its rule (`daily_loss`, `consecutive_losses`, `max_drawdown`, `api_failures`), reason, cash, equity, peak, deployed capital, open positions and the last 20 trades; kept in `kill_events` (Redis state, `/api/poly-paper/performance` -> `kill_switch.last_event`)

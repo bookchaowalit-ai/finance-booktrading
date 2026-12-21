@@ -31,7 +31,7 @@ The best variant (fixed 4 % spacing, no stop-loss) makes about +140 to +220 THB 
 and XRP, on 1,300 to 4,200 THB of inventory. That is not significant, and it is below buying and holding the
 same capital on BNB and SOL. No variant tested is worth real money.
 
-## Code findings in `real_grid_bot.py` (for the fix list, not changed here)
+## Code findings in `real_grid_bot.py` (fixed 2026-12-21, see docs/EVIDENCE_LOG.md)
 
 1. **Extreme regime is a permanent halt.** `_apply_regime_adjustment` sets `state.halted = True` for
    `extreme`; nothing clears it except `enable()`. A pause that lifts when the regime leaves `extreme` was

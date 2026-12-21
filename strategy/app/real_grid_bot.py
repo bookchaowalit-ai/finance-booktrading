@@ -799,6 +799,30 @@ class RealGridBot:
             pieces.append((0.0, remaining))
         return pieces, stops
 
+    def _profitable_sell_qty(self, cfg: RealGridConfig, state: RealGridState, sell_price: float) -> float:
+        """Base a grid SELL @ sell_price may sell without closing a lot at a loss.
+
+        Counts the open lots whose buy price plus both fees is below the sell
+        price, minus what open SELLs already cover (each counted at the order
+        size, or its lot's size for a stop-loss), capped at the order size.
+        0.0 means place no grid SELL: the grid never sells coins it did not
+        buy, nor a lot below its cost (stop-losses are placed elsewhere).
+        """
+        fee = BINANCE_TH_FEE_PCT / 100.0
+        order_size = state.current_order_size if state.current_order_size > 0 else cfg.order_size
+        profitable = sum(
+            self._lot_quantity(state, lot)
+            for lot in state.buy_fill_prices
+            if lot * (1 + fee) < sell_price * (1 - fee)
+        )
+        stop_sells = {placed: lot for lot, placed in state.stop_loss_orders.items()}
+        reserved = sum(
+            self._lot_quantity(state, stop_sells[p]) if p in stop_sells else order_size
+            for p in state.active_sells
+        )
+        qty = min(order_size, profitable - reserved)
+        return qty if qty > 1e-12 else 0.0
+
     def _expected_sell_qty(self, state: RealGridState, sell_price: float) -> float:
         """What a SELL sold when the exchange did not say: its first lot's size."""
         lots = self._lot_order(state, sell_price)
@@ -1638,15 +1662,26 @@ class RealGridBot:
         regime = await self._detect_regime(cfg, state)
         self._apply_regime_adjustment(cfg, state, regime)
         
-        # If halted by extreme regime, skip this tick
-        if state.halted:
+        # Extreme volatility pauses the grid, it does not kill it: cancel the
+        # open BUYs, keep protecting held lots, place nothing new. The grid
+        # resumes by itself once the regime leaves extreme (a persistent halt
+        # here stopped every symbol within days in the 2026-12-20 backtest).
+        if regime == "extreme":
+            for price_key, order_id in list(state.active_buys.items()):
+                await self._cancel_and_book_buy(cfg, state, price_key, order_id)
+            await self._check_stop_loss(cfg, state, price)
             await self._save_state(cfg.symbol)
             return
 
         # Step 5.1: re-grid open BUYs when the spacing changed with the regime
         await self._reprice_on_regime_switch(cfg, state, prev_regime, regime)
 
-        # Step 5.5: Detect trend direction (bear market protection)
+        # Step 5.5: Check stop-loss on filled buy positions. It runs before the
+        # bear filter, which ends the tick: a falling market must never leave
+        # held lots without their stop.
+        await self._check_stop_loss(cfg, state, price)
+
+        # Step 5.6: Detect trend direction (bear market protection)
         bear_skip = await self._handle_bear_market(cfg, state, price)
         if bear_skip:
             logger.info(
@@ -1655,9 +1690,6 @@ class RealGridBot:
             )
             await self._save_state(cfg.symbol)
             return
-
-        # Step 5.6: Check stop-loss on filled buy positions
-        await self._check_stop_loss(cfg, state, price)
 
         # Step 6: Calculate dynamic spacing based on volatility mode
         if cfg.volatility_mode == "atr":
@@ -1737,8 +1769,9 @@ class RealGridBot:
                 else:
                     sell_price = round((price + (spacing * level)) / tick) * tick
                 sell_price = float(f"{sell_price:.10g}")
-                if sell_price not in state.active_sells:
-                    if await self._place_grid_order(cfg, state, "SELL", sell_price):
+                sell_qty = self._profitable_sell_qty(cfg, state, sell_price)
+                if sell_price not in state.active_sells and sell_qty > 0:
+                    if await self._place_grid_order(cfg, state, "SELL", sell_price, quantity=sell_qty):
                         oid = state.active_sells.get(sell_price)
                         if oid:
                             self._order_extents(cfg.symbol)[oid] = (sell_price - price) / price * 100.0
@@ -2571,7 +2604,8 @@ class RealGridBot:
         - high_vol: one level fewer, 1.5x spacing, ATR floor and stale
                     threshold (the stale threshold must stay wider than the
                     spacing, or a fresh order is cancelled as drift next tick)
-        - extreme:  HALT trading (too dangerous)
+        - extreme:  pause: _tick cancels BUYs and places nothing new until
+                    the regime leaves extreme (stop-losses keep running)
 
         Every value is derived from the symbol's base (the configured value,
         kept current by update_config), so the result never depends on the
@@ -2607,9 +2641,10 @@ class RealGridBot:
             )
 
         elif regime == "extreme":
-            # HALT — too dangerous to trade
-            state.halted = True
-            logger.warning("[%s] EXTREME regime: TRADING HALTED (ATR >90th percentile)", cfg.symbol)
+            # A pause, not the kill switch: _tick handles it and the grid
+            # resumes when the regime leaves extreme. state.halted stays for
+            # the daily loss limit, the flash-crash breaker and kill().
+            logger.warning("[%s] EXTREME regime: new orders paused (ATR >90th percentile)", cfg.symbol)
 
         else:  # normal
             for key in REGIME_BASE_KEYS:
@@ -3174,6 +3209,20 @@ class RealGridBot:
                     total_open_notional,
                     candidate_notional,
                     GRID_MAX_PORTFOLIO_NOTIONAL_THB,
+                )
+                return False
+
+            held = sum(self._lot_quantity(state, lot) for lot in state.buy_fill_prices)
+            open_buys = len(state.active_buys) * order_size
+            if held + open_buys + order_size > cfg.max_position * (1 + 1e-9):
+                logger.info(
+                    "[RealGrid %s] BUY blocked: %.10g held + %.10g in open BUYs + %.10g "
+                    "> max_position %.10g",
+                    cfg.symbol,
+                    held,
+                    open_buys,
+                    order_size,
+                    cfg.max_position,
                 )
                 return False
 
