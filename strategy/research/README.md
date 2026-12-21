@@ -26,6 +26,7 @@ is ever considered.
 | `attribution.py` | expectancy per trade (currency and R) and P&L attribution by cost, side, exit reason and chosen variant (registry CR-15-06, CR-15-10) |
 | `grid_backtest.py` | replay of the live RealGridBot tick (regime, bear filter, stop-loss, lots, fees) on hourly bars, `as_live` and `resume` halt modes, gate vs buy-and-hold; results in `docs/research/grid-backtest-2026-12-20/` |
 | `momentum_backtest.py` | long-only trend filter (50/100/200-day average, 90/180-day return) on a daily coin basket vs holding it, deflated Sharpe, gate on both halves; results in `docs/research/momentum-2026-12-21/` |
+| `sma_paper.py` | daily PAPER trading of the sma50 rule on Binance TH baht pairs (public klines only): paper start, idempotent journal, revised-data flag, report vs the held basket, review after 56 days; WSL timer in `infra/systemd/sma-paper.{service,timer}` |
 | `regimes.py` | causal bull / bear / range / crash labels, per-regime window returns, mirror of the RealGrid ATR regime (registry CR-01-10) |
 | `risk_metrics.py` | daily VaR / CVaR and price-shock stress scenarios (registry CR-12-01, CR-12-02, CR-12-04) |
 | `fixtures.py` | Deterministic synthetic data generator (seed 42) |
