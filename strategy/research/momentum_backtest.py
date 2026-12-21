@@ -8,16 +8,22 @@ beat holding the same basket, after costs, in both halves of the sample?
 
 Design (fixed before looking at results, so nothing is fitted):
 
-* Universe: every pair given; a coin joins on its first bar.
+* Universe: every pair given; a coin joins once it has 200 days of history
+  (the longest look-back), for the strategy and the benchmark alike.
+* Calendar: every calendar day from the first bar to the last; a coin's
+  missing day carries its last close forward, so a move across a gap lands
+  on the day the coin trades again.
 * Variants: hold a coin when its close is above its 50 / 100 / 200-day simple
   average (``sma50``, ``sma100``, ``sma200``), or when its 90 / 180-day return
   is positive (``tsmom90``, ``tsmom180``). Out of the market = cash (0 %).
-* Weights: each available coin gets 1/N of the book; the signal decides at a
-  day's close and earns the next day's return (no look-ahead).
-* Costs: every change of weight pays ``--cost-bps`` (default 15 bps = 0.1 %
-  Binance TH fee + 5 bps slippage) on the traded fraction. Targets are
-  re-set daily; price drift between days is not traded, which slightly
-  undercounts rebalancing cost for the benchmark and the strategy alike.
+* Timing: the signal is read at a day's close and traded at the close
+  ``--lag`` days later (default 1), so the bar that makes the signal never
+  pays it; the position earns from the day after the trade.
+* Weights: each available coin gets 1/N of the book, reset at every trade.
+  Held weights drift with prices between trades.
+* Costs: every trade pays ``--cost-bps`` (default 15 bps = 0.1 % Binance TH
+  fee + 5 bps slippage) on the traded fraction, measured against the
+  drifted weights, so rebalancing the benchmark costs too.
 * Benchmark: the same basket held at 1/N all the time (``hold``), and BTC alone.
 * Statistics: Sharpe on daily returns (365 days a year); the deflated Sharpe
   across the five variants; the autocorrelation-adjusted t-test of the daily
@@ -62,36 +68,58 @@ def signal(closes: Sequence[float], i: int, variant: str) -> bool | None:
     return closes[i] > closes[i - n]
 
 
-def run(series: dict[str, dict[str, float]], variant: str, cost: float) -> dict:
+def calendar(series: dict[str, dict[str, float]]) -> list[str]:
+    first = dt.date.fromisoformat(min(min(v) for v in series.values()))
+    last = dt.date.fromisoformat(max(max(v) for v in series.values()))
+    return [(first + dt.timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
+
+
+def run(series: dict[str, dict[str, float]], variant: str, cost: float, lag: int = 1) -> dict:
     """Daily returns of the basket under variant ('hold' = always in)."""
-    days = sorted(set().union(*[set(s) for s in series.values()]))
-    closes = {sym: [] for sym in series}
+    closes: dict[str, list[float]] = {sym: [] for sym in series}  # carried forward over gaps
+    targets: list[dict[str, float]] = []  # the target read at each day's close
+    held: dict[str, float] = {}
     returns, dates, exposure = [], [], []
-    prev_w: dict[str, float] = {}
-    pending_cost = 0.0  # cost of setting prev_w, charged to the day it earns
-    for d in days:
+    pending_cost = 0.0
+    for d in calendar(series):
         for sym, s in series.items():
             if d in s:
                 closes[sym].append(s[d])
-        if prev_w:  # day d's return of the weights set at the previous close
-            r = 0.0
-            for sym, w in prev_w.items():
-                c = closes[sym]
-                if w and d in series[sym] and len(c) >= 2:
-                    r += w * (c[-1] / c[-2] - 1.0)
+            elif closes[sym]:
+                closes[sym].append(closes[sym][-1])
+        if held:  # day d's return of the weights held since the last close
+            moves = {sym: closes[sym][-1] / closes[sym][-2] - 1.0 for sym in held}
+            r = sum(w * moves[sym] for sym, w in held.items())
             returns.append(r - pending_cost)
+            pending_cost = 0.0
             dates.append(d)
-            exposure.append(sum(prev_w.values()))
-        # Weights decided at this close, earning the next day's return.
-        avail = [sym for sym in series if d in series[sym] and len(closes[sym]) > WARMUP]
+            exposure.append(sum(held.values()))
+            if 1.0 + r > 0:
+                held = {sym: w * (1.0 + moves[sym]) / (1.0 + r) for sym, w in held.items()}
+        avail = [sym for sym in series if len(closes[sym]) > WARMUP]
         target = {}
         for sym in avail:
             c = closes[sym]
             on = True if variant == "hold" else signal(c, len(c) - 1, variant)
             target[sym] = (1.0 / len(avail)) if on else 0.0
-        pending_cost = cost * sum(abs(target.get(s, 0.0) - prev_w.get(s, 0.0)) for s in set(target) | set(prev_w))
-        prev_w = target
+        targets.append(target)
+        if len(targets) > lag:  # trade at this close to the target read lag days ago
+            new = targets[-1 - lag]
+            if new or held:
+                traded = sum(abs(new.get(x, 0.0) - held.get(x, 0.0)) for x in set(new) | set(held))
+                if returns:
+                    returns[-1] -= cost * traded
+                else:
+                    pending_cost = cost * traded
+                held = dict(new)
     return {"dates": dates, "returns": returns, "exposure": exposure}
+
+
+def align(res: dict, dates: Sequence[str]) -> dict:
+    """res re-indexed on dates (0 return and no exposure where it has none)."""
+    r = dict(zip(res["dates"], res["returns"], strict=True))
+    e = dict(zip(res["dates"], res["exposure"], strict=True))
+    return {"dates": list(dates), "returns": [r.get(d, 0.0) for d in dates], "exposure": [e.get(d, 0.0) for d in dates]}
 
 
 def equity(returns: Sequence[float]) -> list[float]:
@@ -133,13 +161,13 @@ def by_year(dates: Sequence[str], returns: Sequence[float]) -> dict[str, float]:
     return out
 
 
-def evaluate(series: dict[str, dict[str, float]], cost: float, btc: str | None) -> dict:
-    hold = run(series, "hold", cost)
+def evaluate(series: dict[str, dict[str, float]], cost: float, btc: str | None, lag: int = 1) -> dict:
+    hold = run(series, "hold", cost, lag)
     dates = hold["dates"]
     half = len(dates) // 2
     rows = {}
     for v in VARIANTS:
-        res = run(series, v, cost)
+        res = run(series, v, cost, lag)
         assert res["dates"] == dates
         rows[v] = res
     trial_sharpes = [per_period_sharpe(rows[v]["returns"]) for v in VARIANTS]
@@ -159,11 +187,12 @@ def evaluate(series: dict[str, dict[str, float]], cost: float, btc: str | None) 
         "split": dates[half],
         "days": len(dates),
         "cost_bps": cost * 1e4,
+        "lag_days": lag,
         "hold": block(hold),
         "variants": {},
     }
     if btc:
-        result["btc"] = block(run({btc: series[btc]}, "hold", cost))
+        result["btc"] = block(align(run({btc: series[btc]}, "hold", cost, lag), dates))
     h = result["hold"]
     for v in VARIANTS:
         r = rows[v]["returns"]
@@ -201,7 +230,8 @@ def report(res: dict, symbols: Sequence[str]) -> str:
         "",
         "Research only, not investment advice. Read-only: public Binance spot bars, no credentials, no orders.",
         f"Basket: {', '.join(symbols)} at 1/N of the coins available; costs {res['cost_bps']:.0f} bps per unit "
-        f"traded; halves split at {res['split']}.",
+        f"traded; signals traded {res['lag_days']} day(s) after the close that makes them; "
+        f"halves split at {res['split']}.",
         "",
         "| Strategy | CAGR | Sharpe | Max DD | Sharpe 1st half | Sharpe 2nd half | In market | "
         "Excess/day vs hold (p) | Deflated Sharpe prob. | Gate |",
@@ -245,6 +275,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Long-only trend-following basket backtest (research only).")
     ap.add_argument("--csv", action="append", required=True, help="SYMBOL=path to a daily CSV")
     ap.add_argument("--cost-bps", type=float, default=15.0)
+    ap.add_argument("--lag", type=int, default=1, help="days between the signal close and the trade close")
     ap.add_argument("--out")
     ap.add_argument("--json")
     args = ap.parse_args(argv)
@@ -253,7 +284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         sym, _, path = spec.partition("=")
         series[sym.upper()] = load_closes(path)
     btc = "BTC" if "BTC" in series else None
-    res = evaluate(series, args.cost_bps / 1e4, btc)
+    res = evaluate(series, args.cost_bps / 1e4, btc, max(0, args.lag))
     text = report(res, list(series))
     if args.out:
         with open(args.out, "w") as fh:

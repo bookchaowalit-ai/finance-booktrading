@@ -6,50 +6,60 @@ Tool: `strategy/research/momentum_backtest.py` (design and gate in its docstring
 
 ## Verdict
 
-**One candidate for paper trading: `sma50`.** Hold each of BTC, ETH, BNB, XRP and SOL (1/N of the book)
-while its daily close is above its 50-day average, cash otherwise. It is the first rule in this repo to pass
-a pre-set gate. It is not cleared for real money.
+**One weak candidate for paper trading: `sma50`.** Hold each of BTC, ETH, BNB, XRP and SOL (1/N of the
+book) while its daily close is above its 50-day average, cash otherwise; trade at the next day's close. It
+is the first rule in this repo to pass a pre-set gate, but its lead in recent years is thin. It is not
+cleared for real money.
 
 | | CAGR | Sharpe | Max drawdown | Sharpe 2018-22 / 2022-26 |
 |---|---:|---:|---:|---|
-| Basket held (benchmark) | 41.8 % | 0.85 | 79.3 % | 0.98 / 0.71 |
-| `sma50` | 68.0 % | 1.41 | 48.1 % | 1.67 / 1.09 |
+| Basket held (benchmark) | 40.4 % | 0.84 | 79.5 % | 0.96 / 0.70 |
+| `sma50` | 62.4 % | 1.32 | 52.2 % | 1.66 / 0.86 |
 
 - The gain is lower risk, not a higher daily return: the mean daily excess over the held basket is about
-  zero (p 0.99). Being out of the market about half the time cut the drawdown from 79 % to 48 % and the
-  2022 loss from -71 % to -34 %. Less volatility drag is what lifts the compound return.
+  zero (p 0.92). Being out of the market about half the time cut the drawdown from 80 % to 52 % and the
+  2022 loss from -71 % to -39 %. Less volatility drag is what lifts the compound return.
+- Most of the lead comes from 2018-2022. Since 2022-09 the Sharpe is 0.86 against 0.70.
 - The other four variants (`sma100`, `sma200`, `tsmom90`, `tsmom180`) fail: their Sharpe is below the
   held basket's in the second half.
 
 ## Robustness (`sma50` unless stated)
 
-| Check | CAGR | Sharpe | Max DD | Sharpe halves | Basket held: Sharpe / DD |
+| Check | CAGR | Sharpe | Max DD | Sharpe halves | Basket held: Sharpe / DD (halves) |
 |---|---:|---:|---:|---|---|
-| Costs 30 bps | 62.6 % | 1.33 | 50.0 % | 1.61 / 0.99 | 0.85 / 79.3 % |
-| Costs 50 bps | 55.7 % | 1.23 | 52.5 % | 1.52 / 0.86 | 0.85 / 79.3 % |
-| Trade one day late | 63.3 % | 1.33 | 52.1 % | 1.68 / 0.87 | 0.85 / 79.3 % |
-| 40-day average | 60.4 % | 1.31 | 55.9 % | 1.56 / 1.00 | 0.85 / 79.3 % |
-| 60-day average | 58.6 % | 1.26 | 50.8 % | 1.50 / 0.96 | 0.85 / 79.3 % |
-| 30-day average | 51.5 % | 1.17 | 59.2 % | 1.51 / 0.72 | 0.85 / 79.3 % |
-| BTC + ETH only | 53.9 % | 1.19 | 56.2 % | 1.23 / 1.20 | 0.69 / 76.3 % |
-| BTC only | 49.8 % | 1.17 | 58.5 % | 1.15 / 1.24 | 0.72 / 76.6 % |
-| ETH only | 50.8 % | 1.02 | 55.2 % | 1.08 / 0.98 | 0.61 / 82.5 % |
+| Costs 30 bps | 56.4 % | 1.23 | 54.0 % | 1.59 / 0.75 | 0.83 / 79.7 % (0.95 / 0.69) |
+| Costs 50 bps | 48.9 % | 1.12 | 56.3 % | 1.50 / **0.61** | 0.81 / 79.9 % (0.93 / 0.67) |
+| Trade two days late | 57.6 % | 1.22 | 55.1 % | 1.61 / 0.71 | 0.84 / 79.5 % (0.96 / 0.70) |
+| 30-day average | 60.0 % | 1.28 | 57.4 % | 1.60 / 0.88 | 0.84 / 79.5 % (0.96 / 0.70) |
+| 40-day average | 68.4 % | 1.39 | 55.4 % | 1.64 / 1.08 | 0.84 / 79.5 % (0.96 / 0.70) |
+| 60-day average | 61.2 % | 1.28 | 51.4 % | 1.64 / 0.82 | 0.84 / 79.5 % (0.96 / 0.70) |
+| 75-day average | 50.6 % | 1.12 | 57.5 % | 1.47 / **0.65** | 0.84 / 79.5 % (0.96 / 0.70) |
+| BTC + ETH only | 50.9 % | 1.14 | 58.0 % | 1.40 / 0.81 | 0.68 / 76.4 % (0.75 / 0.60) |
+| BTC only | 42.2 % | 1.04 | 60.2 % | 1.11 / 0.98 | 0.72 / 76.6 % (0.68 / 0.82) |
+| ETH only | 53.1 % | 1.03 | 57.6 % | 1.37 / 0.57 | 0.60 / 82.5 % (0.75 / 0.41) |
 
-The rule keeps its lead over holding across costs, a day of delay, nearby averages and single coins.
+The rule always cuts the drawdown by about a third and keeps a higher Sharpe over the whole period. In the
+second half its lead is small and turns negative (bold) with 50 bps costs or a 75-day average.
 
 ## Limits
 
 - **Survivorship:** the five coins are today's large caps, picked with hindsight. Coins that fell out of
-  the top in 2018-2026 are not in the test. BTC alone (no selection) still passes the comparison.
-- **Drawdown is still about 50 %.** A real-money version needs position sizing and a hard loss limit.
-- The second half is weaker than the first (Sharpe 1.09 vs 1.67). Only one major bear market (2022) is out
-  of sample for the second half.
-- Prices are Binance global USDT spot, not Binance TH THB pairs; daily closes, trading at the close.
+  the top in 2018-2026 are not in the test. BTC alone (no selection) still beats holding it.
+- **Drawdown is still above 50 %.** A real-money version needs position sizing and a hard loss limit.
+- The second half is much weaker than the first; only one major bear market (2022) is in the sample.
+- Prices are Binance global USDT spot, not Binance TH THB pairs; daily closes.
+
+## Review
+
+An independent Codex review of the first version found that trades happened at the signal's own close,
+rebalancing drift was not charged, gaps were skipped, calendar days without bars were dropped and the BTC
+benchmark was not aligned by date. All five are fixed in this version (default one-day lag, drift-based
+turnover, carried-forward closes, a full calendar, date alignment); the numbers above are after the fixes.
 
 ## Next step
 
-Paper-trade `sma50` on the THB pairs for at least 8 weeks, comparing paper results with this backtest
-before any real money (the RUNBOOK micro-live prerequisites still apply).
+Paper-trade `sma50` on the THB pairs for at least 8 weeks and compare with this backtest before any real
+money (the RUNBOOK micro-live prerequisites still apply). Keep looking for a stronger rule meanwhile.
 
 ## Data
 
