@@ -10,10 +10,7 @@ import {
   Zap,
   Globe,
   ChevronRight,
-  Mail,
-  Phone,
-  MapPin,
-  Twitter,
+  Info,
   Github,
   Menu,
   X,
@@ -23,12 +20,13 @@ import { fetchLiveStats, type LiveStats } from '@/services/liveStats';
 import BackendOfflineBanner from '@/components/BackendOfflineBanner';
 import LanguageSelector from '@/components/LanguageSelector';
 
+const REPO_URL = 'https://github.com/bookchaowalit-ai/finance-booktrading';
+
 // ─── Translations ─────────────────────────────────────────────────────────────
 export const t = (lang: string, key: string): string => {
   const translations: Record<string, Record<string, string>> = {
     en: {
       nav_features: 'Features',
-      nav_news: 'News',
       nav_contact: 'Contact',
       nav_login: 'Login',
       nav_dashboard: 'Go to Dashboard',
@@ -39,48 +37,33 @@ export const t = (lang: string, key: string): string => {
         'TradeBot Pro runs rule-based grid, DCA and trend bots on technical indicators (moving averages, RSI, ADX). It starts in observe-only paper mode, and a kill switch halts trading when risk limits are hit.',
       hero_cta: 'Get Started Free',
       hero_cta2: 'View Dashboard',
+      show_title: 'This site only introduces the project',
+      show_body: 'The trading system does not run here, so there is no sign-up, login or live data. The code is public and you can run it on your own machine.',
+      show_cta: 'See what it does',
+      show_code: 'View the code on GitHub',
       features_title: 'Why TradeBot Pro?',
-      features_subtitle: 'Everything you need to trade like a professional',
+      features_subtitle: 'What the system does, and where it stops',
       feat1_title: 'Rule-based Strategies',
       feat1_desc: 'Grid trading, DCA and trend-following bots with clear entry and exit rules you can backtest and paper-trade first.',
       feat2_title: 'Real-time Analytics',
-      feat2_desc: 'Live charts, technical indicators, and portfolio tracking updated every second.',
-      feat3_title: 'Bank-grade Security',
-      feat3_desc: 'Your API keys are encrypted and never stored on our servers. Trade with confidence.',
-      feat4_title: 'Lightning Fast',
-      feat4_desc: 'Sub-millisecond order execution connected directly to Binance exchange.',
-      feat5_title: 'Multi-language',
-      feat5_desc: 'Full support for English and Thai with more languages coming soon.',
+      feat2_desc: 'Charts, technical indicators and the portfolio on one dashboard.',
+      feat3_title: 'Encrypted Exchange Keys',
+      feat3_desc: 'Exchange API secrets are encrypted before they are saved on the server you run.',
+      feat4_title: 'Connected to Binance',
+      feat4_desc: 'Reads prices and sends orders through the Binance API. Real orders stay off until you turn them on.',
+      feat5_title: 'Thai and English',
+      feat5_desc: 'The interface is available in both languages.',
       feat6_title: 'Risk Management',
-      feat6_desc: 'Built-in stop-loss, take-profit, and position sizing to protect your capital.',
-      news_title: 'Latest Updates',
-      news_subtitle: 'Stay up to date with TradeBot Pro',
-      news1_date: 'March 2026',
-      news1_title: 'Grid Trading Strategy v2.0 Released',
-      news1_desc: 'Major improvements to the grid trading algorithm with smarter price range detection and auto-rebalancing.',
-      news2_date: 'February 2026',
-      news2_title: 'New Dashboard UI with Dark Mode',
-      news2_desc: 'Completely redesigned dashboard with improved performance, dark mode support, and mobile-friendly layout.',
-      news3_date: 'January 2026',
-      news3_title: 'Thai Language Support Added',
-      news3_desc: 'TradeBot Pro now fully supports Thai language across all pages and notifications.',
+      feat6_desc: 'Stop-loss, take-profit and position sizing, plus a kill switch. They limit losses; they cannot prevent them.',
       contact_title: 'Get in Touch',
-      contact_subtitle: 'Have questions? We\'d love to hear from you.',
-      contact_email: 'Email Us',
-      contact_phone: 'Call Us',
-      contact_location: 'Location',
-      contact_name: 'Your Name',
-      contact_email_field: 'Email Address',
-      contact_message: 'Message',
-      contact_send: 'Send Message',
+      contact_subtitle: 'Questions about this project go to its developer.',
+      contact_cta: 'Contact the developer',
       footer_desc: 'Rule-based, paper-first trading bots for cryptocurrency markets.',
       footer_product: 'Product',
-      footer_company: 'Company',
       footer_rights: '© 2026 TradeBot Pro. All rights reserved.',
     },
     th: {
       nav_features: 'ฟีเจอร์',
-      nav_news: 'ข่าวสาร',
       nav_contact: 'ติดต่อ',
       nav_login: 'เข้าสู่ระบบ',
       nav_dashboard: 'ไปยังแดชบอร์ด',
@@ -91,43 +74,29 @@ export const t = (lang: string, key: string): string => {
         'TradeBot Pro รันบอท Grid, DCA และตามเทรนด์แบบตามกฎ โดยใช้ indicator ทางเทคนิค (เส้นค่าเฉลี่ย, RSI, ADX) เริ่มจากโหมดเทรดกระดาษแบบดูอย่างเดียว และมี kill switch หยุดการเทรดเมื่อถึงขีดจำกัดความเสี่ยง',
       hero_cta: 'เริ่มต้นฟรี',
       hero_cta2: 'ดูแดชบอร์ด',
+      show_title: 'เว็บนี้เป็นหน้าแนะนำโปรเจกต์',
+      show_body: 'ระบบเทรดไม่ได้รันอยู่บนเว็บนี้ จึงยังไม่มีการสมัคร เข้าสู่ระบบ หรือข้อมูลสด โค้ดเปิดสาธารณะ นำไปรันบนเครื่องของคุณเองได้',
+      show_cta: 'ดูว่าทำอะไรได้',
+      show_code: 'ดูโค้ดบน GitHub',
       features_title: 'ทำไมต้อง TradeBot Pro?',
-      features_subtitle: 'ทุกสิ่งที่คุณต้องการเพื่อเทรดระดับมืออาชีพ',
+      features_subtitle: 'ระบบทำอะไรได้ และหยุดเมื่อไร',
       feat1_title: 'กลยุทธ์แบบตามกฎ',
       feat1_desc: 'บอท Grid Trading, DCA และตามเทรนด์ ที่มีกฎเข้าและออกชัดเจน ทดสอบย้อนหลังและเทรดกระดาษได้ก่อน',
       feat2_title: 'วิเคราะห์ข้อมูลเรียลไทม์',
-      feat2_desc: 'กราฟสด Indicators เทคนิค และติดตามพอร์ตโฟลิโออัปเดตทุกวินาที',
-      feat3_title: 'ความปลอดภัยระดับธนาคาร',
-      feat3_desc: 'API Key ของคุณถูกเข้ารหัสและไม่ถูกเก็บบนเซิร์ฟเวอร์ของเรา เทรดได้อย่างมั่นใจ',
-      feat4_title: 'รวดเร็วสายฟ้า',
-      feat4_desc: 'ส่งออร์เดอร์ใน Sub-millisecond เชื่อมต่อโดยตรงกับ Binance',
-      feat5_title: 'รองรับหลายภาษา',
-      feat5_desc: 'รองรับภาษาอังกฤษและไทยอย่างสมบูรณ์ พร้อมภาษาอื่นๆ เร็วๆ นี้',
+      feat2_desc: 'ดูกราฟ อินดิเคเตอร์ และพอร์ตในแดชบอร์ดเดียว',
+      feat3_title: 'เข้ารหัสคีย์ของกระดานเทรด',
+      feat3_desc: 'API Secret ถูกเข้ารหัสก่อนบันทึกลงเซิร์ฟเวอร์ที่คุณรันเอง',
+      feat4_title: 'เชื่อมต่อกับ Binance',
+      feat4_desc: 'อ่านราคาและส่งออร์เดอร์ผ่าน API ของ Binance โดยปิดออร์เดอร์จริงไว้จนกว่าคุณจะเปิดเอง',
+      feat5_title: 'ใช้ได้ทั้งไทยและอังกฤษ',
+      feat5_desc: 'สลับภาษาหน้าจอได้ทั้งสองภาษา',
       feat6_title: 'จัดการความเสี่ยง',
-      feat6_desc: 'Stop-loss, Take-profit และการกำหนดขนาด Position ในตัวเพื่อปกป้องเงินทุนของคุณ',
-      news_title: 'อัปเดตล่าสุด',
-      news_subtitle: 'ติดตามความเคลื่อนไหวของ TradeBot Pro',
-      news1_date: 'มีนาคม 2569',
-      news1_title: 'เปิดตัว Grid Trading Strategy v2.0',
-      news1_desc: 'ปรับปรุงอัลกอริทึม Grid Trading ครั้งใหญ่ พร้อมการตรวจจับช่วงราคาที่ฉลาดขึ้นและ Auto-rebalancing',
-      news2_date: 'กุมภาพันธ์ 2569',
-      news2_title: 'UI แดชบอร์ดใหม่พร้อม Dark Mode',
-      news2_desc: 'ออกแบบแดชบอร์ดใหม่ทั้งหมด ประสิทธิภาพดีขึ้น รองรับ Dark Mode และ Mobile',
-      news3_date: 'มกราคม 2569',
-      news3_title: 'เพิ่มรองรับภาษาไทย',
-      news3_desc: 'TradeBot Pro รองรับภาษาไทยอย่างสมบูรณ์ทุกหน้าและการแจ้งเตือน',
+      feat6_desc: 'มี Stop-loss, Take-profit, การกำหนดขนาด Position และ kill switch ช่วยจำกัดการขาดทุน แต่กันการขาดทุนไม่ได้',
       contact_title: 'ติดต่อเรา',
-      contact_subtitle: 'มีคำถามไหม? เรายินดีรับฟังเสมอ',
-      contact_email: 'อีเมล',
-      contact_phone: 'โทรศัพท์',
-      contact_location: 'ที่อยู่',
-      contact_name: 'ชื่อของคุณ',
-      contact_email_field: 'อีเมล',
-      contact_message: 'ข้อความ',
-      contact_send: 'ส่งข้อความ',
+      contact_subtitle: 'มีคำถามเกี่ยวกับโปรเจกต์นี้ ส่งถึงผู้พัฒนาได้โดยตรง',
+      contact_cta: 'ติดต่อผู้พัฒนา',
       footer_desc: 'บอทเทรดแบบตามกฎ เริ่มจากเทรดกระดาษ สำหรับตลาด Cryptocurrency',
       footer_product: 'ผลิตภัณฑ์',
-      footer_company: 'บริษัท',
       footer_rights: '© 2026 TradeBot Pro. สงวนลิขสิทธิ์ทั้งหมด',
     },
   };
@@ -135,11 +104,15 @@ export const t = (lang: string, key: string): string => {
 };
 
 // ─── Component ─────────────────────────────────────────────────────────────────
-export default function LandingPageClient({ lang }: { lang: string }) {
+/**
+ * hosted: a backend is configured for this deployment (see page.tsx). Without
+ * one the page is a project showcase: no login, no live figures, no requests
+ * to an API that does not exist.
+ */
+export default function LandingPageClient({ lang, hosted }: { lang: string; hosted: boolean }) {
   const [loginOpen, setLoginOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [contactSent, setContactSent] = useState(false);
   const [liveStats, setLiveStats] = useState<LiveStats | null>(null);
   // Until the first fetch settles, the stats are loading, not unavailable.
   const [statsLoaded, setStatsLoaded] = useState(false);
@@ -153,6 +126,7 @@ export default function LandingPageClient({ lang }: { lang: string }) {
 
   // Fetch live bot stats for portfolio proof
   useEffect(() => {
+    if (!hosted) return;
     let cancelled = false;
     const load = () =>
       fetchLiveStats()
@@ -171,17 +145,10 @@ export default function LandingPageClient({ lang }: { lang: string }) {
       cancelled = true;
       clearInterval(interval);
     };
-  }, []);
-
-  const handleContactSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setContactSent(true);
-    setTimeout(() => setContactSent(false), 4000);
-  };
+  }, [hosted]);
 
   const navLinks = [
     { label: t(lang, 'nav_features'), href: '#features' },
-    { label: t(lang, 'nav_news'), href: '#news' },
     { label: t(lang, 'nav_contact'), href: '#contact' },
   ];
 
@@ -192,12 +159,6 @@ export default function LandingPageClient({ lang }: { lang: string }) {
     { icon: <Zap className="w-7 h-7" />, title: t(lang, 'feat4_title'), desc: t(lang, 'feat4_desc') },
     { icon: <Globe className="w-7 h-7" />, title: t(lang, 'feat5_title'), desc: t(lang, 'feat5_desc') },
     { icon: <TrendingUp className="w-7 h-7" />, title: t(lang, 'feat6_title'), desc: t(lang, 'feat6_desc') },
-  ];
-
-  const news = [
-    { date: t(lang, 'news1_date'), title: t(lang, 'news1_title'), desc: t(lang, 'news1_desc'), tag: 'Update' },
-    { date: t(lang, 'news2_date'), title: t(lang, 'news2_title'), desc: t(lang, 'news2_desc'), tag: 'Design' },
-    { date: t(lang, 'news3_date'), title: t(lang, 'news3_title'), desc: t(lang, 'news3_desc'), tag: 'i18n' },
   ];
 
   return (
@@ -217,7 +178,7 @@ export default function LandingPageClient({ lang }: { lang: string }) {
               <a
                 key={link.href}
                 href={link.href}
-                className="text-gray-400 hover:text-white text-sm transition"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-gray-400 hover:text-white text-sm transition"
               >
                 {link.label}
               </a>
@@ -227,7 +188,7 @@ export default function LandingPageClient({ lang }: { lang: string }) {
           {/* Right side */}
           <div className="hidden md:flex items-center gap-4">
             <LanguageSelector />
-            {isLoggedIn ? (
+            {!hosted ? null : isLoggedIn ? (
               <Link
                 href={`/${lang}/dashboard`}
                 className="bg-purple-600 hover:bg-purple-700 text-white text-sm px-4 py-2 rounded-lg transition"
@@ -246,7 +207,7 @@ export default function LandingPageClient({ lang }: { lang: string }) {
 
           {/* Mobile menu button */}
           <button
-            className="md:hidden text-gray-400 hover:text-white"
+            className="md:hidden -mr-2.5 inline-flex h-11 w-11 items-center justify-center text-gray-400 hover:text-white"
             aria-label={lang === 'th' ? 'เปิดเมนู' : 'Open menu'}
             aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -263,24 +224,24 @@ export default function LandingPageClient({ lang }: { lang: string }) {
                 key={link.href}
                 href={link.href}
                 onClick={() => setMobileMenuOpen(false)}
-                className="block text-gray-300 hover:text-white py-2 transition"
+                className="flex min-h-[44px] items-center text-gray-300 hover:text-white transition"
               >
                 {link.label}
               </a>
             ))}
             <div className="pt-2 flex flex-col gap-3">
               <LanguageSelector />
-              {isLoggedIn ? (
+              {!hosted ? null : isLoggedIn ? (
                 <Link
                   href={`/${lang}/dashboard`}
-                  className="bg-purple-600 text-white text-sm px-4 py-2 rounded-lg text-center"
+                  className="bg-purple-600 text-white text-sm px-4 py-3 rounded-lg text-center"
                 >
                   {t(lang, 'nav_dashboard')}
                 </Link>
               ) : (
                 <button
                   onClick={() => { setLoginOpen(true); setMobileMenuOpen(false); }}
-                  className="bg-purple-600 text-white text-sm px-4 py-2 rounded-lg"
+                  className="bg-purple-600 text-white text-sm px-4 py-3 rounded-lg"
                 >
                   {t(lang, 'nav_login')}
                 </button>
@@ -292,12 +253,22 @@ export default function LandingPageClient({ lang }: { lang: string }) {
 
       <main id="main-content" tabIndex={-1} className="outline-none">
       {/* ── Hero ───────────────────────────────────────────────────────────── */}
-      <section className="relative pt-32 pb-24 px-6 overflow-hidden">
+      <section className="relative pt-24 pb-16 md:pt-32 md:pb-24 px-6 overflow-hidden">
         {/* Glow */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-purple-600/20 rounded-full blur-3xl pointer-events-none" />
 
         <div className="max-w-4xl mx-auto text-center relative">
-          <BackendOfflineBanner lang={lang} className="mb-8" />
+          {hosted ? (
+            <BackendOfflineBanner lang={lang} className="mb-8" />
+          ) : (
+            <div className="mb-8 flex items-start gap-3 rounded-lg border border-slate-600 bg-slate-900 p-4 text-left">
+              <Info aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-purple-400" />
+              <div className="leading-relaxed">
+                <p className="font-semibold">{t(lang, 'show_title')}</p>
+                <p className="text-sm text-gray-300">{t(lang, 'show_body')}</p>
+              </div>
+            </div>
+          )}
           <span className="inline-block bg-purple-600/20 text-purple-400 text-sm font-medium px-4 py-1.5 rounded-full border border-purple-500/30 mb-6">
             {t(lang, 'hero_badge')}
           </span>
@@ -311,38 +282,41 @@ export default function LandingPageClient({ lang }: { lang: string }) {
             {t(lang, 'hero_desc')}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <button
-              onClick={() => setLoginOpen(true)}
-              className="bg-purple-600 hover:bg-purple-700 text-white px-8 py-4 rounded-xl font-semibold text-lg transition flex items-center justify-center gap-2"
-            >
-              {t(lang, 'hero_cta')}
-              <ChevronRight className="w-5 h-5" />
-            </button>
-            <Link
-              href={`/${lang}/dashboard`}
-              className="bg-slate-800 hover:bg-slate-700 text-white px-8 py-4 rounded-xl font-semibold text-lg transition text-center"
-            >
-              {t(lang, 'hero_cta2')}
-            </Link>
+            {hosted ? (
+              <>
+                <button
+                  onClick={() => setLoginOpen(true)}
+                  className="bg-purple-600 hover:bg-purple-700 text-white px-8 py-4 rounded-xl font-semibold text-lg transition flex items-center justify-center gap-2"
+                >
+                  {t(lang, 'hero_cta')}
+                  <ChevronRight className="w-5 h-5" />
+                </button>
+                <Link
+                  href={`/${lang}/dashboard`}
+                  className="bg-slate-800 hover:bg-slate-700 text-white px-8 py-4 rounded-xl font-semibold text-lg transition text-center"
+                >
+                  {t(lang, 'hero_cta2')}
+                </Link>
+              </>
+            ) : (
+              <>
+                <a href="#features" className="bg-purple-600 hover:bg-purple-700 text-white px-8 py-4 rounded-xl font-semibold text-lg transition flex items-center justify-center gap-2">
+                  {t(lang, 'show_cta')}
+                  <ChevronRight aria-hidden="true" className="w-5 h-5" />
+                </a>
+                <a href={REPO_URL} className="bg-slate-800 hover:bg-slate-700 text-white px-8 py-4 rounded-xl font-semibold text-lg transition flex items-center justify-center gap-2">
+                  <Github aria-hidden="true" className="w-5 h-5" />
+                  {t(lang, 'show_code')}
+                </a>
+              </>
+            )}
           </div>
 
-          {/* Stats row */}
-          <div className="grid grid-cols-3 gap-6 mt-20 max-w-xl mx-auto">
-            {[
-              { value: '24/7', label: lang === 'th' ? 'เทรดตลอดเวลา' : 'Always Trading' },
-              { value: '< 1ms', label: lang === 'th' ? 'ความเร็วออร์เดอร์' : 'Order Speed' },
-              { value: '99.9%', label: lang === 'th' ? 'Uptime' : 'Uptime' },
-            ].map((stat) => (
-              <div key={stat.label} className="text-center">
-                <div className="text-3xl font-bold text-purple-400">{stat.value}</div>
-                <div className="text-gray-400 text-sm mt-1">{stat.label}</div>
-              </div>
-            ))}
-          </div>
         </div>
       </section>
 
       {/* ── Live Performance (Portfolio Proof) ────────────────────────────── */}
+      {hosted && (
       <section className="py-16 px-6 bg-slate-900/30 border-y border-slate-800">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-10">
@@ -413,15 +387,16 @@ export default function LandingPageClient({ lang }: { lang: string }) {
           </div>
         </div>
       </section>
+      )}
 
       {/* ── Features ───────────────────────────────────────────────────────── */}
-      <section id="features" className="py-24 px-6 bg-slate-900/50">
+      <section id="features" className="scroll-mt-16 py-16 md:py-24 px-6 bg-slate-900/50">
         <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16">
+          <div className="text-center mb-10 md:mb-16">
             <h2 className="text-4xl font-bold mb-4">{t(lang, 'features_title')}</h2>
             <p className="text-gray-400 text-lg">{t(lang, 'features_subtitle')}</p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-8">
             {features.map((feature) => (
               <div
                 key={feature.title}
@@ -438,88 +413,18 @@ export default function LandingPageClient({ lang }: { lang: string }) {
         </div>
       </section>
 
-      {/* ── News ───────────────────────────────────────────────────────────── */}
-      <section id="news" className="py-24 px-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold mb-4">{t(lang, 'news_title')}</h2>
-            <p className="text-gray-400 text-lg">{t(lang, 'news_subtitle')}</p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {news.map((item) => (
-              <article
-                key={item.title}
-                className="bg-slate-800/50 border border-slate-700 rounded-2xl p-6 hover:border-purple-500/50 transition"
-              >
-                <div className="flex items-center gap-3 mb-4">
-                  <span className="bg-purple-600/20 text-purple-400 text-xs font-semibold px-3 py-1 rounded-full border border-purple-500/30">
-                    {item.tag}
-                  </span>
-                  <span className="text-gray-400 text-xs">{item.date}</span>
-                </div>
-                <h3 className="text-white font-semibold text-lg mb-3 leading-snug">{item.title}</h3>
-                <p className="text-gray-400 text-sm leading-relaxed">{item.desc}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* ── Contact ────────────────────────────────────────────────────────── */}
-      <section id="contact" className="py-24 px-6 bg-slate-900/50">
-        <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold mb-4">{t(lang, 'contact_title')}</h2>
-            <p className="text-gray-400 text-lg">{t(lang, 'contact_subtitle')}</p>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-            {/* Info */}
-            <div className="space-y-8">
-              {[
-                { icon: <Mail className="w-5 h-5" />, label: t(lang, 'contact_email'), value: 'support@tradebotpro.io' },
-                { icon: <Phone className="w-5 h-5" />, label: t(lang, 'contact_phone'), value: '+66 2 XXX XXXX' },
-                { icon: <MapPin className="w-5 h-5" />, label: t(lang, 'contact_location'), value: 'Bangkok, Thailand' },
-              ].map((item) => (
-                <div key={item.label} className="flex items-start gap-4">
-                  <div className="w-10 h-10 bg-purple-600/20 rounded-xl flex items-center justify-center text-purple-400 flex-shrink-0">
-                    {item.icon}
-                  </div>
-                  <div>
-                    <div className="text-gray-400 text-sm">{item.label}</div>
-                    <div className="text-white font-medium">{item.value}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleContactSubmit} className="space-y-4">
-              <input
-                type="text"
-                placeholder={t(lang, 'contact_name')}
-                required
-                className="w-full bg-slate-800 border border-slate-700 text-white placeholder-gray-500 px-4 py-3 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500 transition"
-              />
-              <input
-                type="email"
-                placeholder={t(lang, 'contact_email_field')}
-                required
-                className="w-full bg-slate-800 border border-slate-700 text-white placeholder-gray-500 px-4 py-3 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500 transition"
-              />
-              <textarea
-                rows={5}
-                placeholder={t(lang, 'contact_message')}
-                required
-                className="w-full bg-slate-800 border border-slate-700 text-white placeholder-gray-500 px-4 py-3 rounded-xl focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500 transition resize-none"
-              />
-              <button
-                type="submit"
-                className="w-full bg-purple-600 hover:bg-purple-700 text-white py-3 rounded-xl font-semibold transition"
-              >
-                {contactSent ? (lang === 'th' ? 'ส่งแล้ว ✓' : 'Sent ✓') : t(lang, 'contact_send')}
-              </button>
-            </form>
-          </div>
+      <section id="contact" className="scroll-mt-16 py-16 md:py-24 px-6">
+        <div className="max-w-2xl mx-auto text-center">
+          <h2 className="text-4xl font-bold mb-4">{t(lang, 'contact_title')}</h2>
+          <p className="text-gray-400 text-lg mb-8">{t(lang, 'contact_subtitle')}</p>
+          <a
+            href={`https://bookchaowalit.com/${lang === 'th' ? 'th' : 'en'}/contact`}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-purple-600 px-8 py-3 font-semibold text-white transition hover:bg-purple-700"
+          >
+            {t(lang, 'contact_cta')}
+            <ChevronRight aria-hidden="true" className="w-5 h-5" />
+          </a>
         </div>
       </section>
       </main>
@@ -538,10 +443,7 @@ export default function LandingPageClient({ lang }: { lang: string }) {
                 {t(lang, 'footer_desc')}
               </p>
               <div className="flex gap-4 mt-4">
-                <a href="#" aria-label="Twitter" className="p-2 -m-2 text-gray-400 hover:text-white transition">
-                  <Twitter className="w-5 h-5" />
-                </a>
-                <a href="#" aria-label="GitHub" className="p-2 -m-2 text-gray-400 hover:text-white transition">
+                <a href={REPO_URL} aria-label="GitHub" className="-m-3 inline-flex h-11 w-11 items-center justify-center text-gray-400 hover:text-white transition">
                   <Github className="w-5 h-5" />
                 </a>
               </div>
@@ -550,29 +452,28 @@ export default function LandingPageClient({ lang }: { lang: string }) {
             {/* Product links */}
             <div>
               <h4 className="text-white font-semibold mb-4">{t(lang, 'footer_product')}</h4>
-              <ul className="space-y-2 text-gray-400 text-sm">
-                <li><a href="#features" className="inline-flex min-h-[24px] items-center hover:text-white transition">{t(lang, 'nav_features')}</a></li>
-                <li><a href="#news" className="inline-flex min-h-[24px] items-center hover:text-white transition">{t(lang, 'nav_news')}</a></li>
-                <li>
-                  <Link href={`/${lang}/dashboard`} className="inline-flex min-h-[24px] items-center hover:text-white transition">
+              <ul className="text-gray-400 text-sm md:space-y-2">
+                <li><a href="#features" className="inline-flex min-h-[44px] min-w-[44px] items-center md:min-h-[24px] hover:text-white transition">{t(lang, 'nav_features')}</a></li>
+                {hosted && <li>
+                  <Link href={`/${lang}/dashboard`} className="inline-flex min-h-[44px] min-w-[44px] items-center md:min-h-[24px] hover:text-white transition">
                     Dashboard
                   </Link>
-                </li>
+                </li>}
               </ul>
             </div>
 
             {/* Company links */}
             <div>
-              <h4 className="text-white font-semibold mb-4">{t(lang, 'footer_company')}</h4>
-              <ul className="space-y-2 text-gray-400 text-sm">
-                <li><a href="#contact" className="inline-flex min-h-[24px] items-center hover:text-white transition">{t(lang, 'nav_contact')}</a></li>
-                <li><a href="https://bookchaowalit.com/privacy" className="inline-flex min-h-[24px] items-center hover:text-white transition">{lang === 'th' ? 'ความเป็นส่วนตัว' : 'Privacy'}</a></li>
-                <li><a href="https://monitor.bookchaowalit.com/" className="inline-flex min-h-[24px] items-center hover:text-white transition">{lang === 'th' ? 'สถานะระบบ' : 'Status'}</a></li>
-                <li>
-                  <button onClick={() => setLoginOpen(true)} className="inline-flex min-h-[24px] items-center hover:text-white transition">
+              <h4 className="text-white font-semibold mb-4">{t(lang, 'nav_contact')}</h4>
+              <ul className="text-gray-400 text-sm md:space-y-2">
+                <li><a href="#contact" className="inline-flex min-h-[44px] min-w-[44px] items-center md:min-h-[24px] hover:text-white transition">{t(lang, 'nav_contact')}</a></li>
+                <li><a href="https://bookchaowalit.com/privacy" className="inline-flex min-h-[44px] min-w-[44px] items-center md:min-h-[24px] hover:text-white transition">{lang === 'th' ? 'ความเป็นส่วนตัว' : 'Privacy'}</a></li>
+                <li><a href="https://monitor.bookchaowalit.com/" className="inline-flex min-h-[44px] min-w-[44px] items-center md:min-h-[24px] hover:text-white transition">{lang === 'th' ? 'สถานะระบบ' : 'Status'}</a></li>
+                {hosted && <li>
+                  <button onClick={() => setLoginOpen(true)} className="inline-flex min-h-[44px] min-w-[44px] items-center md:min-h-[24px] hover:text-white transition">
                     {t(lang, 'nav_login')}
                   </button>
-                </li>
+                </li>}
               </ul>
             </div>
           </div>
@@ -584,11 +485,11 @@ export default function LandingPageClient({ lang }: { lang: string }) {
       </footer>
 
       {/* ── Login Modal ────────────────────────────────────────────────────── */}
-      <LoginModal
+      {hosted && <LoginModal
         isOpen={loginOpen}
         onClose={() => setLoginOpen(false)}
         onLoginSuccess={() => setIsLoggedIn(true)}
-      />
+      />}
     </div>
   );
 }
