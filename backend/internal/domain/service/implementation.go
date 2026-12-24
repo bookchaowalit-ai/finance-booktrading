@@ -366,6 +366,10 @@ type BotServiceImpl struct {
 	// Signal / Auto mode fields
 	signalConfig input.SignalConfig
 	positions    map[string]*positionInfo // symbol -> position tracking
+	// exitRules holds the saved stop-loss/take-profit rules; runOwner is the
+	// user who started this run, whose rules apply to it.
+	exitRules repository.StopLossTakeProfitRepository
+	runOwner  string
 }
 
 type positionInfo struct {
@@ -373,6 +377,11 @@ type positionInfo struct {
 	quantity    float64
 	entryTime   time.Time
 	safetyCount int
+	// peakPrice is the highest price seen since entry, exiting the exit rule
+	// that triggered ("" = none), provider the exchange it was bought on.
+	peakPrice float64
+	exiting   string
+	provider  string
 }
 
 // NewBotService creates a new bot service
@@ -526,6 +535,10 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	s.startedAt = time.Now()
 	s.positions = make(map[string]*positionInfo)
 	s.botMode = mode
+	s.runOwner = ""
+	if params != nil {
+		s.runOwner = params.StartedBy
+	}
 	if params != nil && (params.BotMode == "SIGNAL" || params.BotMode == "AUTO") {
 		s.signalConfig = params.SignalConfig
 	}
@@ -1210,9 +1223,10 @@ func (s *BotServiceImpl) checkStopLossTakeProfit(ctx context.Context, orders *si
 	}
 	isRunning := s.isRunning
 	manager := s.exchangeManager
+	client := s.tradingClient
 	s.runningMu.RUnlock()
 
-	if !isRunning || len(positions) == 0 || manager == nil {
+	if !isRunning || len(positions) == 0 {
 		return
 	}
 
@@ -1220,46 +1234,13 @@ func (s *BotServiceImpl) checkStopLossTakeProfit(ctx context.Context, orders *si
 		if pos.entryPrice <= 0 {
 			continue // cannot compute PnL against a zero/negative entry
 		}
-		ticker, err := manager.GetTicker(ctx, symbol)
-		if err != nil || ticker == nil || ticker.LastPrice <= 0 {
+		rule := s.autoExitRule(ctx, orders, symbol, cfg.StopLossPct, cfg.TakeProfitPct)
+		price, err := fetchPrice(ctx, manager, client, symbol)
+		if err != nil {
+			logger.Warn("Stop-loss check without a price", "symbol", symbol, "error", err)
 			continue
 		}
-		currentPrice := ticker.LastPrice
-
-		pnlPct := (currentPrice - pos.entryPrice) / pos.entryPrice
-
-		// Stop-loss check
-		if pnlPct <= -cfg.StopLossPct {
-			s.broadcaster.BroadcastBotActivity(&model.BotActivity{
-				Timestamp: time.Now(),
-				Activity:  "STOP_LOSS",
-				Symbol:    symbol,
-				Message:   fmt.Sprintf("Stop-loss triggered: %.2f%% loss (threshold %.1f%%)", pnlPct*100, cfg.StopLossPct*100),
-				Level:     "error",
-			})
-			if s.executeSignalTrade(ctx, orders, symbol, "SELL", cfg) {
-				s.runningMu.Lock()
-				delete(s.positions, symbol)
-				s.runningMu.Unlock()
-			}
-			continue
-		}
-
-		// Take-profit check
-		if pnlPct >= cfg.TakeProfitPct {
-			s.broadcaster.BroadcastBotActivity(&model.BotActivity{
-				Timestamp: time.Now(),
-				Activity:  "TAKE_PROFIT",
-				Symbol:    symbol,
-				Message:   fmt.Sprintf("Take-profit triggered: %.2f%% gain (threshold %.1f%%)", pnlPct*100, cfg.TakeProfitPct*100),
-				Level:     "success",
-			})
-			if s.executeSignalTrade(ctx, orders, symbol, "SELL", cfg) {
-				s.runningMu.Lock()
-				delete(s.positions, symbol)
-				s.runningMu.Unlock()
-			}
-		}
+		s.autoExitStep(ctx, orders, symbol, rule, price, s.liveExchange(ctx, symbol, manager, client))
 	}
 }
 
@@ -1408,9 +1389,26 @@ type gridBook struct {
 	// filled, or unknown after a timeout). While it is set the grid places
 	// no other order; see reconcileGridOrder.
 	pending *gridPendingOrder
-	runID   string
-	seq     int
-	now     func() time.Time
+
+	// cost is what the position cost (cost/position = average buy price),
+	// peak the highest price since it was opened, provider the exchange it
+	// was bought on.
+	cost     float64
+	peak     float64
+	provider string
+	// rule is the user's exit rule; ruleMissing is set while it has never
+	// been read. exiting is the rule that triggered, stoppedBy the stop that
+	// ended buying for this run (see exit_rules.go).
+	rule        model.StopLossTakeProfit
+	ruleRead    bool
+	ruleMissing bool
+	exiting     string
+	stoppedBy   string
+	exitRetryAt time.Time
+
+	runID string
+	seq   int
+	now   func() time.Time
 }
 
 func newGridBook(grid gridParams) *gridBook {
@@ -1432,6 +1430,9 @@ func newGridBook(grid gridParams) *gridBook {
 func (b *gridBook) check(side string, level int, quantity, price float64) (bool, string) {
 	switch side {
 	case "BUY":
+		if b.ruleMissing {
+			return false, "the stop-loss rule could not be read"
+		}
 		if b.heldLevels[level] {
 			return false, fmt.Sprintf("level %d already filled", level)
 		}
@@ -1459,10 +1460,7 @@ func (b *gridBook) record(side string, level int, quantity float64) {
 		b.position += quantity
 		b.heldLevels[level] = true
 	case "SELL":
-		b.position -= quantity
-		if b.position < positionEpsilon {
-			b.position = 0
-		}
+		b.reduce(quantity)
 		// Release the lowest held level so the grid can buy it again. A partial
 		// SELL fill does not free a level.
 		if quantity+positionEpsilon < b.levelQuantity {
@@ -1478,6 +1476,13 @@ func (b *gridBook) record(side string, level int, quantity float64) {
 			delete(b.heldLevels, lowest)
 		}
 	}
+}
+
+// addCost adds a buy fill to the average price.
+func (b *gridBook) addCost(quantity, price float64, provider string) {
+	b.cost += quantity * price
+	b.peak = math.Max(b.peak, price)
+	b.provider = provider
 }
 
 // executeGridTrading fetches the price and runs one grid step.
@@ -1496,6 +1501,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 		return
 	}
 
+	s.refreshExitRule(ctx, grid.symbol, book)
 	currentPrice, err := fetchPrice(ctx, manager, client, grid.symbol)
 	if err != nil {
 		logger.Info("Error getting ticker", "error", err)

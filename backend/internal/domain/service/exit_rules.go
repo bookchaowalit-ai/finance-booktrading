@@ -1,0 +1,315 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"time"
+
+	"trading-bot-system/backend/internal/config"
+	"trading-bot-system/backend/internal/domain/model"
+	"trading-bot-system/backend/internal/domain/repository"
+	"trading-bot-system/backend/internal/logger"
+)
+
+// Stop-loss, take-profit and trailing-stop exits.
+//
+// The rule is the one the user who started the bot saved for the symbol (the
+// Stop-Loss & Take-Profit card). It covers what this run bought, in grid and
+// auto mode; a position from before a restart is not tracked, so not covered.
+//
+//   - Once a rule triggers, the exit is latched: it is carried through even if
+//     the price comes back while an order is in flight.
+//   - An exit is a MARKET order. A limit at the last price would be left
+//     behind by a falling market.
+//   - An open entry order is cancelled first; nothing is sold while the
+//     outcome of another order is unknown.
+//   - After a stop, the grid places nothing until the bot is started again:
+//     its buy band is exactly where a falling price ends up. After a
+//     take-profit it goes on.
+
+// exitRetryDelay is the wait after an exit order that was refused.
+const exitRetryDelay = 10 * time.Second
+
+// exitRuleTimeout bounds one read of the rule, so that a slow database does
+// not hold up the price check.
+const exitRuleTimeout = 3 * time.Second
+
+// exitDustShare is the part of a position that may stay unsold (fees, lot
+// rounding) and still count as closed.
+const exitDustShare = 0.01
+
+// SetExitRules sets where the bot loops read stop-loss/take-profit rules.
+func (s *BotServiceImpl) SetExitRules(rules repository.StopLossTakeProfitRepository) {
+	s.runningMu.Lock()
+	defer s.runningMu.Unlock()
+	s.exitRules = rules
+}
+
+// loadExitRule reads the rule of the user who started this run. No rule is
+// the zero value, which never triggers.
+func (s *BotServiceImpl) loadExitRule(ctx context.Context, symbol string) (model.StopLossTakeProfit, error) {
+	s.runningMu.RLock()
+	rules, owner := s.exitRules, s.runOwner
+	s.runningMu.RUnlock()
+	if rules == nil || owner == "" {
+		return model.StopLossTakeProfit{}, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, exitRuleTimeout)
+	defer cancel()
+	rule, err := rules.Get(ctx, owner, symbol)
+	if err != nil || rule == nil {
+		return model.StopLossTakeProfit{}, err
+	}
+	return *rule, nil
+}
+
+// exitSizer is implemented by exchanges that know how much can be sold now.
+type exitSizer interface {
+	sellable(ctx context.Context, provider string, quantity float64) (qty, step float64, err error)
+}
+
+func (e *liveGridExchange) sellable(ctx context.Context, provider string, quantity float64) (float64, float64, error) {
+	if e.manager == nil {
+		return quantity, 0, nil
+	}
+	return e.manager.SellableQuantity(ctx, config.ExchangeProvider(provider), e.symbol, quantity)
+}
+
+// exitSize returns the quantity to sell and how much may stay unsold. When the
+// exchange cannot tell, the whole position is tried: a refused order is
+// retried, an exit that was never sent protects nothing.
+func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position float64) (quantity, dust float64) {
+	quantity, dust = position, position*exitDustShare
+	sizer, ok := ex.(exitSizer)
+	if !ok {
+		return quantity, dust
+	}
+	qty, step, err := sizer.sellable(ctx, provider, position)
+	if err != nil {
+		logger.Warn("Exit size not known, trying the whole position", "symbol", symbol, "error", err)
+		return quantity, dust
+	}
+	return qty, math.Max(dust, step)
+}
+
+// reportExit tells the user, once per exit, why a position is being closed.
+func (s *BotServiceImpl) reportExit(symbol, reason string, entry, price float64) {
+	level := "error"
+	if reason == model.ExitTakeProfit {
+		level = "success"
+	}
+	logger.Warn("Exit rule triggered", "symbol", symbol, "reason", reason, "entry", entry, "price", price)
+	s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+		Timestamp: time.Now(),
+		Activity:  reason,
+		Symbol:    symbol,
+		Message:   fmt.Sprintf("%s triggered at %.2f (bought at %.2f on average, %+.2f%%); selling the position", reason, price, entry, (price-entry)/entry*100),
+		Level:     level,
+	})
+}
+
+func (s *BotServiceImpl) reportNothingSellable(symbol, reason string, position float64) {
+	logger.Error("Exit not possible: nothing sellable", "symbol", symbol, "reason", reason, "position", position)
+	s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+		Timestamp: time.Now(),
+		Activity:  "ORDER_FAILED",
+		Symbol:    symbol,
+		Message:   fmt.Sprintf("%s: the exchange has no free balance to sell for the position of %.8f; will retry", reason, position),
+		Level:     "error",
+	})
+}
+
+// --- grid -------------------------------------------------------------------
+
+// refreshExitRule reads the rule for this tick. After a failed read the last
+// one stays in force; before the first good read the grid does not buy.
+func (s *BotServiceImpl) refreshExitRule(ctx context.Context, symbol string, book *gridBook) {
+	rule, err := s.loadExitRule(ctx, symbol)
+	if err == nil {
+		book.rule, book.ruleRead, book.ruleMissing = rule, true, false
+		return
+	}
+	logger.Warn("Stop-loss rule not read", "symbol", symbol, "error", err)
+	book.ruleMissing = !book.ruleRead
+}
+
+// watchExit updates the highest price and latches an exit when a rule triggers.
+func (s *BotServiceImpl) watchExit(symbol string, book *gridBook, price float64) {
+	if book.position <= positionEpsilon || price <= 0 {
+		return
+	}
+	book.peak = math.Max(book.peak, price)
+	if book.exiting != "" {
+		return
+	}
+	entry := book.cost / book.position
+	if reason := book.rule.ExitReason(entry, book.peak, price); reason != "" {
+		book.exiting = reason
+		s.reportExit(symbol, reason, entry, price)
+	}
+}
+
+// gridExitStep carries a latched exit on. It reports whether the tick is used
+// up, so that the grid places nothing else.
+func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book *gridBook, price float64, ex gridExchange) (side string, handled bool) {
+	if book.exiting != "" && book.position <= positionEpsilon {
+		if book.exiting != model.ExitTakeProfit {
+			book.stoppedBy = book.exiting
+		}
+		book.exiting = ""
+		book.exitRetryAt = time.Time{}
+	}
+	if book.exiting == "" {
+		if book.stoppedBy == "" {
+			return "", false
+		}
+		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+			Timestamp: time.Now(),
+			Activity:  "WAITING",
+			Symbol:    grid.symbol,
+			Message:   fmt.Sprintf("Position closed by %s; the grid buys nothing until the bot is stopped and started again", book.stoppedBy),
+			Level:     "warning",
+		})
+		return "", true
+	}
+	if ctx.Err() != nil || book.now().Before(book.exitRetryAt) {
+		return "", true
+	}
+
+	// The coins are on the exchange they were bought on.
+	provider := book.provider
+	if provider == "" {
+		provider = ex.currentProvider()
+	}
+	quantity, dust := exitSize(ctx, ex, provider, grid.symbol, book.position)
+	book.exitRetryAt = book.now().Add(exitRetryDelay)
+	if quantity <= 0 {
+		s.reportNothingSellable(grid.symbol, book.exiting, book.position)
+		return "", true
+	}
+	return s.submitGridOrder(ctx, grid, book, &gridPendingOrder{
+		clientOrderID: book.nextClientOrderID(),
+		side:          "SELL",
+		quantity:      quantity,
+		price:         price,
+		submittedAt:   book.now(),
+		provider:      provider,
+		exit:          true,
+		dust:          dust,
+	}, ex), true
+}
+
+// recordExit applies an exit fill. A rest no larger than the order's dust is
+// written off once the order filled completely.
+func (b *gridBook) recordExit(order *gridPendingOrder, quantity float64) {
+	b.reduce(quantity)
+	if quantity+positionEpsilon >= order.quantity && b.position <= order.dust {
+		b.reduce(b.position)
+	}
+	if b.position == 0 {
+		b.heldLevels = make(map[int]bool)
+	} else {
+		b.exitRetryAt = time.Time{} // sell the rest on the next tick
+	}
+}
+
+// reduce takes quantity out of the position at its average cost.
+func (b *gridBook) reduce(quantity float64) {
+	if quantity+positionEpsilon >= b.position {
+		b.position, b.cost, b.peak = 0, 0, 0
+		return
+	}
+	b.cost *= (b.position - quantity) / b.position
+	b.position -= quantity
+}
+
+// --- auto -------------------------------------------------------------------
+
+// autoExitRule is the exit rule for one auto position: the start parameters,
+// with every part the user saved in the card replacing its own.
+func (s *BotServiceImpl) autoExitRule(ctx context.Context, orders *signalOrderBook, symbol string, stopLoss, takeProfit float64) model.StopLossTakeProfit {
+	saved, err := s.loadExitRule(ctx, symbol)
+	if err != nil {
+		logger.Warn("Stop-loss rule not read, using the last one", "symbol", symbol, "error", err)
+		saved = orders.rules[symbol]
+	} else {
+		orders.rules[symbol] = saved
+	}
+	rule := model.StopLossTakeProfit{StopLossPercent: stopLoss * 100, TakeProfitPercent: takeProfit * 100, Enabled: true}
+	if !saved.Enabled {
+		return rule
+	}
+	if saved.StopLossPercent > 0 {
+		rule.StopLossPercent = saved.StopLossPercent
+	}
+	if saved.TakeProfitPercent > 0 {
+		rule.TakeProfitPercent = saved.TakeProfitPercent
+	}
+	rule.TrailingStop, rule.TrailingStopPercent = saved.TrailingStop, saved.TrailingStopPercent
+	return rule
+}
+
+// autoExitStep checks one auto position against its rule and carries a latched
+// exit on.
+func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBook, symbol string, rule model.StopLossTakeProfit, price float64, ex gridExchange) {
+	s.runningMu.Lock()
+	pos := s.positions[symbol]
+	if pos == nil || pos.quantity <= positionEpsilon {
+		s.runningMu.Unlock()
+		return
+	}
+	pos.peakPrice = math.Max(math.Max(pos.peakPrice, pos.entryPrice), price)
+	triggered := false
+	if pos.exiting == "" {
+		pos.exiting = rule.ExitReason(pos.entryPrice, pos.peakPrice, price)
+		triggered = pos.exiting != ""
+	}
+	reason, entry := pos.exiting, pos.entryPrice
+	s.runningMu.Unlock()
+
+	if reason == "" {
+		return
+	}
+	if triggered {
+		s.reportExit(symbol, reason, entry, price)
+	}
+
+	if pending := orders.pending[symbol]; pending != nil {
+		pending.cancelNow = !pending.exit
+		if _, final := s.reconcileSignalOrder(ctx, orders, symbol, pending, ex); !final {
+			return
+		}
+	}
+	if ctx.Err() != nil || orders.now().Before(orders.exitRetryAt[symbol]) {
+		return
+	}
+	s.runningMu.RLock()
+	position, provider := 0.0, ""
+	if pos := s.positions[symbol]; pos != nil {
+		position, provider = pos.quantity, pos.provider
+	}
+	s.runningMu.RUnlock()
+	if position <= positionEpsilon {
+		return // the order just looked up already sold it
+	}
+	if provider == "" {
+		provider = ex.currentProvider()
+	}
+	quantity, dust := exitSize(ctx, ex, provider, symbol, position)
+	orders.exitRetryAt[symbol] = orders.now().Add(exitRetryDelay)
+	if quantity <= 0 {
+		s.reportNothingSellable(symbol, reason, position)
+		return
+	}
+	s.submitSignalOrder(ctx, orders, symbol, &gridPendingOrder{
+		clientOrderID: orders.nextClientOrderID(),
+		side:          "SELL",
+		quantity:      quantity,
+		price:         price,
+		submittedAt:   orders.now(),
+		provider:      provider,
+		exit:          true,
+		dust:          dust,
+	}, ex)
+}

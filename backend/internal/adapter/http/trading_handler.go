@@ -72,6 +72,7 @@ func (h *TradingHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 		LowerPrice: req.LowerPrice,
 		UpperPrice: req.UpperPrice,
 		Investment: req.Investment,
+		StartedBy:  getUserIDFromContext(r),
 	}
 
 	err := h.botService.Start(r.Context(), params)

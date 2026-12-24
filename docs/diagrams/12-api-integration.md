@@ -13,7 +13,7 @@ API reference แบบละเอียดมีอยู่แล้วใน
 | Exchange, settings | `/api/exchange*`, `/api/settings/*` | user / admin | `exchange_handler.go`, `settings_handler.go` |
 | Market data | `/api/news`, `/api/sentiment/`, `/api/signals`, `/api/market/sentiment` | user / admin | `news_handler.go` |
 | Notifications, manual journal | `/api/notifications*`, `/api/journal`, `/api/journal/` | user / admin | `notification_handler.go`, `journal_handler.go` |
-| SL/TP | `/api/sltp*` | user / user | `sltp_handler.go` |
+| SL/TP | `/api/sltp`, `/api/sltp/{symbol}` (เก็บใน `stop_loss_take_profit`; Go bot อ่านกฎของผู้ที่กดเริ่มบอตในโหมด GRID และ AUTO) | user / user | `sltp_handler.go`, `service/exit_rules.go` |
 | Personal finance | `/api/finance/*` (28 patterns) | user / user | `finance_handler.go` |
 | Paper engine | `/api/paper/order`, `/reset`, `/update-price`, `/orders`, `/cancel`, `/seed` | user / admin + **service** | `feature_handler.go` |
 | Risk, alerts, backtest, metrics | `/api/risk/*`, `/api/alerts/*`, `/api/price-alerts*`, `/api/backtest/*`, `/api/metrics` | user / admin (`/api/risk/check` user) | `feature_handler.go` |
