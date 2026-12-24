@@ -59,7 +59,7 @@ export default function LanguageSelector() {
       {/* Dark Mode Toggle */}
       <button
         onClick={toggleDarkMode}
-        className="p-2 rounded-lg hover:bg-slate-800 transition-colors"
+        className="inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-slate-800 transition-colors"
         aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
         title={isDark ? 'Light mode' : 'Dark mode'}
       >
@@ -74,7 +74,7 @@ export default function LanguageSelector() {
       <div className="relative">
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-800 transition-colors"
+          className="flex min-h-[44px] min-w-[44px] items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-800 transition-colors"
           aria-label="Select language"
         >
           <Globe className="w-5 h-5 text-gray-600 dark:text-gray-400" />
@@ -99,7 +99,7 @@ export default function LanguageSelector() {
                     <button
                       key={loc.code}
                       onClick={() => handleLocaleChange(loc.code)}
-                      className={`w-full flex items-center justify-between px-4 py-2 text-sm transition-colors ${currentLocaleCode === loc.code
+                      className={`w-full flex items-center justify-between min-h-[44px] px-4 py-2 text-sm transition-colors ${currentLocaleCode === loc.code
                         ? 'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400'
                         : 'text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
                         }`}

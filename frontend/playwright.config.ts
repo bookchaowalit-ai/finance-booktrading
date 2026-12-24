@@ -28,6 +28,8 @@ export default defineConfig({
           url: `${baseURL}/th`,
           reuseExistingServer: !process.env.CI,
           timeout: 180_000,
+          // The managed server stands in for the public site: no backend, so showcase mode.
+          env: { BACKEND_URL: '', NEXT_PUBLIC_API_URL: '' },
         },
       }
     : {}),
