@@ -1,0 +1,3964 @@
+doc_type: app-flows
+version: 0.1
+date: '2026-12-24'
+status: ร่างเพื่อพิจารณา
+modules:
+- id: M01
+  name: บัญชีผู้ใช้และสิทธิ์
+  purpose: สมัคร เข้าระบบ และคุมว่าใครเรียกอะไรได้
+  flows:
+  - id: FL-001
+    name: เข้าสู่ระบบ
+    actor: ผู้ใช้
+    trigger: กรอกอีเมลและรหัสผ่านในหน้าต่างเข้าระบบ
+    steps:
+    - ส่งอีเมลและรหัสผ่าน
+    - ตรวจจำนวนครั้งที่ผิดตาม IP และอีเมล
+    - เทียบรหัสกับตาราง users
+    - ออก session token
+    - หน้าเว็บเก็บ token ใน localStorage
+    result: ได้ token และข้อมูลผู้ใช้
+    exceptions:
+    - อีเมลหรือรหัสผิด → Invalid email or password (401)
+    - ผิด 5 ครั้งใน 15 นาที → Too many login attempts พร้อม Retry-After (429)
+    - body ไม่ใช่ JSON → (400)
+    details:
+    - token คือ SHA-256 hex ของเลขสุ่ม 32 ไบต์ อายุ 7 วัน เก็บใน Redis หรือ memory
+    - นับผิดต่อ IP และต่อคู่ IP+อีเมล บล็อก 15 นาที
+    - ผิดเกิน 3 ครั้งต่อบัญชีจะหน่วง 250ms เพิ่มเท่าตัว สูงสุด 4 วินาที
+    - อีเมลถูกแปลงเป็นตัวเล็ก
+    - หน้าเว็บตัดคำขอที่ 10 วินาที
+    - 'ฟังก์ชัน Go: Login (ใน auth_handler.go)'
+    rules: []
+    data:
+    - users (อ่าน)
+    - Redis session (เขียน)
+    screens: []
+    api:
+    - POST /api/auth/login
+    code:
+    - backend/internal/adapter/http/auth_handler.go::AuthHandler
+    tests:
+    - backend/internal/adapter/http/login_lockout_test.go::func TestSameIPBruteForceLocks(
+    - backend/internal/adapter/http/login_lockout_test.go::func TestLoginUnknownEmailParity(
+    status: ใช้งานในโค้ด
+  - id: FL-002
+    name: สมัครบัญชีใหม่
+    actor: ผู้มาใหม่
+    trigger: กดสมัครในหน้าต่างเข้าระบบ
+    steps:
+    - หน้าเว็บถามว่าเปิดรับสมัครไหม
+    - กรอกอีเมล รหัสผ่าน ชื่อ และรหัสเชิญ (ถ้าต้องใช้)
+    - ตรวจความแข็งของรหัสผ่าน
+    - สร้างผู้ใช้ role trader
+    - ออก token
+    result: ได้บัญชีใหม่และเข้าระบบทันที (201)
+    exceptions:
+    - ปิดรับสมัคร → registration_closed (403)
+    - รหัสเชิญผิด → invite_invalid (403) และนับเป็นล็อกอินผิด
+    - อีเมลซ้ำ → Email already registered (409)
+    - รหัสผ่านไม่ถึง 8 ตัว หรือไม่มีตัวใหญ่ ตัวเล็ก ตัวเลข → (400)
+    details:
+    - ALLOW_REGISTRATION=false ปิด
+    - มี REGISTRATION_INVITE_CODE ต้องใช้รหัสเชิญ
+    - 'ไม่ตั้งค่า: production ปิด, โหมดอื่นเปิด'
+    - ค่าที่อ่านไม่ได้ถือว่าปิด
+    - 'ฟังก์ชัน Go: Register, SetRegistrationPolicy (ใน auth_handler.go)'
+    rules: []
+    data:
+    - users (เขียน)
+    screens: []
+    api:
+    - POST /api/auth/register
+    - GET /api/auth/config
+    code:
+    - backend/internal/adapter/http/auth_handler.go::AuthHandler
+    tests:
+    - backend/internal/adapter/http/registration_test.go::func TestRegisterClosedByDefaultInProduction(
+    - backend/internal/adapter/http/registration_test.go::func TestRegisterInviteCode(
+    - frontend/src/components/LoginModal.test.tsx::hides sign-up when registration is closed
+    status: ใช้งานในโค้ด
+  - id: FL-003
+    name: ออกจากระบบ
+    actor: ผู้ใช้
+    trigger: กดออกจากระบบในเมนู
+    steps:
+    - เรียก logout
+    - ลบ session ฝั่ง server
+    - ลบ auth_token และ user ใน localStorage
+    - กลับหน้าแรก
+    result: session ใช้ต่อไม่ได้ ได้ {"status":"logged out"}
+    exceptions: []
+    details:
+    - 'ฟังก์ชัน Go: Logout (ใน auth_handler.go)'
+    rules: []
+    data:
+    - Redis session (เขียน)
+    screens: []
+    api:
+    - POST /api/auth/logout
+    code:
+    - backend/internal/adapter/http/auth_handler.go::AuthHandler
+    tests:
+    - backend/internal/adapter/http/auth_boundary_test.go::func TestMemorySessionLifecycle(
+    status: ใช้งานในโค้ด
+  - id: FL-004
+    name: ตรวจว่า session ยังใช้ได้
+    actor: ระบบหน้าเว็บ
+    trigger: เปิดหน้า dashboard และทุก 2 นาที
+    steps:
+    - เรียก /api/auth/me
+    - server ตรวจ token
+    - ถ้า 401 ล้าง session
+    - พากลับหน้าแรกตามภาษา
+    result: อยู่ต่อได้ หรือถูกพาออก
+    exceptions:
+    - ไม่มี token → Unauthorized (401)
+    - token หมดอายุ → Invalid or expired token (401)
+    - ไม่พบผู้ใช้ → User not found (401)
+    details:
+    - คำขออื่นที่ได้ 401 ก็ล้าง session เช่นกัน ยกเว้น indicators, health, status
+    - 'ฟังก์ชัน Go: Me (ใน auth_handler.go)'
+    rules: []
+    data:
+    - Redis session (อ่าน)
+    - users (อ่าน)
+    screens: []
+    api:
+    - GET /api/auth/me
+    code:
+    - backend/internal/adapter/http/auth_handler.go::AuthHandler
+    - frontend/src/app/[lang]/dashboard/layout.tsx::DashboardLayout
+    tests:
+    - backend/internal/adapter/http/auth_boundary_test.go::func TestSensitiveRoutesRequireSession(
+    status: ใช้งานในโค้ด
+  - id: FL-005
+    name: คุมสิทธิ์และจำกัดความถี่ทุกคำขอ
+    actor: ระบบ
+    trigger: มีคำขอเข้า Go backend
+    steps:
+    - ตรวจจำกัดความถี่ตาม IP
+    - ตรวจ CORS origin
+    - หาระดับสิทธิ์ของเส้นทาง
+    - ตรวจ token หรือ service token
+    - บันทึก audit และใส่ security header
+    result: ผ่านไปยังตัวจัดการ หรือถูกปฏิเสธ
+    exceptions:
+    - เกิน 1000 คำขอต่อนาทีต่อ IP → (429) Retry-After 60
+    - origin ไม่อนุญาตตอน preflight → (403)
+    - ไม่ใช่ admin → Admin role required (403) หน้าเว็บขึ้นข้อความไทยครั้งเดียวต่อ 3 วินาที
+    details:
+    - 'ระดับสิทธิ์: public, user, admin'
+    - 'เส้นทางที่ไม่ได้จัดระดับ: user อ่านได้ เขียนต้อง admin'
+    - service token (AUTH_TOKEN) ใช้ได้เฉพาะเส้นทางที่ระบุ
+    - body ไม่เกิน 1MB
+    - origin ค่าเริ่มต้น http://localhost:3000
+    - 'ฟังก์ชัน Go: ServeHTTP (ใน handler.go)'
+    rules: []
+    data:
+    - audit_logs (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/adapter/http/handler.go::Router
+    - frontend/src/services/forbidden.ts::installForbiddenWatcher
+    tests:
+    - backend/internal/adapter/http/routes_access_test.go::func TestRouteAccessMatrix(
+    - backend/internal/adapter/http/routes_access_test.go::func TestServiceTokenScope(
+    - frontend/src/services/forbidden.test.ts::deduplicates polling and installs only once
+    status: ใช้งานในโค้ด
+  - id: FL-006
+    name: สร้างผู้ดูแลคนแรกตอนเริ่มระบบ
+    actor: ระบบ
+    trigger: backend เริ่มทำงานและมีค่า FIRST_ADMIN_EMAIL/PASSWORD/NAME
+    steps:
+    - อ่านค่าจาก env
+    - ถ้ายังไม่มีผู้ใช้นี้ สร้าง admin
+    - ถ้ารหัสใน env เปลี่ยน อัปเดตรหัส
+    - ไม่ยกระดับอีเมลที่สมัครเองเป็น admin
+    result: มีบัญชี admin สำหรับเข้าครั้งแรก
+    exceptions: []
+    details:
+    - admin ตัวแรกใช้ id "1" ถ้าว่าง ไม่ว่างจะใช้ id ใหม่
+    - 'ฟังก์ชัน Go: NewAuthHandler (ใน auth_handler.go)'
+    rules: []
+    data:
+    - users (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/adapter/http/auth_handler.go::sessionStore
+    tests:
+    - backend/internal/adapter/http/auth_persistence_test.go::func TestFirstAdminBootstrapIsIdempotentAndFollowsEnvPassword(
+    - backend/internal/adapter/http/auth_persistence_test.go::func TestFirstAdminBootstrapNeverPromotesSelfRegisteredEmail(
+    status: ใช้งานในโค้ด
+  - id: FL-007
+    name: ดูหน้าแรกพร้อมตัวเลขสด
+    actor: ผู้เยี่ยมชม
+    trigger: เปิดหน้าแรก
+    steps:
+    - แสดงหน้าแนะนำระบบ
+    - ดึงตัวเลขจาก 3 แหล่ง (paper, poly-paper, arb-paper)
+    - แหล่งที่ล้มเหลวแสดงเป็นไม่ทราบ
+    - กดเปิดหน้าต่างเข้าระบบหรือสมัคร
+    result: เห็นหน้าแนะนำ และตัวเลขเฉพาะที่ยืนยันได้
+    exceptions:
+    - ทุกแหล่งล้มเหลว → ไม่แสดงตัวเลข
+    details:
+    - ผู้ยังไม่เข้าระบบเรียกเส้นทางตัวเลขเหล่านี้ไม่ได้ (ต้องมี token)
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/page.tsx
+    - frontend/src/app/page.tsx
+    api: []
+    code:
+    - frontend/src/services/liveStats.ts::fetchLiveStats
+    tests:
+    - frontend/src/services/liveStats.test.ts::returns null when every source fails, so the page shows no confirmed
+      numbers
+    status: ใช้งานในโค้ด
+- id: M02
+  name: ภาพรวมและรายงาน
+  purpose: ดูสถานะรวม เกณฑ์ผ่านด่าน และรายงานประจำวัน
+  flows:
+  - id: FL-008
+    name: ดู Command Center
+    actor: ผู้ใช้
+    trigger: เปิดหน้า dashboard หลัก
+    steps:
+    - ดึง /api/command-center
+    - อ่าน kill switch จาก paper bot (ใช้ Redis ก่อน)
+    - คำนวณเกณฑ์แต่ละด่าน
+    - สรุปคำตัดสิน WAIT, REVIEW_SIGNALS, ENABLE_DRY_RUN หรือ MONITOR
+    - แสดงด่านและตัวติดขัด
+    result: เห็นว่าตอนนี้ผ่านด่านไหนและติดอะไร
+    exceptions:
+    - risk manager ล้มเหลว → ใช้ค่าสำรองที่ถือว่า kill switch ทำงาน
+    details:
+    - 'Signal Performance: สัญญาณ ≥100, แหล่ง ≥3, ถูกใน 24 ชม. >45%, 7 วัน >40%'
+    - 'Enable Dry-Run: ไม่มี kill switch, จำนวน position ไม่เกินเพดาน, drawdown ≤5%'
+    - ตัวเลขเงินทุนอ้างอิงเขียนตายตัวในโค้ด
+    - ด่านหลังใช้ค่าเริ่มต้นถ้าด่านก่อนยังติด
+    - 'เกี่ยวกับกฎใน SRS: BR-01, BR-03, BR-04'
+    rules: []
+    data:
+    - Redis (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/page.tsx
+    api:
+    - GET /strategy-api/api/command-center
+    - GET /api/command-center
+    code:
+    - strategy/infrastructure/api/app.py::command_center
+    tests:
+    - strategy/tests/test_command_center_contract.py::test_has_evidence_gates
+    - strategy/tests/test_monitor_decision.py::test_kill_switch_active_blocks_all
+    status: ใช้งานในโค้ด
+  - id: FL-009
+    name: ดูรายงานประจำวัน
+    actor: ผู้ใช้
+    trigger: เปิดหน้า daily-report
+    steps:
+    - ดึง command center, grid จำลอง, grid จริง, paper, poly-paper, arb-paper
+    - ดึงรายงานวันของ BTCTHB
+    - รวมเป็นหน้าเดียว
+    result: เห็นสรุปของวัน
+    exceptions:
+    - แหล่งใดล้มเหลว → ส่วนนั้นว่าง
+    details:
+    - รายงานวันใช้ symbol เริ่มต้น BTCTHB
+    rules: []
+    data:
+    - trade journal (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/daily-report/page.tsx
+    api:
+    - GET /strategy-api/api/report/daily
+    - GET /api/report/daily
+    code:
+    - strategy/infrastructure/api/app.py::daily_report
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-010
+    name: ดูหน้าเงินรวมของบอต
+    actor: ผู้ใช้
+    trigger: เปิดหน้า money
+    steps:
+    - เรียก /api/dashboard/money
+    - อ่านสถานะบอตจาก Redis
+    - อ่านพอร์ตจำลอง
+    - แสดงกำไรขาดทุนแยกบอต
+    result: เห็นผลของบอตทุกตัวที่มีสถานะใน Redis
+    exceptions:
+    - Redis ไม่มีคีย์ → ไม่แสดงบอตนั้น
+    details:
+    - อ่าน arbitrage_paper:state, poly_paper:state, real_grid (10 คู่ เฉพาะที่เคยมีเทรด), dca_bot, trend_bot, futures_bot
+    - สถานะ arb และ poly เขียนตายตัวว่า running เมื่อมีคีย์ แม้บอตไม่ได้ถูกเริ่ม
+    - 'ฟังก์ชัน Go: GetMoneyDashboard (ใน money_handler.go)'
+    rules: []
+    data:
+    - Redis (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/money/page.tsx
+    api:
+    - GET /api/dashboard/money
+    code:
+    - backend/internal/adapter/http/money_handler.go::MoneyDashboardHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-011
+    name: ดูหลักฐานความพร้อม
+    actor: ผู้ใช้
+    trigger: เปิดหน้า evidence
+    steps:
+    - ดึง evidence จากไฟล์เอกสารและผลจำลอง
+    - ดึงสถิติสัญญาณ, journal, poly-paper, arb-paper
+    - แสดงรายการหลักฐาน
+    result: เห็นหลักฐานที่สะสมก่อนใช้เงินจริง
+    exceptions:
+    - ไฟล์ไม่มีใน container → ส่วนนั้นว่าง
+    details:
+    - อ่าน docs/EVIDENCE_LOG.md, docs/READINESS_CHECKLIST.md, data/paper_grid_1day.json
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/evidence/page.tsx
+    api:
+    - GET /strategy-api/api/evidence
+    - GET /api/evidence
+    code:
+    - strategy/infrastructure/api/app.py::evidence_status
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-012
+    name: ดูรายการเฝ้าดูจากงานวิจัย
+    actor: ผู้ใช้
+    trigger: เปิดหน้า research
+    steps:
+    - ดึง research จากไฟล์เอกสาร
+    - ดึง brain, command center, indicators, market intel, signals
+    - แสดงรวม
+    result: เห็นรายการเฝ้าดูและสัญญาณล่าสุด
+    exceptions: []
+    details:
+    - เนื้อหามาจากไฟล์ใน docs/ ไม่ได้บันทึกจากหน้าเว็บ
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/research/page.tsx
+    api:
+    - GET /strategy-api/api/research
+    - GET /api/research
+    code:
+    - strategy/infrastructure/api/app.py::research_watchlists
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-013
+    name: ดูสถานะทั้งระบบ
+    actor: ผู้ใช้
+    trigger: เปิดหน้า system
+    steps:
+    - ดึง health และสถานะบอต
+    - ดึงสถานะ grid, สุขภาพ grid จริง, ความเสี่ยง
+    - ดึง price alert และคำสั่งจำลอง
+    - แสดงรวม
+    result: เห็นว่าส่วนไหนทำงานอยู่
+    exceptions:
+    - คำขอ paper และ price alert จาก api.ts บางตัวไม่ส่ง token → ได้ 401 และส่วนนั้นว่าง
+    details: []
+    rules: []
+    data:
+    - Redis (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/system/page.tsx
+    api:
+    - GET /strategy-api/api/grid/status
+    - GET /api/grid/status
+    - GET /strategy-api/api/real-grid/health
+    - GET /api/real-grid/health
+    - GET /strategy-api/api/risk/status
+    - GET /api/risk/status
+    code:
+    - strategy/infrastructure/api/app.py::paper_grid_status
+    - strategy/infrastructure/api/app.py::real_grid_health
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-014
+    name: เฝ้าระบบและสั่งหยุด/เปิดจากหน้า monitoring
+    actor: admin
+    trigger: เปิดหน้า monitoring
+    steps:
+    - ดึง health, สถานะบอต grid จริง และแจ้งเตือน
+    - แสดงผลรวม
+    - กดปุ่มหยุดฉุกเฉินหรือเปิดใหม่
+    - เรียก kill หรือ enable
+    result: เห็นสถานะและสั่งบอตได้
+    exceptions:
+    - ผู้ใช้ที่ไม่ใช่ admin กดสั่ง → (403)
+    details:
+    - การสั่งจริงอยู่ใน flow หยุดฉุกเฉินและเปิดใหม่ของ grid จริง
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/monitoring/page.tsx
+    api:
+    - GET /strategy-api/api/real-grid/status
+    - GET /api/real-grid/status
+    - GET /strategy-api/api/real-grid/notifications
+    - GET /api/real-grid/notifications
+    code:
+    - frontend/src/services/monitoring.ts::monitoringService
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-015
+    name: ตรวจสุขภาพบริการ
+    actor: ผู้ใช้หรือระบบ
+    trigger: เปิดหน้า settings หรือ healthcheck เรียก
+    steps:
+    - เรียก health ของ Go
+    - เรียก health ของ Python ผ่าน proxy
+    - แสดง healthy หรือ degraded
+    - กด Check เพื่อเรียกใหม่
+    result: รู้ว่าบริการตอบหรือไม่
+    exceptions:
+    - บริการไม่ตอบ → แสดง System Degraded
+    details:
+    - สองเส้นทาง health ไม่ต้องเข้าระบบ
+    - 'ฟังก์ชัน Go: RegisterHealthRoute (ใน handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/settings/page.tsx
+    api:
+    - GET /api/health
+    - GET /strategy-api/api/health
+    code:
+    - backend/internal/adapter/http/handler.go::Router
+    - strategy/infrastructure/api/app.py::health_check
+    - frontend/src/components/SystemHealthCheck.tsx::SystemHealthCheck
+    tests:
+    - frontend/src/components/SystemHealthCheck.test.tsx::shows "System Degraded" when some services fail
+    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyHealthIsPublicGetOnly(
+    status: ใช้งานในโค้ด
+- id: M03
+  name: บอตเทรดบนกระดาน (Go)
+  purpose: เปิด หยุด และให้บอตส่งคำสั่งจริงเมื่อมีคีย์กระดาน
+  flows:
+  - id: FL-016
+    name: เริ่มบอต
+    actor: admin
+    trigger: กดเริ่มในหน้า trading หรือเรียก API
+    steps:
+    - เลือกโหมด GRID, AUTO หรือ SIGNAL
+    - ตรวจค่า grid
+    - บันทึกว่าบอตทำงาน
+    - บันทึกคู่เงินที่จะเทรด
+    - เริ่ม loop และแจ้งผ่าน WebSocket
+    result: บอตทำงานตามโหมด
+    exceptions:
+    - บอตทำงานอยู่แล้ว → bot is already running (500)
+    - รอบก่อนยังหยุดไม่เสร็จ → (500)
+    - ค่า grid ไม่ผ่าน → (500) ข้อความกลาง Internal server error
+    - บันทึกคู่เงินไม่ได้ → ไม่เริ่ม
+    details:
+    - ไม่ระบุโหมดแต่มี symbol ถือเป็น GRID ไม่มีทั้งสองคือ SIGNAL
+    - GRID ต้อง gridLevels ≥1, quantity >0, lower < upper
+    - ใช้คำสั่งจริงบนกระดานเมื่อมีคีย์ ไม่มีสวิตช์ paper ในบอตนี้
+    - ค่าเริ่มต้น BINANCE_USE_TESTNET=true ใน config แต่ compose production ตั้ง false
+    - 'ฟังก์ชัน Go: Start, StartBot (ใน implementation.go, handler.go, trading_handler.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - bot status (เขียน)
+    - traded symbols (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    api:
+    - POST /api/bot/start
+    - POST /api/trading/start
+    code:
+    - backend/internal/domain/service/implementation.go::BotServiceImpl
+    - backend/internal/adapter/http/handler.go::BotHandler
+    - backend/internal/adapter/http/trading_handler.go::TradingHandler
+    tests:
+    - backend/internal/domain/service/bot_safety_test.go::func TestStartRejectsUnsafeGridParams(
+    - backend/internal/domain/service/bot_safety_test.go::func TestResolveBotMode(
+    - backend/internal/domain/service/service_test.go::func TestBotServiceCannotStartTwice(
+    status: ใช้งานในโค้ด
+  - id: FL-017
+    name: หยุดบอต
+    actor: admin หรือบริการภายใน
+    trigger: กดหยุดในหน้า trading หรือ kill switch เรียก
+    steps:
+    - สั่งยกเลิก loop
+    - รอ loop จบ
+    - ตรวจคำสั่งที่ผลยังไม่ทราบ
+    - บันทึกว่าหยุด
+    - แจ้งสถานะ
+    result: บอตหยุดและไม่ส่งคำสั่งใหม่
+    exceptions:
+    - บอตไม่ได้ทำงาน → (409)
+    - loop ไม่จบใน 30 วินาที → error และยังเริ่มใหม่ไม่ได้
+    details:
+    - เส้นทางนี้รับ service token
+    - 'ฟังก์ชัน Go: Stop, StopBot (ใน implementation.go, handler.go, trading_handler.go)'
+    rules: []
+    data:
+    - bot status (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    api:
+    - POST /api/bot/stop
+    - POST /api/trading/stop
+    code:
+    - backend/internal/domain/service/implementation.go::BotServiceImpl
+    - backend/internal/adapter/http/handler.go::BotHandler
+    - backend/internal/adapter/http/trading_handler.go::TradingHandler
+    tests:
+    - backend/internal/domain/service/bot_stop_test.go::func TestStopWaitsForTradingLoopToExit(
+    - backend/internal/domain/service/bot_stop_test.go::func TestStartBlockedUntilStopFinalizes(
+    - backend/internal/adapter/http/bot_stop_test.go::func TestStopWhenNotRunningIsConflict(
+    status: ใช้งานในโค้ด
+  - id: FL-018
+    name: ดูสถานะบอต
+    actor: ผู้ใช้
+    trigger: เปิดหน้า trading หรือ bot
+    steps:
+    - อ่านสถานะจาก service
+    - รวมคู่เงินที่เคยเทรด
+    - ส่งกลับ
+    - หน้า trading รับสถานะใหม่ผ่าน WebSocket
+    result: เห็นว่าบอตทำงานหรือไม่ และเทรดอะไรไปบ้าง
+    exceptions:
+    - อ่านรายการคู่เงินไม่ได้ → error
+    details:
+    - หน้า bot เป็นหน้าแนะนำที่มีปุ่มพาไปหน้าอื่น
+    - 'ฟังก์ชัน Go: GetBotStatus (ใน handler.go, trading_handler.go)'
+    rules: []
+    data:
+    - bot status (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    - frontend/src/app/[lang]/dashboard/bot/page.tsx
+    api:
+    - GET /api/bot/status
+    - GET /api/trading/status
+    code:
+    - backend/internal/adapter/http/handler.go::BotHandler
+    - backend/internal/adapter/http/trading_handler.go::TradingHandler
+    tests:
+    - backend/internal/domain/service/bot_reconcile_test.go::func TestStatusFailsWhenTradedSymbolsUnreadable(
+    status: ใช้งานในโค้ด
+  - id: FL-019
+    name: บอตโหมด SIGNAL เทรดตามสัญญาณ
+    actor: ระบบ
+    trigger: มีสัญญาณซื้อขายเข้ามาขณะบอตทำงาน
+    steps:
+    - รับสัญญาณ
+    - ตรวจความแรงขั้นต่ำ
+    - บันทึกคำสั่งก่อนส่ง
+    - ส่งคำสั่งไปกระดาน
+    - ติดตาม position และออกตาม SL/TP
+    result: มีคำสั่งจริงและนับเทรดเมื่อสำเร็จ
+    exceptions:
+    - คำสั่งล้มเหลว → ไม่นับ
+    - ผลไม่ทราบ → ไม่ส่งซ้ำแบบเดา ตรวจกับกระดานก่อน
+    - คำสั่งค้างนาน → ยกเลิก
+    details:
+    - ค่าเริ่มต้น MinStrength 0.5, SL 5%, TP 10%
+    - ขายไม่เกินจำนวนที่บอตถืออยู่
+    - 'ฟังก์ชัน Go: resolveBotMode, Start (ใน implementation.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - orders (เขียน)
+    - unresolved orders (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/implementation.go::OrderServiceImpl
+    - backend/internal/domain/service/implementation.go::BotServiceImpl
+    tests:
+    - backend/internal/domain/service/signal_trade_test.go::func TestSignalTradeSuccessIsCountedAndTracked(
+    - backend/internal/domain/service/signal_trade_test.go::func TestSignalExitWithUnknownOutcomeIsNeverResentBlindly(
+    - backend/internal/domain/service/signal_trade_test.go::func TestSignalSellIsCappedToTrackedPosition(
+    status: ใช้งานในโค้ด
+  - id: FL-020
+    name: บอตโหมด GRID วางคำสั่งตามช่องราคา
+    actor: ระบบ
+    trigger: ทุก 5 วินาทีขณะบอตทำงาน
+    steps:
+    - อ่านราคา
+    - หาช่อง grid ของราคา
+    - ตัดสินซื้อหรือขาย
+    - บันทึกก่อนส่งแล้วส่งคำสั่งจริง
+    - กระทบยอดคำสั่งค้าง
+    result: ซื้อต่ำขายสูงในกรอบราคาที่ตั้ง
+    exceptions:
+    - คำสั่งผลไม่ทราบ → ถามกระดานก่อน รอพ้นช่วงผ่อนผันจึงส่งใหม่
+    - ยกเลิกคำสั่งค้างไม่สำเร็จ → ลองใหม่โดยไม่วางเพิ่ม
+    details:
+    - ซื้อช่องละครั้งเดียว ขายได้เมื่อมีของ
+    - มีเพดานจำนวน position และยอดรวม
+    - 'ฟังก์ชัน Go: Start (ใน implementation.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - orders (เขียน)
+    - grid book (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/implementation.go::BotServiceImpl
+    tests:
+    - backend/internal/domain/service/grid_position_test.go::func TestGridSellRequiresInventoryAndReleasesLevel(
+    - backend/internal/domain/service/grid_reconcile_test.go::func TestGridUnknownOrderThatFilledIsNeverResubmitted(
+    status: ใช้งานในโค้ด
+  - id: FL-021
+    name: บอตโหมด AUTO
+    actor: ระบบ
+    trigger: ทุก 10 วินาทีขณะบอตทำงาน
+    steps:
+    - อ่านราคา
+    - ประเมินสัญญาณตาม signalConfig
+    - ส่งคำสั่ง
+    - ติดตามผล
+    result: บอตเทรดเองตามค่าที่ตั้ง
+    exceptions: []
+    details:
+    - ไม่ระบุคู่เงินใช้ BTCUSDT
+    - 'ฟังก์ชัน Go: autoModeSymbol (ใน implementation.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - orders (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/implementation.go::OrderServiceImpl
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-022
+    name: ตั้งค่าคีย์ Bitkub ให้หน้าเทรดแบบเดิม
+    actor: admin
+    trigger: เรียก API ตั้งค่า
+    steps:
+    - ส่ง apiKey, apiSecret, testnet
+    - สร้าง client Bitkub ใหม่
+    - ตอบ configured
+    result: service ใช้คีย์ใหม่ในหน่วยความจำ
+    exceptions:
+    - body ไม่ถูกต้อง → (400)
+    details:
+    - ไม่มีหน้าจอเรียกใช้ที่พบ
+    - 'ฟังก์ชัน Go: ConfigureAPI (ใน trading_handler.go)'
+    rules: []
+    data: []
+    screens: []
+    api:
+    - POST /api/trading/configure
+    code:
+    - backend/internal/adapter/http/trading_handler.go::TradingHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-023
+    name: รับข้อมูลสดผ่าน WebSocket
+    actor: ผู้ใช้
+    trigger: เปิดหน้า dashboard ที่เชื่อม WebSocket
+    steps:
+    - เปิด /ws
+    - ส่ง token เป็นข้อความแรกหรือ header
+    - server ตอบ auth_ok
+    - รับราคา สถานะบอต คำสั่ง กิจกรรม
+    - หลุดแล้วต่อใหม่แบบเว้นช่วงเพิ่มขึ้น
+    result: หน้าจออัปเดตเองและแสดง activity feed
+    exceptions:
+    - token อยู่ใน query → (400)
+    - ไม่ยืนยันตัวทันเวลาหรือ token ผิด → ปิดการเชื่อมต่อ
+    details:
+    - ไม่ได้เข้าระบบจะไม่เปิด socket
+    - ราคาที่ส่งคือ BTCUSDT, ETHUSDT
+    - 'ฟังก์ชัน Go: HandleWebSocket (ใน broadcaster.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    api:
+    - GET /ws
+    code:
+    - backend/internal/adapter/websocket/broadcaster.go::WSHandler
+    - frontend/src/components/ActivityFeed.tsx::ActivityFeed
+    tests:
+    - backend/internal/adapter/websocket/ws_auth_test.go::func TestWSFirstMessageAuth(
+    - frontend/src/services/websocket.test.ts::sends the session token as the first message, never in the URL
+    status: ใช้งานในโค้ด
+  - id: FL-024
+    name: ตั้ง Stop Loss / Take Profit
+    actor: ผู้ใช้
+    trigger: กรอกค่าในการ์ด SL/TP หน้า trading
+    steps:
+    - หน้าเว็บอ่านค่าเดิมตามคู่เงิน
+    - กรอกเปอร์เซ็นต์
+    - บันทึก
+    - server เก็บต่อผู้ใช้
+    result: ค่า SL/TP ถูกเก็บ (ผ่าน API ตรง)
+    exceptions:
+    - หน้าเว็บเรียก /api/trading/slt/{symbol} ซึ่งไม่มี → (404) จากหน้าจอจึงบันทึกไม่ได้
+    details:
+    - เก็บในหน่วยความจำ หายเมื่อ restart
+    - ค่าเริ่มต้นปิด
+    - ไม่พบโค้ดที่นำค่าไปสั่งขายจริง
+    - 'ฟังก์ชัน Go: SetSLTP, GetSLTP (ใน sltp_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    api:
+    - POST /api/sltp
+    - GET /api/sltp/{symbol}
+    - DELETE /api/sltp/{symbol}
+    code:
+    - backend/internal/adapter/http/sltp_handler.go::SLTPHandler
+    - frontend/src/components/StopLossTakeProfit.tsx::StopLossTakeProfit
+    tests:
+    - backend/internal/adapter/http/routes_access_test.go::func TestSLTPIgnoresSpoofedUserHeader(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-025
+    name: คำนวณขนาด position
+    actor: ผู้ใช้
+    trigger: กรอกทุน ความเสี่ยง และราคาตัดขาดทุน
+    steps:
+    - กรอกค่า
+    - คำนวณในเบราว์เซอร์
+    - แสดงจำนวนที่คำนวณได้
+    result: ได้ตัวเลขประกอบการตัดสินใจ
+    exceptions: []
+    details:
+    - ไม่เรียก API และไม่บันทึก
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    api: []
+    code:
+    - frontend/src/components/PositionSizingCalculator.tsx::PositionSizingCalculator
+    tests: []
+    status: ใช้งานในโค้ด
+- id: M04
+  name: คำสั่งซื้อขายและประวัติ
+  purpose: ส่ง ยกเลิก และดูคำสั่งกับผลการเทรด
+  flows:
+  - id: FL-026
+    name: ส่งคำสั่งซื้อขายเอง
+    actor: admin หรือบริการภายใน
+    trigger: เรียก /api/trade/order (บอต Python ใช้เส้นทางนี้)
+    steps:
+    - ตรวจ symbol, side, quantity, price
+    - ตรวจว่ากระดานมีคู่เงินนี้
+    - บันทึกคู่เงินที่เทรด
+    - ส่งคำสั่ง (price 0 คือ market)
+    - บันทึกลง real_trades
+    result: ได้ status placed (201)
+    exceptions:
+    - symbol ผิดรูปแบบหรือไม่มีบนกระดาน → order not placed (400)
+    - บันทึกคู่เงินไม่ได้ → (409)
+    - ไม่ทราบสถานะคำสั่ง → (502)
+    - กระดานปฏิเสธ → (400)
+    details:
+    - symbol ต้องตรง ^[A-Za-z0-9_]{2,30}$
+    - 'ระบุ exchange ได้: binance, binance_th, bitkub'
+    - บันทึก status FILLED สำหรับ market, NEW สำหรับ limit
+    - 'ฟังก์ชัน Go: PlaceOrder (ใน trade_handler.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - real_trades (เขียน)
+    - traded symbols (เขียน)
+    screens: []
+    api:
+    - POST /api/trade/order
+    code:
+    - backend/internal/adapter/http/trade_handler.go::TradeHandler
+    tests:
+    - backend/internal/adapter/http/trade_pin_test.go::func TestPlaceOrderRecordsItsExchangeFirst(
+    - backend/internal/adapter/http/trade_pin_test.go::func TestPlaceOrderRefusedWhenNotRecorded(
+    - backend/internal/adapter/http/trade_pin_test.go::func TestPlaceOrderRefusesMalformedSymbol(
+    - backend/internal/adapter/http/order_outcome_test.go::func TestPlaceOrderErrorStatus(
+    status: ใช้งานในโค้ด
+  - id: FL-027
+    name: ส่งคำสั่งแบบเดิมผ่าน /api/orders
+    actor: admin
+    trigger: เรียก API
+    steps:
+    - บันทึกคำสั่ง PENDING
+    - ส่งเป็น market order
+    - อัปเดตผล
+    result: คำสั่งสำเร็จ หรือเป็น REJECTED
+    exceptions:
+    - กระดานปฏิเสธ → REJECTED
+    details:
+    - ไม่พบหน้าจอที่ส่งผ่านเส้นทางนี้
+    - 'ฟังก์ชัน Go: CreateOrder (ใน handler.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - orders (เขียน)
+    screens: []
+    api:
+    - POST /api/orders
+    code:
+    - backend/internal/adapter/http/handler.go::OrderHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-028
+    name: ดูคำสั่งที่เปิดอยู่และสถานะ
+    actor: ผู้ใช้
+    trigger: เปิดรายการคำสั่งในหน้า trading หรือ grid
+    steps:
+    - ดึงคำสั่ง
+    - กรองตามคู่เงินและกระดาน
+    - แสดงสถานะ
+    - ดูรายตัวตาม id
+    result: เห็นคำสั่งค้างและผล
+    exceptions:
+    - exchange ไม่รู้จัก → (400)
+    - order-status ไม่มี symbol หรือ orderId → (400)
+    details:
+    - open-orders ไม่ระบุคู่ใช้ BTCTHB
+    - 'ฟังก์ชัน Go: GetOpenOrders, GetOrderStatus, GetAllOrders, GetOrder (ใน trade_handler.go, handler.go)'
+    rules: []
+    data:
+    - orders (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    api:
+    - GET /api/orders
+    - GET /api/orders/open
+    - GET /api/orders/{id}
+    - GET /api/trade/open-orders
+    - GET /api/trade/order-status
+    code:
+    - backend/internal/adapter/http/trade_handler.go::TradeHandler
+    - backend/internal/adapter/http/handler.go::OrderHandler
+    - frontend/src/components/OrderTracking.tsx::OrderTracking
+    tests:
+    - backend/internal/adapter/http/trade_pin_test.go::func TestTradeRequestsGoToTheNamedExchange(
+    - backend/internal/adapter/http/trade_pin_test.go::func TestTradeRequestRejectsUnknownExchange(
+    status: ใช้งานในโค้ด
+  - id: FL-029
+    name: ยกเลิกคำสั่ง
+    actor: admin
+    trigger: กดยกเลิกในรายการคำสั่ง
+    steps:
+    - เลือกคำสั่ง
+    - ส่งยกเลิกไปกระดานเดิม
+    - ทำเครื่องหมาย CANCELLED ใน real_trades
+    - โหลดรายการใหม่
+    result: คำสั่งถูกยกเลิก
+    exceptions:
+    - DELETE ต้องระบุ id ของคำสั่ง
+    - ยกเลิกไม่สำเร็จ → error
+    details:
+    - 'ฟังก์ชัน Go: CancelOrder (ใน trade_handler.go, handler.go)'
+    rules: []
+    data:
+    - real_trades (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    api:
+    - DELETE /api/orders/{id}
+    - DELETE /api/orders
+    - POST /api/trade/cancel-order
+    code:
+    - backend/internal/adapter/http/trade_handler.go::TradeHandler
+    - backend/internal/adapter/http/handler.go::OrderHandler
+    tests:
+    - backend/internal/adapter/http/trade_pin_test.go::func TestTradeRequestsGoToTheNamedExchange(
+    status: ใช้งานในโค้ด
+  - id: FL-030
+    name: ดูยอดคงเหลือและความพร้อมเทรด
+    actor: ผู้ใช้
+    trigger: เปิดหน้า grid-trading หรือบริการเรียก
+    steps:
+    - ถามยอดจากกระดาน
+    - ถามราคา
+    - ตรวจว่ามีคีย์และเป็น testnet ไหม
+    - ส่งกลับ ready_to_trade
+    result: รู้ว่าพร้อมส่งคำสั่งไหม
+    exceptions:
+    - ดึงยอดไม่ได้ → (502)
+    details:
+    - ticker ไม่ระบุคู่ใช้ BTCUSDT
+    - 'ฟังก์ชัน Go: GetBalances, GetTicker (ใน trade_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    api:
+    - GET /api/trade/balances
+    - GET /api/trade/status
+    - GET /api/trade/ticker
+    code:
+    - backend/internal/adapter/http/trade_handler.go::TradeHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-031
+    name: ดูประวัติการเทรด
+    actor: ผู้ใช้
+    trigger: เปิดหน้า history
+    steps:
+    - ดึง /api/trades และ /api/trade/history
+    - แยกแท็บ Real และ Paper
+    - สรุปจำนวน ซื้อ ขาย และมูลค่า
+    - แสดงตาราง
+    result: เห็นรายการเทรดย้อนหลัง
+    exceptions:
+    - โหลดไม่ได้ → ข้อความ Failed to load trade history
+    details:
+    - หน้าเว็บขอ real ล่าสุด 100 รายการ server ค่าเริ่มต้น 50
+    - real_trades ไม่แยกตามผู้ใช้
+    - แท็บชื่อ Paper แสดงข้อมูลจาก /api/trades
+    - 'ฟังก์ชัน Go: GetTradeHistory (ใน handler.go)'
+    rules: []
+    data:
+    - trades (อ่าน)
+    - real_trades (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/history/page.tsx
+    api:
+    - GET /api/trades
+    - GET /api/trade/history
+    code:
+    - backend/internal/adapter/http/handler.go::TradeHistoryHandler
+    - frontend/src/components/TradeHistoryPanel.tsx::TradeHistoryPanel
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-032
+    name: ดูพอร์ตสินทรัพย์บนกระดาน
+    actor: ผู้ใช้
+    trigger: เปิดหน้า portfolio
+    steps:
+    - ดึงพอร์ต
+    - จัดหมวดเหรียญ
+    - ค้นหา กรอง และเรียง
+    - คำนวณกำไรจากราคาสด
+    result: เห็นรายการถือครองและกำไรโดยประมาณ
+    exceptions:
+    - ดึงไม่ได้ → รายการว่าง
+    details:
+    - ไม่มีราคาสดใช้ราคาซื้อเฉลี่ย
+    - 'ฟังก์ชัน Go: GetPortfolio (ใน handler.go, trading_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/portfolio/page.tsx
+    api:
+    - GET /api/portfolio
+    - GET /api/trading/portfolio
+    code:
+    - backend/internal/adapter/http/handler.go::PortfolioHandler
+    - backend/internal/adapter/http/trading_handler.go::TradingHandler
+    - frontend/src/components/PortfolioPanel.tsx::PortfolioPanel
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-033
+    name: ดูผลการเทรดเชิงสถิติ
+    actor: ผู้ใช้
+    trigger: เปิดหน้า analytics
+    steps:
+    - ดึง performance และรายการเทรด
+    - จับคู่ซื้อขายแบบ FIFO
+    - คำนวณอัตราชนะและกำไร
+    - แสดงกราฟ
+    result: เห็นสถิติผลการเทรด
+    exceptions: []
+    details:
+    - ใช้ 1000 รายการล่าสุด
+    - ระยะถือเฉลี่ยยังแสดง N/A
+    - 'ฟังก์ชัน Go: GetPerformance (ใน performance_handler.go)'
+    rules: []
+    data:
+    - trades (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/analytics/page.tsx
+    api:
+    - GET /api/performance
+    code:
+    - backend/internal/adapter/http/performance_handler.go::PerformanceHandler
+    - frontend/src/components/PortfolioPerformance.tsx::PortfolioPerformance
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-034
+    name: บันทึกสมุดเทรดของคำสั่งจริง
+    actor: บริการภายในหรือ admin
+    trigger: บอตหรือผู้ดูแลส่งข้อมูลเข้า/ออกไม้
+    steps:
+    - ส่ง entry พร้อม symbol และ side
+    - บันทึกสถานะ OPEN
+    - ส่ง exit ตาม exchange_order_id
+    - เปลี่ยนเป็น CLOSED
+    - ดูรายการและสถิติ
+    result: มีสมุดเทรดของคำสั่งจริง
+    exceptions:
+    - ขาด symbol หรือ side → (400)
+    - ไม่มีฐานข้อมูล → (503)
+    details:
+    - list ค่าเริ่มต้น 50 รายการ กรอง status ได้
+    - หน้า grid-trading อ่าน list
+    - 'ฟังก์ชัน Go: JournalEntry, JournalExit, JournalList, JournalStats (ใน trade_handler.go)'
+    rules: []
+    data:
+    - trade_journal (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    api:
+    - POST /api/journal/entry
+    - POST /api/journal/exit
+    - GET /api/journal/list
+    - GET /api/journal/stats
+    code:
+    - backend/internal/adapter/http/trade_handler.go::TradeHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-035
+    name: จดบันทึกการเทรดด้วยมือ
+    actor: ผู้ใช้
+    trigger: เรียก API จดบันทึก
+    steps:
+    - สร้าง แก้ หรือลบบันทึก
+    - เก็บลง journal_entries
+    - อ่านรายการ
+    result: บันทึกส่วนตัวถูกเก็บ
+    exceptions:
+    - แก้หรือลบ id ที่ไม่มี → (404)
+    details:
+    - ตารางไม่แยกตามผู้ใช้
+    - การเขียนต้องเป็น admin
+    - มีคอมโพเนนต์ TradingJournal แต่ไม่มีหน้าไหนใช้
+    - 'ฟังก์ชัน Go: CreateEntry, UpdateEntry, DeleteEntry, GetEntries (ใน journal_handler.go)'
+    rules: []
+    data:
+    - journal_entries (เขียน)
+    screens: []
+    api:
+    - GET /api/journal
+    - POST /api/journal
+    - PUT /api/journal/{id}
+    - DELETE /api/journal/{id}
+    code:
+    - backend/internal/adapter/http/journal_handler.go::JournalHandler
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-036
+    name: ดูสมุดเทรดของบอต grid
+    actor: ผู้ใช้
+    trigger: เปิดหน้า trade-journal
+    steps:
+    - ดึงรายการจาก Python journal
+    - กรองตามสถานะ
+    - ดูสถิติ
+    result: เห็นรายการเข้า/ออกของบอต
+    exceptions: []
+    details:
+    - ค่าเริ่มต้น 50 รายการ
+    rules: []
+    data:
+    - trade journal (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/trade-journal/page.tsx
+    api:
+    - GET /strategy-api/api/journal/entries
+    - GET /api/journal/entries
+    - GET /strategy-api/api/journal/stats
+    - GET /api/journal/stats
+    code:
+    - strategy/infrastructure/api/app.py::journal_entries
+    - strategy/infrastructure/api/app.py::journal_stats
+    tests:
+    - frontend/src/services/strategy-services-auth.test.ts::journal and market-intel reads use the proxy with the
+      session token
+    status: ใช้งานในโค้ด
+- id: M05
+  name: Grid bot เงินจริง (Python)
+  purpose: บอต grid บน Binance TH พร้อมเบรกฉุกเฉินและเกณฑ์ความเสี่ยง
+  flows:
+  - id: FL-037
+    name: รอบทำงานวางคำสั่ง grid
+    actor: ระบบ
+    trigger: ทุก 60 วินาที (บอตถูกเริ่มพร้อมบริการเสมอ)
+    steps:
+    - อ่านราคา Binance TH
+    - ตรวจสภาพตลาดและแนวโน้ม
+    - ซิงก์คำสั่งที่เปิดอยู่
+    - ยกเลิกคำสั่งห่างหรือเก่าเกิน
+    - วาง LIMIT ซื้อและขายผ่าน Go backend
+    result: มีคำสั่ง grid รอบราคา และบันทึกกำไรเมื่อจับคู่ได้
+    exceptions:
+    - ไม่ใช่ mainnet → ไม่ส่งคำสั่ง
+    - เงินไม่พอหรือเหลือต่ำกว่าเงินกันสำรอง → ข้ามฝั่งซื้อ
+    - risk manager halt → ไม่วาง
+    details:
+    - ส่งคำสั่งจริงได้เมื่อ BINANCE_TH_USE_TESTNET=false เท่านั้น (ค่าเริ่มต้น true และ compose production ไม่ได้ตั้งให้
+      strategy)
+    - คู่เงินจาก REAL_SYMBOLS ค่าเริ่มต้น BTCTHB
+    - เพดานรวมค่าเริ่มต้น 80% ของ GRID_CAPITAL_BASE_THB
+    - ระยะช่องเริ่มต้น 1.5% จำนวน 3 ช่อง คำสั่งค้างสูงสุด 10
+    - คำสั่งอายุเกิน 4 ชั่วโมงหรือห่างเกิน 5% ถูกยกเลิก
+    - 'เกี่ยวกับกฎใน SRS: BR-01, BR-03'
+    rules: []
+    data:
+    - Redis real_grid state (เขียน)
+    - trade journal (เขียน)
+    screens: []
+    api:
+    - POST /api/trade/order
+    code:
+    - strategy/app/real_grid_bot.py::_tick
+    - strategy/app/real_grid_bot.py::_place_grid_levels
+    - strategy/app/real_grid_bot.py::_place_grid_order
+    tests:
+    - strategy/tests/test_real_grid_multi_symbol.py::test_global_portfolio_cap_blocks_new_buy
+    - strategy/tests/test_real_grid_risk_per_trade.py::test_buy_over_risk_per_trade_is_blocked
+    - strategy/tests/test_mainnet_default.py::test_mainnet_requires_explicit_opt_in
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-038
+    name: ตัดขาดทุนอัตโนมัติของ grid
+    actor: ระบบ
+    trigger: ราคาต่ำกว่าไม้ที่ซื้อเกินเกณฑ์
+    steps:
+    - ตรวจไม้ที่ถือ
+    - วางคำสั่งขายตัดขาดทุน
+    - ตรวจว่ากระดานรับ
+    - ถ้าราคาไหลต่อ ยกเลิกแล้ววางใหม่ตาม
+    - บันทึกขาดทุนเมื่อจับคู่
+    result: ปิดไม้ที่ขาดทุนเกินเกณฑ์
+    exceptions:
+    - กระดานไม่รับ → ไม่ถือว่าตั้ง stop แล้ว ลองใหม่
+    details:
+    - เกณฑ์เริ่มต้น 3%
+    - ไล่ราคาใหม่เมื่อต่ำกว่า stop เกิน 1%
+    - โหมด buy_only ไม่มี stop loss
+    - ส่งคำสั่งจริงได้เมื่อ BINANCE_TH_USE_TESTNET=false เท่านั้น (ค่าเริ่มต้น true และ compose production ไม่ได้ตั้งให้
+      strategy)
+    rules: []
+    data:
+    - Redis real_grid state (เขียน)
+    screens: []
+    api: []
+    code:
+    - strategy/app/real_grid_bot.py::_check_stop_loss
+    tests:
+    - strategy/tests/test_real_grid_stop_loss_rearm.py::test_confirmed_cancel_by_containment_rearms_stop_loss
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-039
+    name: หยุดซื้อเมื่อตลาดผันผวนหรือขาลง
+    actor: ระบบ
+    trigger: ตรวจทุกรอบ
+    steps:
+    - คำนวณ ATR percentile และเส้นค่าเฉลี่ย
+    - 'ผันผวนต่ำ: บีบช่อง'
+    - 'สูงมาก (extreme): หยุดเทรด'
+    - 'ขาลง (SMA10 < SMA30): ยกเลิกคำสั่งซื้อ'
+    - กลับมาเมื่อสัญญาณหาย
+    result: จำนวนและระยะช่องปรับตามตลาด หรือพักซื้อ
+    exceptions:
+    - ดึงข้อมูลไม่ได้หรือน้อยเกิน → คงสภาพเดิม
+    details:
+    - ต่ำกว่า percentile 25 = low_vol, เกิน 75 = high_vol, เกิน 90 = extreme
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - strategy/app/real_grid_bot.py::_detect_regime
+    - strategy/app/real_grid_bot.py::_handle_bear_market
+    tests:
+    - strategy/tests/test_real_grid_regime.py::test_spike_after_calm_is_extreme
+    - strategy/tests/test_real_grid_regime_orders.py::test_regime_switch_cancels_open_buys_only
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-040
+    name: สรุปรายวันและจัดสรรทุน
+    actor: ระบบ
+    trigger: ครบ 24 ชั่วโมงหรือรอบสรุป
+    steps:
+    - ส่งสรุปกำไรและจำนวนเทรด
+    - เก็บประวัติ 90 วัน
+    - รีเซ็ตตัวนับ
+    - ปรับเกณฑ์ทบต้น
+    - แบ่งขนาดคำสั่งตามผลงานของคู่เงิน
+    result: ผู้รับได้สรุปและบอตปรับขนาดคำสั่ง
+    exceptions:
+    - ไม่ได้ตั้ง webhook → ไม่ส่ง
+    details:
+    - ส่งทาง Telegram หรือ Discord ตามค่าที่ตั้ง
+    - 'ทบต้น: ทุกกำไร 500 บาทเพิ่ม 10% สูงสุด 3 เท่า'
+    - ขนาดตามอันดับ 0.5–1.5 เท่า
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - strategy/app/real_grid_bot.py::_send_comprehensive_digest
+    - strategy/app/real_grid_bot.py::_run_capital_allocation
+    - strategy/app/webhook_notifier.py::send_daily_summary
+    tests:
+    - strategy/tests/test_real_grid_halt.py::test_halted_symbol_skips_daily_rebalance
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-041
+    name: ดูสถานะและผลงาน grid จริง
+    actor: ผู้ใช้
+    trigger: เปิดหน้า grid-trading
+    steps:
+    - ดึงสถานะ ผลงาน คำสั่งค้าง และยอด
+    - แสดงไม้ที่ถือ กำไร และ regime
+    - ดูบันทึกเหตุการณ์ 20 รายการ
+    result: เห็นสถานะบอตจริง
+    exceptions: []
+    details:
+    - ที่ตัวบริการ Python เส้นทางอ่านไม่ต้องใช้ token แต่เข้าจากเว็บต้องเข้าระบบผ่าน proxy
+    rules: []
+    data:
+    - Redis real_grid state (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    api:
+    - GET /strategy-api/api/real-grid/status
+    - GET /api/real-grid/status
+    - GET /strategy-api/api/real-grid/performance
+    - GET /api/real-grid/performance
+    - GET /strategy-api/api/real-grid/notifications
+    - GET /api/real-grid/notifications
+    code:
+    - strategy/infrastructure/api/app.py::real_grid_status
+    - strategy/infrastructure/api/app.py::real_grid_performance
+    - strategy/infrastructure/api/app.py::real_grid_notifications
+    tests:
+    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyReadRoutesOpenToAnyUser(
+    status: ใช้งานในโค้ด
+  - id: FL-042
+    name: แก้ค่า grid
+    actor: admin
+    trigger: บันทึกจากแผง config หน้า grid
+    steps:
+    - อ่านค่าปัจจุบันของคู่เงิน
+    - แก้ระยะช่อง จำนวนช่อง ขนาด
+    - ตรวจค่า
+    - บันทึกและวาง grid ใหม่เมื่อจำเป็น
+    result: ค่าใหม่มีผลในรอบถัดไป
+    exceptions:
+    - ค่าไม่ถูกต้อง → (422)
+    - ไม่มีคู่เงิน → (404)
+    details:
+    - grid_levels ต้องเป็นจำนวนเต็ม ≥1
+    - spacing ต้องเป็นบวกและ min ไม่เกิน max
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    api:
+    - GET /strategy-api/api/real-grid/config/{symbol}
+    - GET /api/real-grid/config/{symbol}
+    - PUT /strategy-api/api/real-grid/config/{symbol}
+    - PUT /api/real-grid/config/{symbol}
+    code:
+    - strategy/infrastructure/api/app.py::real_grid_config_update
+    - strategy/infrastructure/api/app.py::real_grid_config_get
+    - strategy/app/real_grid_bot.py::update_config
+    tests:
+    - strategy/tests/test_route_access_matrix.py::test_real_grid_config_put_reads_json_body
+    status: ใช้งานในโค้ด
+  - id: FL-043
+    name: หยุดฉุกเฉิน (kill switch)
+    actor: admin
+    trigger: กดปุ่ม Kill หรือ risk halt เรียกเอง
+    steps:
+    - ปิดสวิตช์บอต
+    - สั่ง Go bot หยุด
+    - รอคำสั่งที่กำลังส่ง
+    - ยกเลิกคำสั่งเปิดทุกคู่
+    - ยืนยันยอดที่จับคู่แล้ว
+    result: หยุดเทรดจริงและรายงานว่าควบคุมได้ครบไหม
+    exceptions:
+    - ยืนยันไม่ครบ → (503) พร้อมรายการที่ค้าง
+    - คู่เงินที่เทรดบนกระดานอื่นหรือไม่รู้จัก → ถือว่าไม่ครบ
+    details:
+    - กดซ้อนกันใช้งานชุดเดียว
+    - คำสั่งที่ผลไม่ทราบต้องรอ 60 วินาที
+    rules: []
+    data:
+    - Redis (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    - frontend/src/app/[lang]/dashboard/monitoring/page.tsx
+    api:
+    - POST /strategy-api/api/real-grid/kill
+    - POST /api/real-grid/kill
+    code:
+    - strategy/infrastructure/api/app.py::real_grid_kill
+    - strategy/app/real_grid_bot.py::contain
+    - strategy/app/real_grid_bot.py::kill
+    tests:
+    - strategy/tests/test_real_grid_kill.py::test_kill_stops_go_loop_first_then_cancels_every_open_order
+    - strategy/tests/test_real_grid_kill.py::test_kill_endpoint_fails_loudly_when_not_contained
+    status: ใช้งานในโค้ด
+  - id: FL-044
+    name: เปิดเทรดจริงอีกครั้ง
+    actor: admin
+    trigger: กด Enable
+    steps:
+    - ตรวจว่าไม่มี containment ค้าง
+    - ตรวจว่า risk manager ไม่ halt
+    - เปิดสวิตช์
+    - ล้างสถานะ halted ของแต่ละคู่
+    result: บอตกลับมาวางคำสั่ง
+    exceptions:
+    - risk halt หรือ containment ค้าง → (409)
+    details:
+    - การเปิดไม่ล้าง risk halt ต้อง reset ก่อน
+    - ส่งคำสั่งจริงได้เมื่อ BINANCE_TH_USE_TESTNET=false เท่านั้น (ค่าเริ่มต้น true และ compose production ไม่ได้ตั้งให้
+      strategy)
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    - frontend/src/app/[lang]/dashboard/monitoring/page.tsx
+    api:
+    - POST /strategy-api/api/real-grid/enable
+    - POST /api/real-grid/enable
+    code:
+    - strategy/infrastructure/api/app.py::real_grid_enable
+    - strategy/app/real_grid_bot.py::enable
+    tests:
+    - strategy/tests/test_real_grid_kill.py::test_enable_refuses_while_risk_manager_halted
+    - strategy/tests/test_real_grid_kill.py::test_enable_endpoint_is_409_while_risk_halted
+    status: ใช้งานในโค้ด
+  - id: FL-045
+    name: รีเซ็ต risk halt
+    actor: admin
+    trigger: กดรีเซ็ตในหน้า grid
+    steps:
+    - เรียก reset
+    - ล้าง halted และตัวนับแพ้ติดกัน
+    - บันทึกเหตุการณ์
+    - ตอบว่าต้อง enable ต่อ
+    result: ปลด halt แต่ยังไม่เริ่มเทรด
+    exceptions:
+    - ไม่มี token บริการ → (401)
+    details:
+    - 'เกี่ยวกับกฎใน SRS: BR-02'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    api:
+    - POST /strategy-api/api/risk/reset
+    - POST /api/risk/reset
+    code:
+    - strategy/infrastructure/api/app.py::risk_reset
+    - strategy/app/risk_manager.py::reset_kill_switch
+    tests:
+    - strategy/tests/test_real_grid_kill.py::test_reset_kill_switch_does_not_restart_trading
+    - strategy/tests/test_safety_reset_auth.py::test_kill_switch_reset_rejects_missing_token
+    status: ใช้งานในโค้ด
+  - id: FL-046
+    name: risk manager สั่งหยุดเอง
+    actor: ระบบ
+    trigger: ก่อนวางคำสั่งพบว่าเกินเกณฑ์
+    steps:
+    - ตรวจขาดทุนวัน แพ้ติดกัน drawdown ขนาดคำสั่ง
+    - ตั้ง halted พร้อมเหตุผล
+    - ปิดบอต grid จริง
+    - เริ่ม containment
+    result: หยุดเทรดจนกว่าคนจะ reset
+    exceptions:
+    - คำสั่งเกินขนาดหรือเกินสัดส่วนความเสี่ยง → ปฏิเสธคำสั่งนั้นโดยไม่ halt
+    details:
+    - 'ค่าเริ่มต้น: ขาดทุนวันละ 100 บาท, drawdown 5%, แพ้ติดกัน 5, คำสั่งละไม่เกิน 200 บาท, เสี่ยง 1% ต่อไม้, คำสั่งค้าง
+      10'
+    - ขึ้นวันใหม่ไม่ล้าง halt
+    - 'เกี่ยวกับกฎใน SRS: BR-03'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - strategy/app/risk_manager.py::check_order_allowed
+    - strategy/app/risk_manager.py::_halt
+    tests:
+    - strategy/tests/test_kill_switch.py::test_daily_loss_triggers_kill_switch
+    - strategy/tests/test_real_grid_halt.py::test_risk_manager_daily_reset_preserves_halt
+    - strategy/tests/test_real_grid_kill.py::test_risk_halt_triggers_containment
+    status: ใช้งานในโค้ด
+  - id: FL-047
+    name: กู้บอตที่ค้าง
+    actor: admin
+    trigger: เรียก restart
+    steps:
+    - ล้างเวลา tick ล่าสุด
+    - ซิงก์คำสั่งเปิดของทุกคู่
+    - ตอบผล
+    result: บอตกลับมาทำงานต่อ
+    exceptions:
+    - ซิงก์ล้มเหลว → ตอบว่าไม่สำเร็จ
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api:
+    - POST /strategy-api/api/real-grid/restart
+    - POST /api/real-grid/restart
+    code:
+    - strategy/infrastructure/api/app.py::real_grid_restart
+    - strategy/app/real_grid_bot.py::force_restart
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-048
+    name: ตรวจความพร้อมก่อนใช้เงินจริง (preflight)
+    actor: ผู้ดูแล
+    trigger: เรียก API หรือรันสคริปต์
+    steps:
+    - อ่านกติกาและราคาจากกระดาน
+    - ตรวจมูลค่าขั้นต่ำ
+    - ตรวจตัวติดขัดจากความเสี่ยง
+    - คืนรายงาน
+    result: รู้ว่าคู่ไหนพร้อม ไม่มีการส่งคำสั่ง
+    exceptions:
+    - ไม่ผ่าน → ระบุ blocker
+    details:
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /strategy-api/api/real-grid/preflight
+    - GET /api/real-grid/preflight
+    code:
+    - strategy/infrastructure/api/app.py::real_grid_preflight
+    - strategy/app/real_grid_preflight.py::run_preflight
+    tests:
+    - strategy/tests/test_real_grid_multi_symbol.py::test_preflight_reports_exchange_and_risk_blockers
+    status: ใช้งานในโค้ด
+  - id: FL-049
+    name: ทดสอบย้อนหลังแบบ grid
+    actor: admin
+    trigger: กดรัน sweep ในหน้า grid หรือเรียก API
+    steps:
+    - เลือกคู่เงินและช่วงเวลา
+    - ดึงแท่งราคา
+    - จำลองรวมค่าธรรมเนียม
+    - เทียบหลายค่าหรือ walk-forward
+    - แสดงผล
+    result: เห็นผลจำลองของค่าต่างๆ
+    exceptions:
+    - ดึงราคาไม่ได้ → error
+    details:
+    - ค่าเริ่มต้น 30 วัน แท่ง 1 ชม. ช่อง 1.5% 2 ช่อง
+    - compare 11 ชุด
+    - walk-forward 3 ช่วง
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/grid-trading/page.tsx
+    - frontend/src/app/[lang]/dashboard/backtest/page.tsx
+    api:
+    - POST /strategy-api/api/backtest/run
+    - POST /api/backtest/run
+    - POST /strategy-api/api/backtest/sweep
+    - POST /api/backtest/sweep
+    - POST /strategy-api/api/backtest/compare
+    - POST /api/backtest/compare
+    - POST /strategy-api/api/backtest/walk-forward
+    - POST /api/backtest/walk-forward
+    code:
+    - strategy/infrastructure/api/app.py::run_grid_backtest
+    - strategy/infrastructure/api/app.py::run_parameter_sweep_endpoint
+    - strategy/infrastructure/api/app.py::compare_strategies
+    - strategy/infrastructure/api/app.py::walk_forward_tuning
+    tests:
+    - strategy/tests/test_grid_backtester.py::test_fees_on_both_sides_are_reflected_in_net_pnl
+    status: ใช้งานในโค้ด
+- id: M06
+  name: ความเสี่ยงและเทรดจำลอง
+  purpose: ตั้งเกณฑ์ความเสี่ยงและลองเทรดโดยไม่ใช้เงินจริง
+  flows:
+  - id: FL-050
+    name: ตั้งค่าและดูเกณฑ์ความเสี่ยง (Go)
+    actor: admin
+    trigger: เปิดหน้า risk-management
+    steps:
+    - ดึง config และ metrics
+    - แก้ค่า
+    - บันทึก
+    - โหลดใหม่
+    result: เกณฑ์ใหม่มีผลกับการตรวจคำสั่ง
+    exceptions:
+    - ค่าไม่ถูกต้อง → (400)
+    details:
+    - เก็บในหน่วยความจำ หายเมื่อ restart
+    - แยกจาก risk manager ของ Python
+    - 'ฟังก์ชัน Go: RegisterRoutes, NewRiskManager (ใน feature_handler.go, risk_manager.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-03'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/risk-management/page.tsx
+    api:
+    - GET /api/risk/config
+    - POST /api/risk/config
+    - GET /api/risk/metrics
+    code:
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    - backend/internal/domain/service/risk_manager.go::RiskManager
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-051
+    name: ตรวจว่าคำสั่งผ่านเกณฑ์เสี่ยงไหม
+    actor: ผู้ใช้
+    trigger: กดตรวจในหน้า risk-management
+    steps:
+    - กรอกคู่เงิน จำนวน ราคา
+    - ตรวจขาดทุนวัน drawdown ขนาด จำนวน position และเวลาพัก
+    - คืน approved พร้อมเหตุผล
+    result: รู้ว่าผ่านหรือไม่ โดยไม่ส่งคำสั่ง
+    exceptions:
+    - ไม่ผ่าน → approved=false พร้อม reasons
+    details:
+    - ไม่พบว่าการส่งคำสั่งจริงของ Go เรียกตัวตรวจนี้บังคับ
+    - 'ฟังก์ชัน Go: CheckTradeApproval (ใน risk_manager.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/risk-management/page.tsx
+    api:
+    - POST /api/risk/check
+    code:
+    - backend/internal/domain/service/risk_manager.go::RiskManager
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-052
+    name: ส่งคำสั่งจำลอง (paper)
+    actor: ผู้ใช้
+    trigger: ส่งคำสั่งจากหน้า paper-trading
+    steps:
+    - เลือก BUY/SELL จำนวน ราคา
+    - คิดค่าธรรมเนียม 0.1%
+    - ตรวจเงินหรือของพอไหม
+    - บันทึกพอร์ตจำลอง
+    - แสดงผล
+    result: พอร์ตจำลองเปลี่ยน (201 ที่ Go)
+    exceptions:
+    - หน้าจอเรียก /strategy-api/api/paper/* ซึ่งบริการ Python ไม่มี → (404) จึงใช้จากหน้านี้ไม่ได้
+    - เงินหรือของไม่พอ → (400)
+    details:
+    - ทางที่ใช้ได้คือ /api/paper/* ของ Go
+    - เงินจำลองเริ่มต้นในโค้ด เก็บลง PostgreSQL
+    - การเขียนต้อง admin หรือ service token
+    - 'ฟังก์ชัน Go: PlaceOrder, RegisterRoutes (ใน paper_engine.go, feature_handler.go)'
+    rules: []
+    data:
+    - paper portfolio/orders (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/paper-trading/page.tsx
+    api:
+    - POST /api/paper/order
+    - POST /api/paper/cancel
+    code:
+    - backend/internal/domain/service/paper_engine.go::PaperEngine
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    tests:
+    - backend/internal/domain/service/paper_engine_fill_test.go::func TestPaperPendingBuyCannotOverspend(
+    - backend/internal/domain/service/paper_engine_fill_test.go::func TestPaperMarketableLimitFillsAtMarket(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-053
+    name: ดูพอร์ตและประวัติจำลอง
+    actor: ผู้ใช้
+    trigger: เปิดหน้า paper-trading หรือ system
+    steps:
+    - ดึงพอร์ต คำสั่งค้าง ประวัติ และ snapshot
+    - คำนวณมูลค่าตามราคาล่าสุด
+    - แสดง
+    result: เห็นผลการเทรดจำลอง
+    exceptions:
+    - หน้า paper-trading เรียกผ่าน proxy → (404)
+    - api.getPaperPortfolio ไม่ส่ง token → (401) หน้า backtest และ system จึงว่าง
+    details:
+    - snapshot สูงสุด 200 รายการ
+    - 'ฟังก์ชัน Go: GetPortfolio, RegisterRoutes (ใน paper_engine.go, feature_handler.go)'
+    rules: []
+    data:
+    - paper portfolio (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/paper-trading/page.tsx
+    api:
+    - GET /api/paper/portfolio
+    - GET /api/paper/orders
+    - GET /api/paper/history
+    - GET /api/paper/snapshots
+    code:
+    - backend/internal/domain/service/paper_engine.go::PaperEngine
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-054
+    name: รีเซ็ตและเตรียมพอร์ตจำลอง
+    actor: admin หรือบริการ
+    trigger: เรียก reset, seed หรือ update-price
+    steps:
+    - reset ล้างพอร์ต
+    - seed ใส่ของตั้งต้น
+    - update-price ดันราคาเพื่อให้คำสั่ง limit จับคู่
+    result: พอร์ตจำลองอยู่ในสถานะที่ต้องการ
+    exceptions:
+    - 'seed: จำนวนหรือราคา ≤0 → (400)'
+    details:
+    - backend อัปเดตราคา paper เองทุก 10 วินาที
+    - 'ฟังก์ชัน Go: Reset, RegisterRoutes (ใน paper_engine.go, feature_handler.go)'
+    rules: []
+    data:
+    - paper portfolio (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/paper-trading/page.tsx
+    api:
+    - POST /api/paper/reset
+    - POST /api/paper/seed
+    - POST /api/paper/update-price
+    code:
+    - backend/internal/domain/service/paper_engine.go::PaperEngine
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-055
+    name: บอต grid จำลอง BTCTHB
+    actor: ระบบ
+    trigger: เริ่มพร้อมบริการ strategy ทุก 60 วินาที
+    steps:
+    - อ่านราคา
+    - จำลองซื้อขายตามช่อง
+    - บันทึกกำไรขาดทุนจำลอง
+    result: มีหลักฐานผล grid โดยไม่ใช้เงิน
+    exceptions:
+    - ตั้ง DISABLE_PAPER_BOT=true → ไม่เริ่ม
+    details:
+    - compose production ตั้ง DISABLE_PAPER_BOT=true เป็นค่าเริ่มต้น
+    - 'ค่าเริ่มต้น: BTCTHB คู่เดียว ระยะช่อง 2% 2 ช่อง เพดานมูลค่า 3000 บาท'
+    - ช่องต่ำสุด 0.5% ตามตัวตรวจความปลอดภัย
+    rules: []
+    data:
+    - Redis (เขียน)
+    screens: []
+    api:
+    - GET /strategy-api/api/grid/status
+    - GET /api/grid/status
+    code:
+    - strategy/app/grid_bot.py::get_grid_bot
+    tests:
+    - strategy/tests/test_grid_safety.py::test_exposure_exceeds_cap
+    - strategy/tests/test_grid_sync.py::test_sync_moves_filled_buys_out_of_active_book
+    status: ปิดไว้ / รอเงื่อนไข
+- id: M07
+  name: DCA ปรับพอร์ต และลอกกลยุทธ์
+  purpose: บอตซื้อถัวเฉลี่ย ปรับสัดส่วน และติดตามกลยุทธ์ของคนอื่น
+  flows:
+  - id: FL-056
+    name: สร้างและดูบอต DCA
+    actor: ผู้ใช้
+    trigger: กรอกฟอร์มในหน้า dca
+    steps:
+    - กรอกคู่เงิน เงินต่อครั้ง และช่วงเวลา
+    - ตรวจค่า
+    - บันทึกบอตของผู้ใช้
+    - แสดงรายการ
+    result: มีบอต DCA ในรายการ
+    exceptions:
+    - symbol ว่าง เงินหรือช่วงเวลา ≤0 → (400)
+    details:
+    - เห็นเฉพาะบอตของตัวเอง
+    - 'ฟังก์ชัน Go: CreateBot, GetBots (ใน dca_handler.go)'
+    rules: []
+    data:
+    - dca_bots (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/dca/page.tsx
+    api:
+    - POST /api/dca/bots
+    - GET /api/dca/bots
+    code:
+    - backend/internal/adapter/http/dca_handler.go::DCABotHandler
+    tests:
+    - backend/internal/adapter/http/dca_auth_test.go::func TestDCABotOwnership(
+    status: ใช้งานในโค้ด
+  - id: FL-057
+    name: เริ่ม หยุด ลบ และดูคำสั่งของบอต DCA
+    actor: ผู้ใช้
+    trigger: กดปุ่มบนการ์ดบอต
+    steps:
+    - เลือกบอต
+    - เรียก start/stop/delete/orders
+    - ตรวจความเป็นเจ้าของ
+    - ทำตามคำสั่ง
+    result: ตั้งใจให้สถานะบอตเปลี่ยน แต่เส้นทางเข้าไม่ถึง
+    exceptions:
+    - RegisterRoutes ลงทะเบียนเฉพาะ /api/dca/bots ไม่มี / ท้าย → เส้นทางที่มี id ได้ (404)
+    details:
+    - บอตสถานะ completed เริ่มใหม่ไม่ได้
+    - 'ฟังก์ชัน Go: RegisterRoutes, StartBot, StopBot, DeleteBot, GetBotOrders (ใน dca_handler.go)'
+    rules: []
+    data:
+    - dca_bots (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/dca/page.tsx
+    api:
+    - GET /api/dca/bots/{id}
+    - POST /api/dca/bots/{id}/start
+    - POST /api/dca/bots/{id}/stop
+    - DELETE /api/dca/bots/{id}
+    - GET /api/dca/bots/{id}/orders
+    code:
+    - backend/internal/adapter/http/dca_handler.go::DCABotHandler
+    tests:
+    - backend/internal/adapter/http/dca_auth_test.go::func TestDCABotOwnership(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-058
+    name: รอบซื้อของบอต DCA
+    actor: ระบบ
+    trigger: ทุก interval_minutes ของบอตที่ running (โหลดกลับตอน backend เริ่ม)
+    steps:
+    - อ่านราคา Binance
+    - ตรวจ take profit
+    - 'ไม่มีของ: ซื้อไม้แรก'
+    - 'ราคาลงถึงเกณฑ์: ซื้อเพิ่ม'
+    - บันทึก dca_orders เป็น FILLED
+    result: ประวัติซื้อจำลองถูกเก็บ
+    exceptions:
+    - อ่านราคาไม่ได้ → ข้ามรอบ
+    details:
+    - ไม่ส่งคำสั่งไปกระดาน เป็นการจำลองในฐานข้อมูล
+    - ซื้อเพิ่มเมื่อลง ≥ price_deviation_percent และยังไม่ครบ max_safety_orders
+    - ปุ่มเริ่มจากหน้าเว็บเข้าไม่ถึง จึงมีรอบนี้เฉพาะบอตที่สถานะ running อยู่แล้ว
+    - 'ฟังก์ชัน Go: executeTick (ใน dca_service.go)'
+    rules: []
+    data:
+    - dca_orders (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/dca_service.go::DCABotService
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-059
+    name: ตั้งสัดส่วนเป้าหมายของพอร์ต
+    actor: ผู้ใช้
+    trigger: บันทึกในหน้า rebalancing
+    steps:
+    - กรอกเหรียญและเปอร์เซ็นต์
+    - ตรวจแต่ละค่า 0–100
+    - ตรวจผลรวมเท่ากับ 100
+    - บันทึก
+    result: เป้าหมายถูกเก็บ
+    exceptions:
+    - ผลรวมไม่ใช่ 100 → (400)
+    details:
+    - 'ฟังก์ชัน Go: SetTargets, GetTargets (ใน rebalancing_handler.go)'
+    rules: []
+    data:
+    - rebalance targets (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/rebalancing/page.tsx
+    api:
+    - GET /api/rebalance/targets
+    - POST /api/rebalance/targets
+    code:
+    - backend/internal/adapter/http/rebalancing_handler.go::RebalancingHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-060
+    name: วิเคราะห์ส่วนต่างจากเป้าหมาย
+    actor: ผู้ใช้
+    trigger: กดวิเคราะห์
+    steps:
+    - อ่านเป้าหมาย
+    - อ่านยอดจากประวัติ
+    - คำนวณส่วนต่าง
+    - เสนอรายการซื้อขาย
+    result: เห็นว่าต้องปรับอะไร
+    exceptions:
+    - ยังไม่ตั้งเป้า → no rebalance targets configured
+    details:
+    - 'ฟังก์ชัน Go: AnalyzePortfolio (ใน rebalancing_handler.go)'
+    rules: []
+    data:
+    - balance history (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/rebalancing/page.tsx
+    api:
+    - GET /api/rebalance/analyze
+    code:
+    - backend/internal/adapter/http/rebalancing_handler.go::RebalancingHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-061
+    name: สั่งปรับพอร์ต
+    actor: ผู้ใช้
+    trigger: กดยืนยันปรับ
+    steps:
+    - วิเคราะห์
+    - สร้างรายการ
+    - บันทึกประวัติ COMPLETED
+    - ดูประวัติ
+    result: มีประวัติว่าปรับแล้ว แต่ไม่มีคำสั่งจริง
+    exceptions:
+    - วิเคราะห์ไม่ได้ → error
+    details:
+    - การซื้อขายถูกจำลอง (คอมเมนต์ในโค้ดระบุ) สถานะ COMPLETED จึงไม่ได้แปลว่าเทรดแล้ว
+    - 'ฟังก์ชัน Go: ExecuteRebalance, GetRebalanceHistory (ใน rebalancing_handler.go)'
+    rules: []
+    data:
+    - rebalance history (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/rebalancing/page.tsx
+    api:
+    - POST /api/rebalance/execute
+    - GET /api/rebalance/history
+    code:
+    - backend/internal/adapter/http/rebalancing_handler.go::RebalancingHandler
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-062
+    name: สร้างกลยุทธ์ให้คนอื่นลอก
+    actor: ผู้ใช้
+    trigger: ส่งฟอร์มในหน้า copy-trading
+    steps:
+    - กรอกชื่อ ประเภท ค่ากลยุทธ์ และเปิดเผยหรือไม่
+    - ตรวจค่า
+    - บันทึก
+    - แสดงในรายการของฉัน
+    result: กลยุทธ์ถูกเก็บ
+    exceptions:
+    - ชื่อยาวเกิน 100 หรือประเภทไม่รองรับ → (400)
+    - GET ที่เส้นทางสร้าง → use /my (405)
+    details:
+    - 'ประเภท: rsi, ema_cross, macd, dca'
+    - 'ฟังก์ชัน Go: CreateStrategy, GetMyStrategies (ใน copy_trading_handler.go)'
+    rules: []
+    data:
+    - copy strategies (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/copy-trading/page.tsx
+    api:
+    - POST /api/copy/strategies
+    - GET /api/copy/strategies/my
+    code:
+    - backend/internal/adapter/http/copy_trading_handler.go::CopyTradingHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-063
+    name: ดูอันดับกลยุทธ์
+    actor: ผู้ใช้
+    trigger: เปิดแท็บ leaderboard
+    steps:
+    - ดึงกลยุทธ์ที่เปิดเผย
+    - เรียงตามผล
+    - แสดง
+    result: เลือกกลยุทธ์ได้
+    exceptions: []
+    details:
+    - 'ฟังก์ชัน Go: GetLeaderboard (ใน copy_trading_handler.go)'
+    rules: []
+    data:
+    - copy strategies (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/copy-trading/page.tsx
+    api:
+    - GET /api/copy/leaderboard
+    code:
+    - backend/internal/adapter/http/copy_trading_handler.go::CopyTradingHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-064
+    name: เริ่มและเลิกลอกกลยุทธ์
+    actor: ผู้ใช้
+    trigger: กด Copy หรือหยุด
+    steps:
+    - เลือกกลยุทธ์และสัดส่วนเงิน
+    - ตรวจสิทธิ์
+    - บันทึกความสัมพันธ์
+    - ดูรายการที่ลอก
+    - หยุดเมื่อต้องการ
+    result: มีรายการติดตาม
+    exceptions:
+    - ลอกของตัวเอง กลยุทธ์ไม่เปิดเผย หรือลอกซ้ำ → (400)
+    - สัดส่วนนอก 0–100 → (400)
+    details:
+    - ไม่พบโค้ดที่เรียก PublishTrade จึงไม่มีการลอกคำสั่งจริง
+    - เส้นทาง /copied/{id}/trades และ DELETE /copy/{id} เข้าไม่ถึง
+    - 'ฟังก์ชัน Go: StartCopying, StopCopying, GetMyCopied (ใน copy_trading_handler.go)'
+    rules: []
+    data:
+    - copy relationships (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/copy-trading/page.tsx
+    api:
+    - POST /api/copy/copy
+    - DELETE /api/copy/copy
+    - GET /api/copy/copied
+    code:
+    - backend/internal/adapter/http/copy_trading_handler.go::CopyTradingHandler
+    tests: []
+    status: ใช้งานในโค้ด
+- id: M08
+  name: บอตจำลองตลาดอื่น (Python)
+  purpose: บอตวิจัยแบบกระดาษ ส่วนใหญ่ปิดไว้
+  flows:
+  - id: FL-065
+    name: รอบสแกนของบอต Polymarket กระดาษ
+    actor: ระบบ
+    trigger: ทุก 120 วินาทีเมื่อบอตถูกเริ่ม
+    steps:
+    - สแกนตลาด
+    - ให้คะแนนสัญญาณ
+    - คำนวณขนาดไม้
+    - เปิด/ปิดสถานะจำลอง
+    - ตรวจ kill switch
+    result: บันทึกไม้จำลองและผล
+    exceptions:
+    - ขาดทุนวันถึงเกณฑ์ drawdown 5% แพ้ติดกัน หรือ API ล้ม 3 ครั้ง → kill switch หยุด
+    details:
+    - คำสั่งเริ่มบอตใน lifespan ของ app.py ถูกคอมเมนต์ไว้ ต้องเปิดบรรทัดนั้นก่อน
+    - position สูงสุดค่าเริ่มต้น 8
+    - ขนาดไม้ไม่เกิน 10% ของทุนจำลอง
+    - 'เกี่ยวกับกฎใน SRS: BR-03, BR-04'
+    rules: []
+    data:
+    - Redis poly_paper:state (เขียน)
+    screens: []
+    api: []
+    code:
+    - strategy/app/polymarket/paper_bot.py::_scan_and_trade
+    - strategy/app/polymarket/paper_bot.py::_trigger_kill_switch
+    tests:
+    - strategy/tests/test_kill_switch.py::test_scan_blocked_by_kill_switch
+    - strategy/tests/test_paper_mtm_drawdown.py::test_open_losses_count_and_can_trigger_the_kill_switch
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-066
+    name: ดูผลบอต Polymarket
+    actor: ผู้ใช้
+    trigger: เปิดหน้า polymarket
+    steps:
+    - ดึงสถานะ position เทรด ผลงาน แจ้งเตือน สัญญาณ
+    - แสดง
+    result: เห็นข้อมูลที่เก็บไว้
+    exceptions: []
+    details:
+    - บอตไม่ถูกเริ่ม ข้อมูลจึงมีเฉพาะที่ค้างใน Redis
+    rules: []
+    data:
+    - Redis poly_paper (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/polymarket/page.tsx
+    api:
+    - GET /strategy-api/api/poly-paper/status
+    - GET /api/poly-paper/status
+    - GET /strategy-api/api/poly-paper/positions
+    - GET /api/poly-paper/positions
+    - GET /strategy-api/api/poly-paper/trades
+    - GET /api/poly-paper/trades
+    - GET /strategy-api/api/poly-paper/performance
+    - GET /api/poly-paper/performance
+    - GET /strategy-api/api/poly-paper/notifications
+    - GET /api/poly-paper/notifications
+    - GET /strategy-api/api/poly-paper/signals
+    - GET /api/poly-paper/signals
+    code:
+    - strategy/infrastructure/api/app.py::poly_paper_status
+    - strategy/infrastructure/api/app.py::poly_paper_positions
+    - strategy/infrastructure/api/app.py::poly_paper_trades
+    - strategy/infrastructure/api/app.py::poly_paper_performance
+    - strategy/infrastructure/api/app.py::poly_paper_notifications
+    - strategy/infrastructure/api/app.py::poly_paper_signals
+    tests:
+    - strategy/tests/test_paper_state.py::test_status_and_performance_overlay_use_persisted_values
+    status: ใช้งานในโค้ด
+  - id: FL-067
+    name: รีเซ็ต kill switch ของ Polymarket
+    actor: admin
+    trigger: เรียก API
+    steps:
+    - ส่งคำขอ
+    - ตรวจว่าบอตทำงาน
+    - ล้าง kill switch
+    result: ตอนนี้ได้ error เพราะบอตไม่ถูกเริ่ม
+    exceptions:
+    - บอตไม่ถูกเริ่ม → (409)
+    details:
+    - คำสั่งเริ่มบอตใน lifespan ของ app.py ถูกคอมเมนต์ไว้ ต้องเปิดบรรทัดนั้นก่อน
+    - 'เกี่ยวกับกฎใน SRS: BR-02'
+    rules: []
+    data: []
+    screens: []
+    api:
+    - POST /strategy-api/api/poly-paper/reset-kill-switch
+    - POST /api/poly-paper/reset-kill-switch
+    code:
+    - strategy/infrastructure/api/app.py::poly_paper_reset_kill_switch
+    tests:
+    - strategy/tests/test_safety_reset_auth.py::test_kill_switch_reset_rejects_missing_token
+    - strategy/tests/test_safety_reset_auth.py::test_kill_switch_reset_accepts_valid_token
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-068
+    name: ค้นดูตลาด Polymarket
+    actor: ผู้ใช้
+    trigger: เรียก API ค้นตลาด
+    steps:
+    - ดึง events, markets, tags
+    - ค้นหา
+    - ดู orderbook และราคา ย้อนหลัง
+    - ดูโอกาสและสรุป
+    result: ได้ข้อมูลตลาดแบบอ่านอย่างเดียว
+    exceptions:
+    - ต้นทางไม่ตอบ → error
+    details:
+    - proxy ของ Go ไม่อนุญาต /api/polymarket/* จากเว็บ (404) เรียกได้เฉพาะภายในบริการ
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /api/polymarket/events
+    - GET /api/polymarket/markets
+    - GET /api/polymarket/search
+    - GET /api/polymarket/opportunities
+    - GET /api/polymarket/summary
+    - GET /api/polymarket/tags
+    - GET /api/polymarket/orderbook/{token_id}
+    - GET /api/polymarket/price-history/{token_id}
+    code:
+    - strategy/infrastructure/api/app.py::polymarket_events
+    - strategy/infrastructure/api/app.py::polymarket_markets
+    - strategy/infrastructure/api/app.py::polymarket_search
+    - strategy/infrastructure/api/app.py::polymarket_opportunities
+    - strategy/infrastructure/api/app.py::polymarket_summary
+    - strategy/infrastructure/api/app.py::polymarket_tags
+    - strategy/infrastructure/api/app.py::polymarket_orderbook
+    - strategy/infrastructure/api/app.py::polymarket_price_history
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-069
+    name: สแกนส่วนต่างราคาแบบกระดาษ
+    actor: ระบบ
+    trigger: ทุก 30 วินาทีเมื่อบอตถูกเริ่ม
+    steps:
+    - อ่านราคา 3 กระดาน
+    - หักค่าธรรมเนียมไปกลับ 0.2%
+    - ส่วนต่างถึง 0.3% บันทึกไม้จำลอง
+    result: สถิติโอกาส arbitrage
+    exceptions: []
+    details:
+    - คำสั่งเริ่มบอตใน lifespan ของ app.py ถูกคอมเมนต์ไว้ ต้องเปิดบรรทัดนั้นก่อน
+    rules: []
+    data:
+    - Redis arbitrage_paper:state (เขียน)
+    screens: []
+    api: []
+    code:
+    - strategy/app/arbitrage_paper_bot.py::get_arb_paper_bot
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-070
+    name: ดูและรีเซ็ตผล arbitrage กระดาษ
+    actor: ผู้ใช้ (รีเซ็ตต้อง admin)
+    trigger: เปิดหน้า arbitrage
+    steps:
+    - ดึงสถานะ
+    - แสดงโอกาสและกำไรจำลอง
+    - กดรีเซ็ต
+    - ล้างสถานะ
+    result: เห็นผลหรือเริ่มนับใหม่
+    exceptions:
+    - ไม่ใช่ admin กดรีเซ็ต → (403)
+    details:
+    - ตัวสแกนไม่ถูกเริ่ม ตัวเลขจึงไม่เดินเอง
+    rules: []
+    data:
+    - Redis (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/arbitrage/page.tsx
+    api:
+    - GET /strategy-api/api/arb-paper/status
+    - GET /api/arb-paper/status
+    - POST /strategy-api/api/arb-paper/reset
+    - POST /api/arb-paper/reset
+    code:
+    - strategy/infrastructure/api/app.py::arb_paper_status
+    - strategy/infrastructure/api/app.py::arb_paper_reset
+    tests:
+    - strategy/tests/test_safety_reset_auth.py::test_arb_paper_reset_requires_token_when_configured
+    status: ใช้งานในโค้ด
+  - id: FL-071
+    name: บอต DCA และ Trend ของ Python
+    actor: ระบบ
+    trigger: ถูกเริ่มพร้อมบริการ (ตอนนี้ไม่ถูกเริ่ม)
+    steps:
+    - อ่านราคา
+    - ตัดสินซื้อ
+    - บันทึกสถานะใน Redis
+    - เปิดให้อ่านสถานะ
+    result: มีสถานะจำลองให้หน้าเงินรวมอ่าน
+    exceptions: []
+    details:
+    - คำสั่งเริ่มบอตใน lifespan ของ app.py ถูกคอมเมนต์ไว้ ต้องเปิดบรรทัดนั้นก่อน
+    rules: []
+    data:
+    - Redis dca_bot, trend_bot (เขียน)
+    screens: []
+    api:
+    - GET /api/dca/status
+    - GET /api/trend/status
+    code:
+    - strategy/infrastructure/api/app.py::dca_status
+    - strategy/infrastructure/api/app.py::trend_status
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-072
+    name: บอต futures กระดาษและตรวจความพร้อม
+    actor: ระบบ
+    trigger: ตั้ง FUTURES_ENABLED=true
+    steps:
+    - ตรวจการตั้งค่า
+    - ดึงข้อมูลตลาด
+    - คำนวณขนาดไม้ตามเพดาน
+    - จำลองเทรด
+    - เปิดสถานะและ preflight
+    result: สถานะจำลองของ futures
+    exceptions:
+    - ตั้งโหมด mainnet → ถูกปฏิเสธ
+    - leverage เกินเพดาน → ถูกปฏิเสธ
+    details:
+    - ค่าเริ่มต้น FUTURES_ENABLED=false
+    - proxy ไม่อนุญาต /api/futures/* จากเว็บ
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /api/futures/status
+    - GET /api/futures/preflight
+    code:
+    - strategy/infrastructure/api/app.py::futures_status
+    - strategy/infrastructure/api/app.py::futures_preflight
+    tests:
+    - strategy/tests/test_futures_safety.py::test_mainnet_execution_mode_is_refused
+    status: ปิดไว้ / รอเงื่อนไข
+- id: M09
+  name: DEX กระเป๋า และกระดานเทรด
+  purpose: จัดการกระเป๋าบนเชน สลับเหรียญ สภาพคล่อง และคีย์กระดาน
+  flows:
+  - id: FL-073
+    name: สร้างหรือนำเข้ากระเป๋า
+    actor: ผู้ใช้
+    trigger: กดในหน้า dex
+    steps:
+    - เลือกสร้างใหม่หรือนำเข้า
+    - เข้ารหัสกุญแจด้วย AES-GCM
+    - บันทึก
+    - แสดงในรายการ
+    - เลือกกระเป๋าใช้งาน
+    result: มีกระเป๋าพร้อมใช้
+    exceptions:
+    - เปิด DEX แต่ไม่มีคีย์เข้ารหัสที่ใช้ได้ → backend ไม่เริ่ม
+    details:
+    - กุญแจเก็บแบบเข้ารหัสใน dex_wallets
+    - คีย์เข้ารหัสมาจาก env
+    - 'ฟังก์ชัน Go: CreateWallet, ImportWallet, GetWallets, LoadWallet (ใน dex_handler.go)'
+    rules: []
+    data:
+    - dex_wallets (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - POST /api/dex/wallets/create
+    - POST /api/dex/wallets/import
+    - GET /api/dex/wallets
+    - POST /api/dex/wallets/load
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    - frontend/src/components/dex/DexWallet.tsx::DexWallet
+    tests:
+    - backend/internal/domain/service/wallet_key_test.go::func TestDexWalletKeyMissingFailsClosed(
+    - backend/internal/domain/service/wallet_key_test.go::func TestDexWalletKeyComesFromEnv(
+    status: ใช้งานในโค้ด
+  - id: FL-074
+    name: ส่งออกกุญแจกระเป๋า
+    actor: ผู้ใช้
+    trigger: เรียกส่งออก
+    steps:
+    - ตรวจความเป็นเจ้าของ
+    - ถอดรหัส
+    - ส่งกลับให้เจ้าของ
+    result: เจ้าของได้กุญแจของตัวเอง
+    exceptions:
+    - ไม่พบกระเป๋า → error
+    details:
+    - เป็นข้อมูลลับสูง ส่งกลับในคำตอบ API
+    - 'ฟังก์ชัน Go: ExportWallet (ใน dex_handler.go)'
+    rules: []
+    data:
+    - dex_wallets (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - POST /api/dex/wallets/export
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-075
+    name: ดูยอดและข้อมูลโทเคน
+    actor: ผู้ใช้
+    trigger: เลือกกระเป๋าหรือใส่ที่อยู่โทเคน
+    steps:
+    - อ่านเชนที่เลือก
+    - ดึงยอด
+    - ดึงข้อมูลโทเคนและ allowance
+    result: เห็นยอดและข้อมูลโทเคน
+    exceptions:
+    - โทเคนไม่รู้จัก → แสดง Unknown
+    details:
+    - 'ฟังก์ชัน Go: GetBalance, GetTokenInfo, CheckAllowance (ใน dex_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - GET /api/dex/balance
+    - GET /api/dex/token
+    - GET /api/dex/allowance
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-076
+    name: ขอราคาและสลับเหรียญบน DEX
+    actor: ผู้ใช้
+    trigger: กรอกคู่โทเคนและจำนวน
+    steps:
+    - ขอ quote
+    - ตรวจ price impact
+    - approve ถ้ายังไม่อนุญาต
+    - ส่ง swap
+    - ดูผล tx
+    result: ธุรกรรมถูกส่งขึ้นเชน
+    exceptions:
+    - DEX ปิด → DEX trading is disabled
+    - price impact เกินเพดาน → ปฏิเสธ
+    details:
+    - swap/approve ใช้ได้เมื่อ DEX_ENABLED=true และมี DEX_WALLET_ENCRYPTION_KEY ยาว ≥32 ตัว (ค่าเริ่มต้น false)
+    - เพดาน price impact ค่าเริ่มต้น 3%
+    - 'ฟังก์ชัน Go: GetQuote, Approve, Swap (ใน dex_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - GET /api/dex/quote
+    - POST /api/dex/approve
+    - POST /api/dex/swap
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    - frontend/src/components/dex/DexSwap.tsx::DexSwap
+    tests:
+    - backend/internal/adapter/dex/dex_test.go::func TestPriceImpact(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-077
+    name: เพิ่มและถอนสภาพคล่อง
+    actor: ผู้ใช้
+    trigger: ใช้แท็บ liquidity
+    steps:
+    - ดูพูล
+    - เลือกคู่และจำนวน
+    - เพิ่มหรือถอน
+    - ส่งธุรกรรม
+    result: สภาพคล่องเปลี่ยน
+    exceptions:
+    - DEX ปิด → ปฏิเสธ
+    details:
+    - swap/approve ใช้ได้เมื่อ DEX_ENABLED=true และมี DEX_WALLET_ENCRYPTION_KEY ยาว ≥32 ตัว (ค่าเริ่มต้น false)
+    - 'ฟังก์ชัน Go: GetLiquidityPools, AddLiquidity, RemoveLiquidity (ใน dex_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - GET /api/dex/liquidity
+    - POST /api/dex/liquidity/add
+    - POST /api/dex/liquidity/remove
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    - frontend/src/components/dex/DexLiquidity.tsx::DexLiquidity
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-078
+    name: คำนวณ impermanent loss
+    actor: ผู้ใช้
+    trigger: กรอกราคาเริ่มและราคาปัจจุบัน
+    steps:
+    - ส่งค่า
+    - คำนวณส่วนต่างเทียบกับถือเฉยๆ
+    - แสดงระดับความรุนแรง
+    result: เห็นค่าประเมิน
+    exceptions: []
+    details:
+    - 'ฟังก์ชัน Go: CalculateIL (ใน dex_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - GET /api/dex/impermanent-loss
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    tests:
+    - backend/internal/domain/service/impermanent_loss_test.go::func TestImpermanentLossCalculation(
+    status: ใช้งานในโค้ด
+  - id: FL-079
+    name: ดูค่าตั้ง DEX และสลับผู้ให้บริการ
+    actor: ผู้ใช้ (สลับต้อง admin)
+    trigger: เปิดหน้า dex หรือเลือกผู้ให้บริการ
+    steps:
+    - อ่าน config
+    - แสดงว่าเปิดหรือไม่
+    - สลับผู้ให้บริการ
+    result: ใช้ผู้ให้บริการใหม่
+    exceptions:
+    - ไม่ใช่ admin → (403)
+    details:
+    - 'ฟังก์ชัน Go: GetConfig, SwitchProvider (ใน dex_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - GET /api/dex/config
+    - POST /api/dex/provider/switch
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-080
+    name: ตรวจสถานะธุรกรรมบนเชน
+    actor: ผู้ใช้
+    trigger: หลังส่ง swap
+    steps:
+    - ส่ง hash
+    - อ่านสถานะจากเชน
+    - แสดง
+    result: รู้ว่าสำเร็จหรือไม่
+    exceptions:
+    - หน้าเว็บเรียก /api/dex/tx/{hash}/status แต่ route รับ /api/dex/tx/{hash} อาจได้ hash ผิดรูป
+    details:
+    - 'ฟังก์ชัน Go: GetTxStatus (ใน dex_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/dex/page.tsx
+    api:
+    - GET /api/dex/tx/{hash}
+    code:
+    - backend/internal/adapter/http/dex_handler.go::DexHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-081
+    name: เพิ่ม ดู และลบคีย์กระดานเทรด
+    actor: admin
+    trigger: บันทึกฟอร์มใน settings/api-keys
+    steps:
+    - เลือกกระดาน
+    - กรอก api_key และ api_secret
+    - ตรวจค่า
+    - บันทึก
+    - ลบเมื่อไม่ใช้
+    result: backend ใช้คีย์นี้คุยกับกระดาน
+    exceptions:
+    - ส่งค่าที่ถูกปิดบัง **** กลับมา → ปฏิเสธ
+    - ขาดคีย์ → (400)
+    details:
+    - รายการที่ดูได้แสดงเฉพาะข้อมูลคีย์ที่ตั้งไว้ ไม่ควรมีค่าจริง
+    - 'ฟังก์ชัน Go: ConfigureExchange, GetConfiguredExchanges, DeleteExchange (ใน exchange_handler.go)'
+    rules: []
+    data:
+    - exchange_api_keys (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/settings/api-keys/page.tsx
+    api:
+    - GET /api/exchange/configure
+    - POST /api/exchange/configure
+    - DELETE /api/exchange/configure
+    code:
+    - backend/internal/adapter/http/exchange_handler.go::ExchangeHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-082
+    name: เลือกกระดานที่ใช้งาน
+    actor: admin
+    trigger: เลือกในตัวเลือกหน้า trading
+    steps:
+    - ดูรายการกระดาน
+    - เลือก
+    - บันทึก provider ปัจจุบัน
+    - โหลดยอดใหม่
+    result: คำสั่งถัดไปใช้กระดานนี้
+    exceptions:
+    - กระดานตั้งไม่ได้ → (400)
+    details:
+    - 'ฟังก์ชัน Go: GetExchanges, SetExchange (ใน exchange_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/trading/page.tsx
+    api:
+    - GET /api/exchange
+    - POST /api/exchange/set
+    code:
+    - backend/internal/adapter/http/exchange_handler.go::ExchangeHandler
+    - frontend/src/components/ExchangeSelector.tsx::ExchangeSelector
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-083
+    name: ดูกระเป๋ารวมทุกกระดาน
+    actor: ผู้ใช้
+    trigger: เปิดหน้า wallet หรือกดรีเฟรช
+    steps:
+    - อ่านคีย์ที่ตั้งไว้
+    - ถามยอดแต่ละกระดาน
+    - รวมยอด THB และ USDT/USD/BUSD
+    - แสดง
+    result: เห็นยอดรวมและกระดานที่ต่อไม่ได้
+    exceptions:
+    - กระดานใดล้มเหลว → connected:false เฉพาะอันนั้น
+    details:
+    - แคช 5 นาที POST ล้างแคช
+    - ระหว่างดึงจะสลับ provider ปัจจุบันชั่วคราว อาจชนกับคำสั่งที่เกิดพร้อมกัน
+    - 'ฟังก์ชัน Go: GetAllBalances, GetBalances (ใน exchange_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/wallet/page.tsx
+    api:
+    - GET /api/exchange/all-balances
+    - GET /api/exchange/balances
+    - POST /api/exchange/balances
+    code:
+    - backend/internal/adapter/http/exchange_handler.go::ExchangeHandler
+    tests:
+    - frontend/src/services/api.test.ts::should return aggregated balances from all exchanges
+    status: ใช้งานในโค้ด
+- id: M10
+  name: สัญญาณ กลยุทธ์ และข่าว
+  purpose: อินดิเคเตอร์ สัญญาณ ทดสอบย้อนหลัง ข่าว และอารมณ์ตลาด
+  flows:
+  - id: FL-084
+    name: ดูอินดิเคเตอร์และข้อมูลวิเคราะห์
+    actor: ผู้ใช้
+    trigger: เปิดหน้า ai-insights
+    steps:
+    - ดึง indicators และค่ากลยุทธ์
+    - ดึง signals
+    - แสดงกราฟและคำแนะนำ
+    result: เห็นค่าวิเคราะห์ล่าสุด
+    exceptions:
+    - ดึงไม่ได้ → (503/400/404)
+    details: []
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/ai-insights/page.tsx
+    api:
+    - GET /strategy-api/api/indicators
+    - GET /api/indicators
+    - GET /strategy-api/api/indicators/{symbol}
+    - GET /api/indicators/{symbol}
+    code:
+    - strategy/infrastructure/api/app.py::get_indicators
+    - strategy/infrastructure/api/app.py::get_indicator_for_symbol
+    tests:
+    - strategy/tests/test_indicators.py::test_rsi_rising_prices
+    status: ใช้งานในโค้ด
+  - id: FL-085
+    name: ดูและแก้ค่ากลยุทธ์
+    actor: ผู้ใช้ดู admin แก้
+    trigger: เปิดหน้า strategy
+    steps:
+    - อ่าน config และ signals
+    - แก้ค่า
+    - บันทึก
+    - รีเซ็ตเป็นค่าเริ่มต้นได้
+    - ดูรายชื่อกลยุทธ์
+    result: กลยุทธ์ใหม่มีผลกับสัญญาณถัดไป
+    exceptions:
+    - rsi_oversold ไม่น้อยกว่า rsi_overbought → ปฏิเสธ
+    details:
+    - การบันทึกสร้างกลยุทธ์หลายคู่ใหม่ทั้งตัว ค่าไม่ถูกเก็บถาวร
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/strategy/page.tsx
+    api:
+    - GET /strategy-api/api/strategy/config
+    - GET /api/strategy/config
+    - POST /strategy-api/api/strategy/config
+    - POST /api/strategy/config
+    - POST /api/strategy/reset
+    - GET /api/strategies
+    code:
+    - strategy/infrastructure/api/app.py::get_strategy_config
+    - strategy/infrastructure/api/app.py::update_strategy_config
+    - strategy/infrastructure/api/app.py::reset_strategy
+    - strategy/infrastructure/api/app.py::get_available_strategies
+    tests:
+    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyReadRoutesOpenToAnyUser(
+    status: ใช้งานในโค้ด
+  - id: FL-086
+    name: ดูสัญญาณรวม
+    actor: ผู้ใช้
+    trigger: เปิดหน้าที่แสดงสัญญาณ
+    steps:
+    - ดึง signals จาก Python
+    - กรองคะแนนรวมขั้นต่ำ
+    - แสดง
+    result: เห็นสัญญาณที่ผ่านเกณฑ์
+    exceptions: []
+    details:
+    - คะแนนรวมขั้นต่ำเริ่มต้น 0.5
+    - /api/signals ของ Go คืนรายการว่างเสมอ
+    - 'ฟังก์ชัน Go: GetSignals (ใน news_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/strategy/page.tsx
+    - frontend/src/app/[lang]/dashboard/ai-insights/page.tsx
+    api:
+    - GET /strategy-api/api/signals
+    - GET /api/signals
+    code:
+    - strategy/infrastructure/api/app.py::get_signals
+    - backend/internal/adapter/http/news_handler.go::NewsHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-087
+    name: brain ปรับคำสั่ง grid
+    actor: ระบบ
+    trigger: ทุก 120 วินาทีและทุก tick
+    steps:
+    - รวมสัญญาณเทคนิค funding และอารมณ์
+    - ตรวจราคาดิ่งกับเบรกเกอร์
+    - ออก directive ต่อคู่เงิน
+    result: บอต grid ได้ทิศทางล่าสุด
+    exceptions: []
+    details:
+    - เบรกเกอร์ตัดเมื่อราคาตก 3% (CIRCUIT_BREAKER_THRESHOLD_PCT) พัก 300 วินาที
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - strategy/app/brain/brain.py::get_directive
+    - strategy/app/brain/signals/circuit_breaker.py::update_price
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-088
+    name: ดู รีเฟรช และรีเซ็ตเบรกเกอร์ของ brain
+    actor: ผู้ใช้ดู admin สั่ง
+    trigger: เปิดหน้า research หรือเรียก API
+    steps:
+    - ดูสถานะ
+    - ดู directive รายคู่
+    - สั่งรีเฟรช
+    - รีเซ็ต circuit breaker
+    result: ค่าล่าสุดถูกคำนวณใหม่
+    exceptions:
+    - ไม่มี token บริการ → (401)
+    details: []
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/research/page.tsx
+    api:
+    - GET /strategy-api/api/brain/status
+    - GET /api/brain/status
+    - GET /strategy-api/api/brain/directive/{symbol}
+    - GET /api/brain/directive/{symbol}
+    - POST /strategy-api/api/brain/refresh
+    - POST /api/brain/refresh
+    - POST /strategy-api/api/brain/reset-cb
+    - POST /api/brain/reset-cb
+    code:
+    - strategy/infrastructure/api/app.py::brain_status
+    - strategy/infrastructure/api/app.py::brain_directive
+    - strategy/infrastructure/api/app.py::brain_refresh
+    - strategy/infrastructure/api/app.py::brain_reset_cb
+    tests:
+    - strategy/tests/test_safety_reset_auth.py::test_circuit_breaker_reset_requires_token
+    status: ใช้งานในโค้ด
+  - id: FL-089
+    name: ทดสอบกลยุทธ์ย้อนหลัง (Go)
+    actor: admin
+    trigger: เรียก API backtest ของ Go
+    steps:
+    - เลือกคู่ ช่วงวัน กลยุทธ์
+    - ดึงแท่งราคา
+    - จำลองเทรด
+    - คืนผลและประวัติแท่ง
+    result: ได้ผลจำลอง
+    exceptions:
+    - วันที่ผิดรูปหรือดึงไม่ได้ → (400)
+    - backtest/history ไม่มี symbol หรือดึงไม่ได้ → (400/502)
+    details:
+    - ค่าเริ่มต้น ทุน 10000, rsi 14, 30/70
+    - history 3 เดือน แท่ง 1 วัน จาก Binance
+    - 'ฟังก์ชัน Go: RegisterRoutes (ใน feature_handler.go)'
+    rules: []
+    data:
+    - klines (อ่าน)
+    screens: []
+    api:
+    - POST /api/backtest/run
+    - GET /api/backtest/history
+    code:
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-090
+    name: ทดสอบกลยุทธ์ด้วยข้อมูลสังเคราะห์
+    actor: ผู้ใช้
+    trigger: เรียก /api/backtest ของ Python
+    steps:
+    - สร้างราคาสุ่มแบบ GBM
+    - รันกลยุทธ์
+    - คืนผล
+    result: ผลจากข้อมูลจำลอง ไม่ใช่ราคาจริง
+    exceptions: []
+    details:
+    - proxy อนุญาตส่วน backtest
+    rules: []
+    data: []
+    screens: []
+    api:
+    - POST /api/backtest
+    code:
+    - strategy/infrastructure/api/app.py::run_backtest
+    tests:
+    - strategy/tests/test_mutating_routes_auth.py::test_backtest_body_is_still_read_from_json
+    status: ใช้งานในโค้ด
+  - id: FL-091
+    name: เครื่องมือพยากรณ์และหาความผิดปกติ
+    actor: ผู้ใช้
+    trigger: เรียก API /api/ai/*
+    steps:
+    - ส่งชุดราคา
+    - พยากรณ์ หาค่าผิดปกติ หรือปรับค่ากลยุทธ์
+    - ดูคำแนะนำและ dashboard
+    result: ได้ผลคำนวณ
+    exceptions:
+    - ข้อมูลน้อยเกิน (predict <50, anomalies <30, optimize <100) → ปฏิเสธ
+    details:
+    - proxy ไม่อนุญาต /api/ai/* จากเว็บ
+    - optimize รองรับ rsi และ ema_cross
+    rules: []
+    data: []
+    screens: []
+    api:
+    - POST /api/ai/predict
+    - GET /api/ai/recommend
+    - POST /api/ai/anomalies
+    - POST /api/ai/optimize
+    - GET /api/ai/dashboard
+    code:
+    - strategy/infrastructure/api/app.py::ai_predict
+    - strategy/infrastructure/api/app.py::ai_recommend
+    - strategy/infrastructure/api/app.py::detect_anomalies
+    - strategy/infrastructure/api/app.py::optimize_params
+    - strategy/infrastructure/api/app.py::ai_dashboard
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-092
+    name: อ่านข่าวคริปโต
+    actor: ผู้ใช้
+    trigger: เปิดหน้า news
+    steps:
+    - เรียก /api/news
+    - backend ดึงข่าว CoinGecko
+    - แสดงและกรอง
+    result: เห็นรายการข่าว
+    exceptions:
+    - หน้าเว็บไม่ส่ง token → (401) จึงแสดงรายการว่าง
+    - ต้นทางล้มเหลว → รายการว่าง
+    details:
+    - ตัด timeout 5 วินาที
+    - ค่าอารมณ์ของข่าวกำหนดตายตัวเป็นกลาง
+    - 'ฟังก์ชัน Go: GetNews (ใน news_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/news/page.tsx
+    api:
+    - GET /api/news
+    code:
+    - backend/internal/adapter/http/news_handler.go::NewsHandler
+    - frontend/src/services/news.ts::newsService
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-093
+    name: ดูอารมณ์ตลาด
+    actor: ผู้ใช้
+    trigger: เปิดหน้า sentiment
+    steps:
+    - ดึง Fear & Greed
+    - ดึงค่ารายเหรียญ
+    - ดึง signals
+    - แสดง
+    result: เห็นดัชนีอารมณ์ตลาด
+    exceptions: []
+    details:
+    - แคช 10 นาที
+    - ค่ารายเหรียญคำนวณจากดัชนีเดียวกันจึงเหมือนกันทุกเหรียญ ความเชื่อมั่นคงที่ 0.75
+    - ส่วนข่าวในหน้านี้ติดปัญหา token เหมือนหน้า news
+    - 'ฟังก์ชัน Go: GetMarketSentiment, GetSentiment (ใน news_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/sentiment/page.tsx
+    api:
+    - GET /api/market/sentiment
+    - GET /api/sentiment/{symbol}
+    code:
+    - backend/internal/adapter/http/news_handler.go::NewsHandler
+    - frontend/src/components/SentimentDashboard.tsx::SentimentDashboard
+    tests: []
+    status: ใช้งานในโค้ด
+- id: M11
+  name: Market intel และงานวิจัย
+  purpose: สแกนโอกาสหลายตลาด ติดตามสัญญาณ และเครื่องมือวิจัยแบบอ่านอย่างเดียว
+  flows:
+  - id: FL-094
+    name: สแกนตลาดตามรอบและแจ้งเตือน
+    actor: ระบบ
+    trigger: ทุก 300 วินาทีในบริการ strategy
+    steps:
+    - สแกนหลายแหล่ง
+    - จัดระดับความสำคัญ
+    - เลือก HIGH/CRITICAL สูงสุด 5
+    - ส่ง webhook
+    - บันทึกผลสแกนล่าสุด
+    result: ได้รับแจ้งโอกาสที่พบ
+    exceptions:
+    - ปิดด้วย market_intel_enabled=false
+    - ไม่ได้ตั้ง webhook → ไม่ส่ง
+    details:
+    - 'แหล่งเริ่มต้น: crypto, prediction, stocks, macro, airdrops, degen, binance_alpha, arb'
+    rules: []
+    data:
+    - Redis (เขียน)
+    screens: []
+    api: []
+    code:
+    - strategy/app/market_intel/scanner.py::MarketScanner
+    - strategy/app/webhook_notifier.py::send_market_opportunity
+    tests:
+    - strategy/tests/test_degen_discovery.py::test_low_transaction_pairs_are_not_opportunities
+    status: ใช้งานในโค้ด
+  - id: FL-095
+    name: สั่งสแกนและดูผล market intel
+    actor: ผู้ใช้ดู admin สั่ง
+    trigger: เปิดหน้า market-intel
+    steps:
+    - กดสแกน
+    - ดูภาพรวม แหล่งข้อมูล แจ้งเตือน ผลล่าสุด
+    - กรองตามความมั่นใจ
+    result: เห็นรายการโอกาสล่าสุด
+    exceptions: []
+    details:
+    - ความมั่นใจขั้นต่ำเริ่มต้น 0.3
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/market-intel/page.tsx
+    api:
+    - POST /strategy-api/api/market-intel/scan
+    - POST /api/market-intel/scan
+    - GET /strategy-api/api/market-intel/overview
+    - GET /api/market-intel/overview
+    - GET /strategy-api/api/market-intel/sources
+    - GET /api/market-intel/sources
+    - GET /strategy-api/api/market-intel/alerts
+    - GET /api/market-intel/alerts
+    - GET /strategy-api/api/market-intel/last-scan
+    - GET /api/market-intel/last-scan
+    - GET /strategy-api/api/market-intel/quotes
+    - GET /api/market-intel/quotes
+    code:
+    - strategy/infrastructure/api/app.py::market_intel_scan
+    - strategy/infrastructure/api/app.py::market_intel_overview
+    - strategy/infrastructure/api/app.py::market_intel_sources
+    - strategy/infrastructure/api/app.py::market_intel_alerts
+    - strategy/infrastructure/api/app.py::market_intel_last_scan
+    - strategy/infrastructure/api/app.py::market_intel_quotes
+    tests:
+    - strategy/tests/test_mutating_routes_auth.py::test_market_intel_scan_is_a_protected_post
+    - frontend/src/services/strategy-services-auth.test.ts::journal and market-intel reads use the proxy with the
+      session token
+    status: ใช้งานในโค้ด
+  - id: FL-096
+    name: ดูพอร์ตจากกระดานใน market intel
+    actor: ผู้ใช้
+    trigger: เปิดแท็บพอร์ต
+    steps:
+    - บริการขอยอดจาก Go
+    - ดึงราคา Binance TH 11 คู่บาท
+    - คำนวณมูลค่า
+    result: เห็นมูลค่าโดยประมาณ
+    exceptions:
+    - ดึงยอดไม่ได้ → error
+    details: []
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/market-intel/page.tsx
+    api:
+    - GET /strategy-api/api/market-intel/portfolio
+    - GET /api/market-intel/portfolio
+    code:
+    - strategy/infrastructure/api/app.py::market_intel_portfolio
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-097
+    name: ติดตามข้อมูลบนเชน
+    actor: ระบบ
+    trigger: ตั้ง MARKET_INTEL_ONCHAIN_STREAM_ENABLED=true
+    steps:
+    - สมัครรับ log
+    - แปลงเป็นเหตุการณ์
+    - บันทึก checkpoint
+    - เปิดสถานะให้ดู
+    result: มีเหตุการณ์บนเชนให้สแกนใช้
+    exceptions:
+    - ดึงธุรกรรมไม่ได้ → เก็บเหตุการณ์แบบไม่ครบ
+    details:
+    - ค่าเริ่มต้นปิด
+    rules: []
+    data: []
+    screens: []
+    api:
+    - GET /strategy-api/api/market-intel/onchain/status
+    - GET /api/market-intel/onchain/status
+    code:
+    - strategy/infrastructure/api/app.py::market_intel_onchain_status
+    tests:
+    - strategy/tests/test_onchain_stream.py::test_stream_checkpoint_is_atomic_and_redacts_endpoint
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-098
+    name: จัดการรายการตามล่า airdrop
+    actor: ผู้ใช้ดู admin แก้
+    trigger: ใช้แท็บ airdrop ในหน้า market-intel
+    steps:
+    - เพิ่มงาน
+    - แก้สถานะ
+    - ติ๊กงานย่อย
+    - ลบ
+    - ดูสถิติ
+    result: รายการงานถูกเก็บใน Redis
+    exceptions:
+    - ไม่พบงาน → (404)
+    - ไม่มี token บริการตอนเขียน → (401)
+    details: []
+    rules: []
+    data:
+    - Redis (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/market-intel/page.tsx
+    api:
+    - GET /strategy-api/api/airdrop-tracker/tasks
+    - GET /api/airdrop-tracker/tasks
+    - POST /strategy-api/api/airdrop-tracker/tasks
+    - POST /api/airdrop-tracker/tasks
+    - PATCH /strategy-api/api/airdrop-tracker/tasks/{task_id}
+    - PATCH /api/airdrop-tracker/tasks/{task_id}
+    - PATCH /strategy-api/api/airdrop-tracker/tasks/{task_id}/subtasks/{subtask_idx}
+    - PATCH /api/airdrop-tracker/tasks/{task_id}/subtasks/{subtask_idx}
+    - DELETE /strategy-api/api/airdrop-tracker/tasks/{task_id}
+    - DELETE /api/airdrop-tracker/tasks/{task_id}
+    - GET /strategy-api/api/airdrop-tracker/stats
+    - GET /api/airdrop-tracker/stats
+    code:
+    - strategy/infrastructure/api/app.py::airdrop_tracker_add
+    - strategy/infrastructure/api/app.py::airdrop_tracker_list
+    - strategy/infrastructure/api/app.py::airdrop_tracker_update
+    - strategy/infrastructure/api/app.py::airdrop_tracker_update_subtask
+    - strategy/infrastructure/api/app.py::airdrop_tracker_delete
+    - strategy/infrastructure/api/app.py::airdrop_tracker_stats
+    tests:
+    - strategy/tests/test_mutating_routes_auth.py::test_airdrop_add_with_token_succeeds
+    status: ใช้งานในโค้ด
+  - id: FL-099
+    name: ติดตามความแม่นของสัญญาณ
+    actor: ผู้ใช้ดู admin ประเมิน
+    trigger: เปิดแท็บ signal tracker
+    steps:
+    - บันทึกสัญญาณที่ออก
+    - สั่งประเมินด้วยราคาปัจจุบัน
+    - นับผล 24 ชม. และ 7 วัน
+    - แสดงสถิติ
+    result: มีตัวเลขความแม่นไว้ใช้กับด่านใน command center
+    exceptions:
+    - ดึงราคาไม่ได้ → ยังไม่ประเมินรายการนั้น
+    details:
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - Redis signal log (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/market-intel/page.tsx
+    - frontend/src/app/[lang]/dashboard/evidence/page.tsx
+    api:
+    - GET /strategy-api/api/signal-tracker/signals
+    - GET /api/signal-tracker/signals
+    - GET /strategy-api/api/signal-tracker/stats
+    - GET /api/signal-tracker/stats
+    - POST /strategy-api/api/signal-tracker/evaluate
+    - POST /api/signal-tracker/evaluate
+    code:
+    - strategy/infrastructure/api/app.py::signal_tracker_list
+    - strategy/infrastructure/api/app.py::signal_tracker_stats
+    - strategy/infrastructure/api/app.py::signal_tracker_evaluate
+    - strategy/app/market_intel/signal_logger.py::evaluate_signals
+    tests:
+    - frontend/src/services/strategy-services-auth.test.ts::reads also go through the same-origin strategy proxy
+    status: ใช้งานในโค้ด
+  - id: FL-100
+    name: นำเข้าและดูข้อมูล World Markets
+    actor: บริการหรือผู้ดูแล
+    trigger: ส่ง JSON เข้า API หรือรันสคริปต์
+    steps:
+    - ตรวจ token
+    - ตรวจขนาดและ JSON
+    - เก็บไฟล์ดิบลง lake
+    - ให้สัญญาณแบบกระดาษ
+    - ดูสถานะ
+    result: ข้อมูลถูกเก็บสำหรับวิจัย
+    exceptions:
+    - ไม่ตั้ง WORLD_MARKETS_LANDING_URI/DIR → (503)
+    - ใหญ่เกิน → (413)
+    - JSON ผิด → (400)
+    details:
+    - ต้องตั้ง token ของบริการ ไม่มีถือว่าปิด
+    rules: []
+    data:
+    - data lake (เขียน)
+    screens: []
+    api:
+    - POST /api/v1/world/import
+    - GET /api/v1/world/status
+    code:
+    - strategy/infrastructure/api/app.py::world_import
+    - strategy/infrastructure/api/app.py::world_status
+    tests:
+    - strategy/tests/test_world_api.py::test_world_import_api_lands_raw_body_and_returns_paper_contract
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-101
+    name: แจ้งเตือนราคาดิ่งที่ไม่มีข่าว (dip trigger)
+    actor: ผู้ดูแล
+    trigger: รันสคริปต์พร้อมรายชื่อหุ้น
+    steps:
+    - ดึงราคา
+    - เทียบกับข่าว น้ำหนักพอร์ต และ margin
+    - ตัดสิน TRIGGER หรือรอคนตรวจ
+    - พิมพ์หรือส่ง Telegram
+    result: ได้คำแจ้งเตือนให้คนตรวจ ไม่มีการส่งคำสั่ง
+    exceptions:
+    - ไม่ให้ข้อมูลข่าว → NEEDS_REVIEW
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - strategy/scripts/dip_trigger.py::main
+    tests:
+    - strategy/tests/test_dip_trigger.py::test_ac3_missing_event_data_needs_human_review
+    status: ใช้งานในโค้ด
+  - id: FL-102
+    name: รายงานสัญญาณกระดาษจาก data lake
+    actor: ผู้ดูแล
+    trigger: รัน research/signal_report.py
+    steps:
+    - โหลดแท่งราคา
+    - บล็อกถ้าข้อมูลเก่าหรือขาด
+    - ทำ walk-forward
+    - อ่านสัญญาณล่าสุด
+    - เขียนรายงานและ journal
+    result: รายงาน Markdown/JSON
+    exceptions:
+    - ไม่ผ่านเกณฑ์ → NO_TRADE พร้อมเหตุผล
+    details: []
+    rules: []
+    data:
+    - journal ไฟล์ (เขียน)
+    screens: []
+    api: []
+    code:
+    - strategy/research/signal_report.py::main
+    tests:
+    - strategy/research/tests/lake_signal_test.py::test_insufficient_history_is_no_trade
+    status: ใช้งานในโค้ด
+  - id: FL-103
+    name: เทรดกระดาษ sma50 รายวัน
+    actor: ระบบ
+    trigger: systemd timer ทุกวัน 07:20 เวลาไทย
+    steps:
+    - ดึงแท่งรายวัน Binance TH
+    - ตัดแท่งที่ยังไม่ปิด
+    - คำนวณสัญญาณและตะกร้าถือ
+    - เพิ่มบรรทัด journal
+    - เขียนรายงาน
+    result: มีบันทึกผลกระดาษรายวัน
+    exceptions:
+    - ดึงไม่ได้หรือข้อมูลเก่า → exit 1 ให้ unit ล้มให้เห็น
+    details:
+    - ไม่ใช้คีย์และไม่ส่งคำสั่ง
+    - ค่าธรรมเนียมสมมติ 15 bps
+    - ครบ REVIEW_DAYS รายงานจะบอกให้ทบทวน
+    - สุ่มหน่วงไม่เกิน 120 วินาที
+    rules: []
+    data:
+    - state.json, journal.jsonl (เขียน)
+    screens: []
+    api: []
+    code:
+    - strategy/research/sma_paper.py::main
+    tests:
+    - strategy/research/tests/sma_paper_test.py::test_first_run_sets_the_start_and_later_runs_append
+    status: ใช้งานในโค้ด
+  - id: FL-104
+    name: ตรวจกลยุทธ์แบบ walk-forward
+    actor: ผู้ดูแล
+    trigger: รันเครื่องมือวิจัย
+    steps:
+    - โหลดราคา
+    - แบ่งช่วง train/test
+    - เลือกค่าเฉพาะจาก train
+    - วัดใน test
+    - สรุปผ่านหรือไม่
+    result: รู้ว่ากลยุทธ์คงเส้นคงวาไหม
+    exceptions:
+    - ข้อมูลน้อยเกิน → ไม่มีช่วงทดสอบ
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - strategy/research/walk_forward.py::main
+    tests:
+    - strategy/research/tests/walk_forward_test.py::test_selection_uses_exactly_the_train_slice
+    status: ใช้งานในโค้ด
+- id: M12
+  name: การเงินส่วนตัว
+  purpose: บัญชี รายรับรายจ่าย งบ เป้าหมาย สินทรัพย์ หนี้ และบันทึก
+  flows:
+  - id: FL-105
+    name: ดูภาพรวมการเงิน
+    actor: ผู้ใช้
+    trigger: เปิดหน้า finance
+    steps:
+    - เรียก dashboard
+    - รวมทรัพย์สิน หนี้ รายรับ รายจ่าย
+    - ดูบิลใกล้ถึงกำหนด
+    - แสดง
+    result: เห็นฐานะการเงินรวม
+    exceptions: []
+    details:
+    - ข้อมูลแยกตามผู้ใช้
+    - 'ฟังก์ชัน Go: GetDashboard (ใน finance_handler.go)'
+    rules: []
+    data:
+    - finance tables (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/finance/page.tsx
+    api:
+    - GET /api/finance/dashboard
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-106
+    name: คำนวณและดูประวัติมูลค่าสุทธิ
+    actor: ผู้ใช้
+    trigger: เรียกคำนวณหรือดูประวัติ
+    steps:
+    - รวมยอดบัญชีและสินทรัพย์
+    - หักหนี้ (ยอดบัตรเครดิตนับเป็นหนี้)
+    - บันทึก
+    - ดูประวัติ
+    result: มีจุดข้อมูลมูลค่าสุทธิ
+    exceptions: []
+    details:
+    - ประวัติแสดง 12 จุดล่าสุด
+    - 'ฟังก์ชัน Go: GetNetWorth, GetNetWorthHistory (ใน finance_handler.go)'
+    rules: []
+    data:
+    - net_worth history (เขียน)
+    screens: []
+    api:
+    - GET /api/finance/net-worth
+    - POST /api/finance/net-worth/calculate
+    - GET /api/finance/net-worth/history
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-107
+    name: จัดการบัญชีการเงิน
+    actor: ผู้ใช้
+    trigger: เปิดหน้า finance/accounts
+    steps:
+    - โหลดรายการ
+    - เพิ่ม แก้ หรือลบ
+    - ตรวจชื่อบัญชี
+    result: ผ่าน API บันทึกจริง ผ่านหน้าจอไม่ถูกเก็บ
+    exceptions:
+    - แก้หรือลบของคนอื่น → Resource not found (404)
+    details:
+    - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
+    - 'ฟังก์ชัน Go: GetAccounts, CreateAccount, UpdateAccount, DeleteAccount (ใน finance_handler.go)'
+    rules: []
+    data:
+    - finance accounts (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/finance/accounts/page.tsx
+    api:
+    - GET /api/finance/accounts
+    - POST /api/finance/accounts
+    - PUT /api/finance/accounts/{id}
+    - DELETE /api/finance/accounts/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/adapter/http/finance_account_auth_test.go::func TestAccountMutationsRequireOwnership(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-108
+    name: บันทึกรายการรับจ่าย
+    actor: ผู้ใช้
+    trigger: เรียก API รายการ
+    steps:
+    - ตรวจว่าบัญชีและหมวดเป็นของผู้ใช้
+    - บันทึก
+    - ปรับยอดบัญชี
+    - ลบแล้วคืนยอด
+    result: ยอดบัญชีตรงกับรายการ
+    exceptions:
+    - บัญชีไม่ใช่ของตัว → Account not found (404)
+    details:
+    - รายรับบวก รายจ่ายลบ
+    - ค่าเริ่มต้น 50 รายการ เลือกช่วงวันได้
+    - ไม่มีหน้าจอ
+    - 'ฟังก์ชัน Go: GetTransactions, CreateTransaction, UpdateTransaction, DeleteTransaction (ใน finance_handler.go)'
+    rules: []
+    data:
+    - finance transactions (เขียน)
+    - finance accounts (เขียน)
+    screens: []
+    api:
+    - GET /api/finance/transactions
+    - POST /api/finance/transactions
+    - PUT /api/finance/transactions/{id}
+    - DELETE /api/finance/transactions/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/adapter/http/finance_transaction_auth_test.go::func TestFinanceTransactionAuthorization(
+    status: ใช้งานในโค้ด
+  - id: FL-109
+    name: จัดการหมวดรายการ
+    actor: ผู้ใช้
+    trigger: เรียก API หมวด
+    steps:
+    - ดูหมวด
+    - เพิ่มหมวด
+    - ใช้กับรายการและงบ
+    result: มีหมวดให้เลือก
+    exceptions: []
+    details:
+    - ไม่มีหน้าจอ
+    - 'ฟังก์ชัน Go: GetCategories, CreateCategory (ใน finance_handler.go)'
+    rules: []
+    data:
+    - finance categories (เขียน)
+    screens: []
+    api:
+    - GET /api/finance/categories
+    - POST /api/finance/categories
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-110
+    name: จัดการงบประมาณ
+    actor: ผู้ใช้
+    trigger: เปิดหน้า finance/budgets
+    steps:
+    - โหลดงบ
+    - เพิ่ม แก้ ลบ
+    - ตรวจชื่อ หมวด จำนวน >0
+    result: ผ่าน API บันทึกจริง ผ่านหน้าจอไม่ถูกเก็บ
+    exceptions:
+    - ของคนอื่น → (404)
+    details:
+    - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
+    - 'ฟังก์ชัน Go: GetBudgets, CreateBudget, UpdateBudget, DeleteBudget (ใน finance_handler.go)'
+    rules: []
+    data:
+    - budgets (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/finance/budgets/page.tsx
+    api:
+    - GET /api/finance/budgets
+    - POST /api/finance/budgets
+    - PUT /api/finance/budgets/{id}
+    - DELETE /api/finance/budgets/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-111
+    name: จัดการเป้าหมายออม
+    actor: ผู้ใช้
+    trigger: เปิดหน้า finance/goals
+    steps:
+    - โหลดเป้า
+    - เพิ่ม แก้ ลบ
+    - เติมเงินเข้าเป้า
+    - ดูร้อยละความคืบหน้า
+    result: ผ่าน API บันทึกจริง ผ่านหน้าจอไม่ถูกเก็บ
+    exceptions:
+    - ของคนอื่น → (404)
+    details:
+    - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
+    - ร้อยละถูกจำกัดขอบเขต
+    - 'ฟังก์ชัน Go: GetGoals, CreateGoal, UpdateGoal, AddToGoal, DeleteGoal (ใน finance_handler.go)'
+    rules: []
+    data:
+    - goals (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/finance/goals/page.tsx
+    api:
+    - GET /api/finance/goals
+    - POST /api/finance/goals
+    - POST /api/finance/goals/{id}/add
+    - PUT /api/finance/goals/{id}
+    - DELETE /api/finance/goals/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/domain/service/finance_percent_test.go::func TestGoalOnTrackWithinFirstMonth(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-112
+    name: จัดการสินทรัพย์
+    actor: ผู้ใช้
+    trigger: เปิดหน้า finance/assets
+    steps:
+    - โหลดรายการ
+    - เพิ่ม แก้ ลบ
+    result: ผ่าน API บันทึกจริง ผ่านหน้าจอไม่ถูกเก็บ
+    exceptions:
+    - ของคนอื่น → (404)
+    details:
+    - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
+    - 'ฟังก์ชัน Go: GetAssets, CreateAsset, UpdateAsset, DeleteAsset (ใน finance_handler.go)'
+    rules: []
+    data:
+    - assets (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/finance/assets/page.tsx
+    api:
+    - GET /api/finance/assets
+    - POST /api/finance/assets
+    - PUT /api/finance/assets/{id}
+    - DELETE /api/finance/assets/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-113
+    name: จัดการหนี้และบันทึกการชำระ
+    actor: ผู้ใช้
+    trigger: เรียก API หนี้
+    steps:
+    - เพิ่มหนี้
+    - แก้
+    - บันทึกการชำระ
+    - ยอดคงเหลือลดลง
+    result: ยอดหนี้อัปเดต
+    exceptions:
+    - ของคนอื่น → (404)
+    details:
+    - ยอดต่ำสุดคือ 0
+    - ไม่มีหน้าจอ
+    - 'ฟังก์ชัน Go: GetLiabilities, CreateLiability, UpdateLiability, MakePayment, DeleteLiability (ใน finance_handler.go)'
+    rules: []
+    data:
+    - liabilities (เขียน)
+    screens: []
+    api:
+    - GET /api/finance/liabilities
+    - POST /api/finance/liabilities
+    - POST /api/finance/liabilities/{id}/payment
+    - PUT /api/finance/liabilities/{id}
+    - DELETE /api/finance/liabilities/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    status: ใช้งานในโค้ด
+  - id: FL-114
+    name: จัดการค่าสมาชิกและบิลใกล้ถึง
+    actor: ผู้ใช้
+    trigger: เรียก API subscriptions
+    steps:
+    - เพิ่ม แก้ ลบ
+    - ดูบิลที่ใกล้ถึงกำหนด
+    result: รู้บิลที่จะถึง
+    exceptions: []
+    details:
+    - ค่าเริ่มต้นมองล่วงหน้า 7 วัน
+    - ไม่พบงานที่แจ้งเตือนอัตโนมัติหรือสร้างรายการซ้ำ
+    - 'ฟังก์ชัน Go: GetSubscriptions, GetUpcomingBills, CreateSubscription, UpdateSubscription, DeleteSubscription
+      (ใน finance_handler.go)'
+    rules: []
+    data:
+    - subscriptions (เขียน)
+    screens: []
+    api:
+    - GET /api/finance/subscriptions
+    - GET /api/finance/subscriptions/upcoming
+    - POST /api/finance/subscriptions
+    - PUT /api/finance/subscriptions/{id}
+    - DELETE /api/finance/subscriptions/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    status: ใช้งานในโค้ด
+  - id: FL-115
+    name: เขียนไดอารีการเงิน
+    actor: ผู้ใช้
+    trigger: เปิดหน้า finance/diary
+    steps:
+    - โหลดบันทึก
+    - กรอกหัวข้อ เนื้อหา อารมณ์
+    - บันทึก
+    - ดูตามวัน
+    result: ผ่าน API บันทึกจริง ผ่านหน้าจอไม่ถูกเก็บ
+    exceptions:
+    - ของคนอื่น → (404)
+    details:
+    - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
+    - API คืน 30 รายการต่อหน้า
+    - 'ฟังก์ชัน Go: GetDiaryEntries, GetDiaryEntryByDate, CreateDiaryEntry, UpdateDiaryEntry, DeleteDiaryEntry (ใน
+      finance_handler.go)'
+    rules: []
+    data:
+    - diary (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/finance/diary/page.tsx
+    api:
+    - GET /api/finance/diary
+    - GET /api/finance/diary/date
+    - POST /api/finance/diary
+    - PUT /api/finance/diary/{id}
+    - DELETE /api/finance/diary/{id}
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests:
+    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-116
+    name: ใช้เครื่องคิดเลขการเงิน
+    actor: ผู้ใช้
+    trigger: เปิดหน้า finance/calculators
+    steps:
+    - เลือกแบบคำนวณ
+    - กรอกค่า
+    - เบราว์เซอร์คำนวณทันที
+    - แสดงผล
+    result: ได้ผลคำนวณ ไม่บันทึก
+    exceptions:
+    - ออมไม่ถึงเป้า → Not achievable
+    details:
+    - หน้าจอไม่เรียก API
+    - 'API มีอีกชุด: compound, loan, savings-goal, roi, asset-allocation'
+    - 'ฟังก์ชัน Go: CalculateCompoundInterest, CalculateLoan, CalculateSavingsGoal, CalculateROI, CalculateAssetAllocation
+      (ใน finance_handler.go)'
+    rules: []
+    data: []
+    screens:
+    - frontend/src/app/[lang]/dashboard/finance/calculators/page.tsx
+    api:
+    - /api/finance/calculators/compound-interest
+    - /api/finance/calculators/loan
+    - /api/finance/calculators/savings-goal
+    - /api/finance/calculators/roi
+    - /api/finance/calculators/asset-allocation
+    code:
+    - backend/internal/adapter/http/finance_handler.go::FinanceHandler
+    tests: []
+    status: ใช้งานในโค้ด
+- id: M13
+  name: การแจ้งเตือนและบอตแชต
+  purpose: แจ้งเตือนในเว็บ Telegram Discord และ webhook
+  flows:
+  - id: FL-117
+    name: ตั้งช่องทางแจ้งเตือนและส่งทดสอบ
+    actor: admin
+    trigger: เปิดหน้า alerts
+    steps:
+    - ดูว่าตั้งช่องไหนแล้ว
+    - กรอก Discord, Telegram หรือ webhook
+    - บันทึก
+    - กดทดสอบ
+    - ดูประวัติ
+    result: ช่องทางพร้อมใช้
+    exceptions:
+    - ส่งทดสอบไม่สำเร็จ → error
+    details:
+    - หน้าจอเห็นเพียงว่ามีค่าหรือไม่ (has_*)
+    - เก็บในหน่วยความจำ หายเมื่อ restart
+    - ประวัติ 50 รายการ
+    - 'ฟังก์ชัน Go: RegisterRoutes, SendTest (ใน feature_handler.go, alert_service.go)'
+    rules: []
+    data:
+    - alert_history (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/alerts/page.tsx
+    api:
+    - GET /api/alerts/config
+    - POST /api/alerts/config
+    - POST /api/alerts/test
+    - GET /api/alerts/history
+    code:
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    - backend/internal/domain/service/alert_service.go::AlertService
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-118
+    name: แจ้งเตือนเหตุการณ์ของระบบเทรด
+    actor: ระบบ
+    trigger: มีเหตุการณ์บอต เทรด ความเสี่ยง หรือ error
+    steps:
+    - event bus รับเหตุการณ์
+    - alert service สร้างข้อความ
+    - ส่งตามช่องที่ตั้ง
+    - เก็บประวัติ
+    result: ผู้ดูแลได้รับแจ้ง
+    exceptions:
+    - ไม่ได้ตั้งช่องทาง → ไม่ส่งออกภายนอก
+    details:
+    - 'ฟังก์ชัน Go: SendBotStatusAlert, SendTradeAlert, SendRiskAlert, SendErrorAlert (ใน alert_service.go)'
+    rules: []
+    data:
+    - alert_history (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/alert_service.go::AlertService
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-119
+    name: ตั้งเตือนราคา
+    actor: admin
+    trigger: เรียก API price-alerts
+    steps:
+    - กรอกคู่ ราคาเป้า และ ABOVE/BELOW
+    - บันทึก
+    - ลบหรือรีเซ็ตได้
+    result: รายการเตือนถูกเก็บในฐานข้อมูล
+    exceptions:
+    - อ่านจาก api.ts ไม่ส่ง token → (401) หน้า system จึงว่าง
+    details:
+    - การเขียนต้อง admin
+    - 'ฟังก์ชัน Go: AddAlert, RegisterRoutes (ใน price_alert_monitor.go, feature_handler.go)'
+    rules: []
+    data:
+    - price_alerts (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/system/page.tsx
+    api:
+    - GET /api/price-alerts
+    - POST /api/price-alerts
+    - DELETE /api/price-alerts/{id}
+    - POST /api/price-alerts/reset
+    code:
+    - backend/internal/domain/service/price_alert_monitor.go::PriceAlertMonitor
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    - frontend/src/services/api.ts::api
+    tests:
+    - frontend/src/services/api.test.ts::sends the session on every price-alert mutation
+    status: ใช้งานในโค้ด
+  - id: FL-120
+    name: ตรวจราคาและยิงเตือนราคา
+    actor: ระบบ
+    trigger: ทุก 10 วินาทีจากตัวดึงราคา
+    steps:
+    - อ่านราคา
+    - เทียบกับรายการ
+    - ถึงเป้าทำเครื่องหมาย triggered
+    - ส่งแจ้งเตือน
+    result: เตือนครั้งเดียวจนกว่าจะรีเซ็ต
+    exceptions: []
+    details:
+    - ตรวจเฉพาะ BTCUSDT, ETHUSDT, BTCTHB, ETHTHB คู่อื่นตั้งได้แต่ไม่ยิง
+    - 'ฟังก์ชัน Go: CheckPrice (ใน price_alert_monitor.go)'
+    rules: []
+    data:
+    - price_alerts (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/price_alert_monitor.go::PriceAlertMonitor
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-121
+    name: ดูการแจ้งเตือนในเว็บและ toast
+    actor: ผู้ใช้
+    trigger: อยู่ในหน้า dashboard
+    steps:
+    - นับที่ยังไม่อ่านทุก 15 วินาที
+    - toast ตรวจรายการใหม่ทุก 15 วินาที
+    - แสดงจำนวนบนกระดิ่ง
+    result: เห็นจำนวนแจ้งเตือน
+    exceptions: []
+    details:
+    - ไม่พบโค้ดที่เรียก AddNotification รายการจึงน่าจะว่างเสมอ
+    - ไม่แยกตามผู้ใช้ 100 รายการล่าสุด
+    - ปุ่มกระดิ่งไม่เปิดรายการ
+    - 'ฟังก์ชัน Go: GetNotifications (ใน notification_handler.go)'
+    rules: []
+    data:
+    - notifications (อ่าน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/page.tsx
+    api:
+    - GET /api/notifications
+    code:
+    - backend/internal/adapter/http/notification_handler.go::NotificationHandler
+    - frontend/src/components/FillNotificationToast.tsx::FillNotificationToast
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-122
+    name: ทำเครื่องหมายอ่านและลบแจ้งเตือน
+    actor: ผู้ใช้
+    trigger: เรียก API หรือคอมโพเนนต์ NotificationCenter
+    steps:
+    - อ่านแล้วรายตัว
+    - อ่านทั้งหมด
+    - ลบ
+    result: รายการอัปเดต
+    exceptions:
+    - คอมโพเนนต์เรียก POST /{id}/read, /read-all, /clear-all ซึ่งไม่ตรง route → (405) และไม่มีหน้าไหนใช้คอมโพเนนต์นี้
+    details:
+    - 'route จริง: PUT /{id}, PUT /read-all, DELETE'
+    - 'ฟังก์ชัน Go: MarkRead, MarkAllRead, DeleteNotification (ใน notification_handler.go)'
+    rules: []
+    data:
+    - notifications (เขียน)
+    screens: []
+    api:
+    - PUT /api/notifications/{id}
+    - PUT /api/notifications/read-all
+    - DELETE /api/notifications/{id}
+    - DELETE /api/notifications
+    code:
+    - backend/internal/adapter/http/notification_handler.go::NotificationHandler
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-123
+    name: ดูข้อมูลผ่าน Telegram bot
+    actor: ผู้ใช้ที่ได้รับอนุญาต
+    trigger: พิมพ์ /status /balance /pnl /paper
+    steps:
+    - bot รับข้อความแบบ long polling
+    - ตรวจตาราง telegram_users
+    - เรียกข้อมูล
+    - ตอบกลับ
+    result: ได้สถานะ ยอด หรือพอร์ตจำลอง
+    exceptions:
+    - ไม่ได้รับอนุญาต → ข้อความ not authorized
+    details:
+    - ต้องตั้ง TELEGRAM_BOT_TOKEN
+    - ไม่พบโค้ดเรียก AuthorizeUser ต้องเพิ่มในฐานข้อมูลเอง
+    - /pnl คืนค่าศูนย์ตายตัว
+    - 'ฟังก์ชัน Go: handleStatus, handleBalance, handlePnL, handlePaperTrading, isAuthorized (ใน telegram_bot_service.go)'
+    rules: []
+    data:
+    - telegram_users (อ่าน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/telegram_bot_service.go::TelegramBotService
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-124
+    name: เริ่มและหยุดบอตผ่าน Telegram
+    actor: ผู้ใช้ที่ได้รับอนุญาต
+    trigger: พิมพ์ /startbot หรือ /stopbot
+    steps:
+    - ตรวจสิทธิ์
+    - เรียก bot service
+    - ตอบผล
+    result: บอตเริ่ม (โหมด SIGNAL) หรือหยุด
+    exceptions:
+    - เริ่มซ้ำหรือหยุดตอนไม่ทำงาน → ข้อความล้มเหลว
+    details:
+    - ผู้ใช้ทุกคนที่อนุญาตสั่งได้ ไม่แยก role
+    - ต้องมีแถวใน telegram_users
+    - 'ฟังก์ชัน Go: handleStartBot, handleStopBot (ใน telegram_bot_service.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data:
+    - bot status (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/telegram_bot_service.go::TelegramBotService
+    tests: []
+    status: ปิดไว้ / รอเงื่อนไข
+  - id: FL-125
+    name: แจ้งเตือนจากบอต Python
+    actor: ระบบ
+    trigger: เกิดการจับคู่ kill switch error หรือ milestone
+    steps:
+    - สร้างข้อความ
+    - เข้าคิว
+    - ส่ง Telegram หรือ Discord
+    result: ผู้ดูแลได้รับข้อความ
+    exceptions:
+    - ไม่ได้ตั้ง TELEGRAM_BOT_TOKEN หรือ DISCORD_WEBHOOK_URL → ปิดตัวส่ง
+    details: []
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - strategy/app/webhook_notifier.py::send_fill_alert
+    - strategy/app/webhook_notifier.py::send_kill_switch_alert
+    - strategy/app/webhook_notifier.py::send_error_alert
+    tests: []
+    status: ใช้งานในโค้ด
+- id: M14
+  name: ตั้งค่า ตรวจสอบ และปฏิบัติการ
+  purpose: ค่าผู้ใช้ บันทึกตรวจสอบ งานเบื้องหลัง และการติดตั้ง
+  flows:
+  - id: FL-126
+    name: ดูและแก้การตั้งค่า
+    actor: ผู้ใช้ดู admin แก้
+    trigger: เปิดหน้า settings
+    steps:
+    - อ่านค่า
+    - แก้ภาษา ธีม การแจ้งเตือน
+    - บันทึก
+    result: ค่าถูกเก็บ
+    exceptions:
+    - ไม่ใช่ admin บันทึก → (403)
+    details:
+    - ใช้แถว user_id "default" ร่วมกันทุกคน
+    - 'ค่าเริ่มต้น: ภาษา en, ธีม system, แจ้งเทรด บอต error เปิด, เตือนราคาปิด'
+    - 'ฟังก์ชัน Go: GetPreferences, UpdatePreferences (ใน settings_handler.go)'
+    rules: []
+    data:
+    - preferences (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/settings/page.tsx
+    api:
+    - GET /api/settings/preferences
+    - POST /api/settings/preferences
+    code:
+    - backend/internal/adapter/http/settings_handler.go::SettingsHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-127
+    name: ส่งออก นำเข้า และรีเซ็ตการตั้งค่า
+    actor: admin
+    trigger: กดปุ่มในหน้า settings
+    steps:
+    - ส่งออกเป็นไฟล์
+    - นำเข้าจากไฟล์
+    - หรือรีเซ็ตเป็นค่าเริ่มต้น
+    result: การตั้งค่าตามไฟล์หรือค่าเริ่ม
+    exceptions:
+    - ไฟล์ผิดรูป → (400)
+    details:
+    - ครอบคลุมเฉพาะ preferences ไม่รวมข้อมูลอื่น
+    - 'ฟังก์ชัน Go: ExportData, ImportData, ResetSettings (ใน settings_handler.go)'
+    rules: []
+    data:
+    - preferences (เขียน)
+    screens:
+    - frontend/src/app/[lang]/dashboard/settings/page.tsx
+    api:
+    - POST /api/settings/export
+    - POST /api/settings/import
+    - POST /api/settings/reset
+    code:
+    - backend/internal/adapter/http/settings_handler.go::SettingsHandler
+    tests:
+    - frontend/src/services/api.test.ts::should export configuration when API is available
+    status: ใช้งานในโค้ด
+  - id: FL-128
+    name: ดูบันทึกตรวจสอบและตัวชี้วัด
+    actor: admin
+    trigger: เรียก API audit หรือ metrics
+    steps:
+    - กรองตามผู้ใช้และการกระทำ
+    - ดูสถิติ
+    - ดู metrics
+    result: ตรวจย้อนหลังได้
+    exceptions:
+    - ไม่ใช่ admin → (403)
+    details:
+    - audit ค่าเริ่มต้น 50 รายการ สถิติจาก 1000 ล่าสุด
+    - บันทึกเข้าคิว 1000 เขียนทุก 2 วินาที
+    - 'ฟังก์ชัน Go: RegisterRoutes, GetAuditLogs, GetAuditStats (ใน feature_handler.go)'
+    rules: []
+    data:
+    - audit_logs (อ่าน)
+    screens: []
+    api:
+    - GET /api/audit/logs
+    - GET /api/audit/stats
+    - GET /api/metrics
+    code:
+    - backend/internal/adapter/http/feature_handler.go::FeatureHandler
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-129
+    name: ส่งต่อคำขอไปบริการ strategy
+    actor: ผู้ใช้ผ่านหน้าเว็บ
+    trigger: เรียก /strategy-api/*
+    steps:
+    - ตรวจ session
+    - ตรวจว่าส่วนนั้นอยู่ในรายการอนุญาต
+    - เขียนต้อง admin
+    - เปลี่ยนเป็น service token
+    - ส่งต่อ
+    result: ได้คำตอบจากบริการ Python
+    exceptions:
+    - นอกรายการ → (404)
+    - เกินเวลา → (504)
+    - ต้นทางล้ม → (502)
+    - body เกิน 1MB → (413)
+    details:
+    - timeout ค่าเริ่มต้น 25 วินาที
+    - health เป็นสาธารณะ
+    - บริการ Python จำกัด 60 คำขอต่อนาทีต่อ IP ซึ่งผู้ใช้ทุกคนใช้ IP เดียวกันของ proxy
+    - 'ฟังก์ชัน Go: ServeHTTP (ใน strategy_proxy.go)'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - backend/internal/adapter/http/strategy_proxy.go::StrategyProxy
+    tests:
+    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyForwardsServiceTokenNotUserToken(
+    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyRejectsTraversalAndUnlistedPaths(
+    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyPrivilegedRoutesRequireAdmin(
+    status: ใช้งานในโค้ด
+  - id: FL-130
+    name: สั่งงานผ่าน gRPC
+    actor: บริการภายใน
+    trigger: เรียก gRPC พอร์ต 9000
+    steps:
+    - ตรวจ Bearer AUTH_TOKEN
+    - เลือกคำสั่ง
+    - ทำ order, bot, ข้อมูลตลาด หรือ DEX
+    - ตอบกลับ
+    result: บริการอื่นสั่งงานได้
+    exceptions:
+    - token ผิด → ปฏิเสธ
+    - ไม่ตั้ง AUTH_TOKEN → server ไม่เริ่ม
+    details:
+    - Python ส่งคำสั่งผ่านทางนี้เมื่อ SIGNAL_ORDER_EXECUTION_ENABLED=true (ค่าเริ่มต้น false, จำนวน 0.001)
+    - 'ฟังก์ชัน Go: ExecuteOrder, StartBot (ใน grpc_server.go)'
+    - 'เกี่ยวกับกฎใน SRS: BR-01'
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code:
+    - backend/internal/adapter/grpcserver/grpc_server.go::GRPCServer
+    tests:
+    - backend/internal/adapter/grpcserver/grpc_auth_test.go::func TestUnaryRequiresServiceToken(
+    status: ใช้งานในโค้ด
+  - id: FL-131
+    name: ดึงราคาและกระจายข้อมูลสด
+    actor: ระบบ
+    trigger: ทุก 10 วินาที และ stream จากกระดาน
+    steps:
+    - อ่านราคา 4 คู่
+    - publish เข้า Redis
+    - อัปเดตพอร์ตจำลอง
+    - ตรวจเตือนราคา
+    - ส่งผ่าน WebSocket
+    result: หน้าจอและตัวตรวจได้ราคาใหม่
+    exceptions:
+    - ดึงไม่ได้ → ข้ามคู่นั้น
+    details:
+    - 'ฟังก์ชัน Go: main (ใน main.go)'
+    - โค้ดอยู่ที่ backend/cmd/main.go
+    rules: []
+    data:
+    - Redis (เขียน)
+    screens: []
+    api: []
+    code: []
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-132
+    name: ซิงก์ราคาย้อนหลัง
+    actor: ระบบ
+    trigger: backend เริ่มและตามรอบ
+    steps:
+    - ดึงแท่ง 1h และ 24h ของ BTCUSDT และ ETHUSDT
+    - บันทึกลงฐานข้อมูล
+    result: มีข้อมูลให้ใช้ย้อนหลัง
+    exceptions:
+    - ดึงไม่ได้ → บันทึก log
+    details: []
+    rules: []
+    data:
+    - klines (เขียน)
+    screens: []
+    api: []
+    code:
+    - backend/internal/domain/service/historical_data_service.go::HistoricalDataService
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-133
+    name: ติดตั้ง migration ฐานข้อมูล
+    actor: ผู้ดูแลหรือระบบ
+    trigger: backend เริ่ม หรือรัน migrate
+    steps:
+    - อ่านไฟล์ 001–022
+    - ใช้กับ Postgres/Timescale
+    - บันทึกเวอร์ชัน
+    result: โครงสร้างตารางครบ
+    exceptions:
+    - ล้มเหลวตอน backend เริ่ม → แค่เตือนแล้วทำงานต่อ
+    details:
+    - สคริปต์ migrate.sh รองรับ up, down, version, create
+    - 'ฟังก์ชัน Go: main (ใน main.go)'
+    - โค้ดอยู่ที่ backend/cmd/migrate/main.go
+    rules: []
+    data:
+    - schema (เขียน)
+    screens: []
+    api: []
+    code: []
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-134
+    name: ย้ายการเข้ารหัสกระเป๋าเดิม
+    actor: ผู้ดูแล
+    trigger: รัน rekey-dex-wallets
+    steps:
+    - อ่านกระเป๋าเดิม
+    - ถอดด้วยคีย์เก่า
+    - เข้ารหัสด้วยคีย์ใหม่
+    - เขียนเมื่อใส่ -apply
+    result: กระเป๋าใช้คีย์ใหม่
+    exceptions:
+    - แถวที่เปิดไม่ได้ → รายงานและไม่แตะ
+    details:
+    - ค่าเริ่มต้นเป็น dry run
+    - ให้สำรองฐานข้อมูลก่อน
+    - 'ฟังก์ชัน Go: main (ใน main.go)'
+    - โค้ดอยู่ที่ backend/cmd/rekey-dex-wallets/main.go
+    rules: []
+    data:
+    - dex_wallets (เขียน)
+    screens: []
+    api: []
+    code: []
+    tests:
+    - backend/internal/domain/service/wallet_key_test.go::func TestReencryptLegacyWalletCiphertext(
+    status: ใช้งานในโค้ด
+  - id: FL-135
+    name: ติดตั้งขึ้น production
+    actor: ผู้ดูแล
+    trigger: สั่ง workflow_dispatch พร้อม deploy_production บน main
+    steps:
+    - รันเทสต์และ security
+    - build image
+    - ssh เข้าเครื่อง
+    - git pull และ compose up
+    - docker system prune
+    result: บริการเวอร์ชันใหม่ทำงาน
+    exceptions:
+    - เทสต์ไม่ผ่าน → ไม่ deploy
+    details:
+    - ไม่มี health check หรือ rollback ในขั้นตอน
+    - prune ใช้ -af --volumes จึงลบ volume ที่ไม่มี container ใช้
+    - ไม่มีงานตามเวลา (cron) ใน workflow
+    - โค้ดอยู่ที่ .github/workflows/ci-cd.yml, deploy.sh
+    rules: []
+    data: []
+    screens: []
+    api: []
+    code: []
+    tests: []
+    status: ใช้งานในโค้ด
+  - id: FL-136
+    name: เครื่องมือตรวจและรายงานจากเครื่อง
+    actor: ผู้ดูแล
+    trigger: รันสคริปต์ monitor, snapshot หรือ backfill
+    steps:
+    - อ่านสถานะจาก API/Redis
+    - สรุปรายงาน
+    - บันทึกไฟล์หรือเติม journal
+    result: ได้รายงานสถานะ
+    exceptions:
+    - บริการไม่ตอบ → รายงานว่าง
+    details:
+    - snapshot_report แนะนำ cron ทุก 5 ชั่วโมง (ตั้งเองภายนอก repo)
+    rules: []
+    data:
+    - ไฟล์รายงาน (เขียน)
+    screens: []
+    api: []
+    code:
+    - strategy/scripts/monitor.py::main
+    - strategy/scripts/snapshot_report.py::main
+    - strategy/scripts/backfill_journal.py::main
+    tests: []
+    status: ใช้งานในโค้ด
+not_flows:
+- path: frontend/src/app/[lang]/dashboard/docs/page.tsx
+  why: หน้าเอกสารคงที่ ไม่มีการเรียกข้อมูล
+- path: frontend/src/app/not-found.tsx
+  why: หน้า 404
+- path: frontend/src/app/[lang]/not-found.tsx
+  why: หน้า 404
+- path: strategy/app/arbitrage_api.py
+  why: router ที่ไม่ได้ mount ในบริการ
+- path: strategy/app/prediction_api.py
+  why: router ที่ไม่ได้ mount ในบริการ
+- path: strategy/app/telegram_bot.py
+  why: ตัวส่ง Telegram ฝั่ง Python ที่ไม่พบผู้ import
+open_questions:
+- PRD/SRS กล่าวถึง DCA, Polymarket, arbitrage paper และ grid 5 คู่ แต่โค้ดปัจจุบันไม่เริ่ม DCA, trend, Polymarket,
+  arbitrage และ grid จริงเริ่มที่ BTCTHB ตามค่าเริ่มต้น
+- 'UX-flow เรื่อง kill switch ของ Polymarket: บอตไม่ถูกเริ่ม และปุ่ม reset ได้ 409'
+- หน้า finance (บัญชี งบ เป้าหมาย สินทรัพย์ ไดอารี) ไม่บันทึกลง API ตั้งใจหรือค้างพัฒนา
+- หน้า paper-trading เรียกบริการ Python ที่ไม่มี /api/paper ควรชี้ไป Go หรือไม่
+- เส้นทาง DCA ที่มี id และ copy/{id} เข้าไม่ถึง ต้องการเปิดใช้หรือไม่
