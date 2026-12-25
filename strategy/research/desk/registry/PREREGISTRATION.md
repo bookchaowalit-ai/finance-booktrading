@@ -60,3 +60,24 @@ backtest, and the owner decides about real money (repository RUNBOOK, micro-live
   test would use numbers that were not public yet.
 - 2026-12-25: a filter based on a single variant (`S08`, `S10`) has no within-family PBO; point 3 of the gate is
   skipped for it, as written above.
+
+## Readings of the rules, fixed with the code and before the first run (2026-12-25)
+
+The rules above leave some choices open. These are the ones the code makes. Where two readings were possible the
+stricter one was taken.
+
+- Every variant runs on the development part only. The holdout is computed for the chosen variant alone, so nobody
+  sees a holdout number of a variant that was not chosen. PBO therefore also uses the development part.
+- First day: 2018-01-01. Perpetual data starts in September 2019, so `S04` and `S07` start on 2020-01-01, and `S05`,
+  which needs a year of funding history, on 2021-01-01. A benchmark always covers the same days as its strategy.
+- Trials in the deflated Sharpe: the daily development Sharpe of the 32 variants and the 9 published Sharpes of
+  2026-12-21. The number of days is reduced for positive autocorrelation.
+- Stress (point 5): the strategy gets the doubled costs or the extra day, the benchmark keeps its normal ones.
+- `S02` and `S10` count their 7 or 30 days from 2018-01-01 and let weights drift in between. Every other rule resets
+  its weights each day and pays for it. `S07` trades only when it opens or closes.
+- `S04` pairs a spot coin with the perpetual of the same ticker. Coins whose perpetual trades under another name
+  (1000SHIB, 1000PEPE) are skipped, as are coins without seven full days of funding.
+- An `error` in one family does not stop the others, but then no family gets a verdict: the number of trials is
+  incomplete.
+- Walk-forward (choose on all earlier days, hold the next year, 2020 to 2024) and the table of all variants are shown
+  as information. They are not part of the gate.

@@ -142,7 +142,8 @@ jobs:
         && python tests/significance_test.py && python tests/monte_carlo_test.py
         && python tests/risk_metrics_test.py && python tests/regimes_test.py
         && python tests/attribution_test.py && python tests/grid_backtest_test.py && python tests/momentum_backtest_test.py && python tests/sma_paper_test.py
-        && python tests/data_test.py && python tests/lake_signal_test.py)
+        && python tests/data_test.py && python tests/lake_signal_test.py
+        && python desk/tests/models_test.py && python desk/tests/desk_test.py)
         && uv export --frozen --no-dev --no-emit-project --format requirements-txt -q | diff -u requirements.txt -
 
   # ── Security: shared scan (gitleaks, Semgrep, OSV-Scanner, Trivy) ─────────────
