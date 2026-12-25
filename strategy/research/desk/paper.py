@@ -6,8 +6,8 @@ made-up money on its own, so one failing book never touches another.
 Life of an order: ``pending`` (signal at a close) -> ``filled`` (next day's close, slippage and fee charged),
 ``rejected`` (over a limit, or no price) or ``cancelled`` (the kill switch closed the book).
 
-Kill switch: when a book's drawdown passes its limit the switch latches, open orders are cancelled and the book is
-closed at the next close. Nothing in this code can release it. A new trial needs a new book id in
+Kill switch: when a book's drawdown passes its limit the switch latches, open orders are cancelled, also those due at
+that very close, and the book is closed at the next close. Nothing in this code can release it. A new trial needs a new book id in
 ``registry/books.json``, which leaves the old book and its loss on record.
 """
 
@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
 
-from engine import DELIST_HAIRCUT, FEE, Inst, Market, simulate, slippage, tbill
+from engine import DELIST_HAIRCUT, FEE, Inst, Market, lone_legs, simulate, slippage, tbill
 from rules import benchmark, make
 
 SCHEMA = """
@@ -115,18 +115,28 @@ class Book:
         day = m.days[i]
         due = self.db.execute("SELECT * FROM orders WHERE book=? AND due_day=? AND status='pending'", (self.id, day))
         todo: list[tuple[int, Inst, float]] = []
-        for o in due.fetchall():
-            x = m.find(o["market"], o["symbol"], i)
-            if x is None:
-                self.db.execute("UPDATE orders SET status='rejected', reason='no price' WHERE id=?", (o["id"],))
+        orders = due.fetchall()
+        found = {(o["market"], o["symbol"]): m.find(o["market"], o["symbol"], i) for o in orders}
+        targets = {(o["market"], o["symbol"]): o["target"] for o in orders}
+        alone = lone_legs(targets, lambda key: found[key] is not None)
+        for o in orders:
+            key = (o["market"], o["symbol"])
+            x = found[key]
+            if x is None or (key in alone and key not in self.pos):
+                why = "no price" if x is None else "hedge has no price"
+                self.db.execute("UPDATE orders SET status='rejected', reason=? WHERE id=?", (why, o["id"]))
             else:
-                todo.append((o["id"], x, o["target"]))
+                todo.append((o["id"], x, 0.0 if key in alone else o["target"]))
         equity = self.value()
 
         def held(x: Inst) -> float:
             return self.pos.get((x.market, x.symbol), (0.0,))[0]
 
-        cost = sum(abs(w * equity - held(x) * x.px(i)) * (FEE[x.market] + slippage(x, i)) for _, x, w in todo)
+        # Cost depends on the size of the trades and the size on what is left after cost: iterate to the fixed point.
+        cost = 0.0
+        for _ in range(50):
+            sizes = [(abs(w * (equity - cost) - held(x) * x.px(i)), FEE[x.market] + slippage(x, i)) for _, x, w in todo]
+            cost = sum(size * rate for size, rate in sizes)
         for oid, x, w in todo:
             qty = w * (equity - cost) / x.px(i) - held(x)
             if abs(qty) * x.px(i) > 1e-9:
@@ -147,6 +157,16 @@ class Book:
                 "VALUES (?,?,?,?,?,?,?,?)",
                 (self.id, m.days[i], due, *key, w, "rejected" if bad else "pending", "gross limit" if bad else None),
             )
+
+    def trip(self, day: str) -> None:
+        """Latch the kill switch when the drawdown is past its limit, and cancel everything still open."""
+        eq = self.value()
+        if killed(self.db, self.id) or eq >= self.peak * (1 - self.spec["max_drawdown"]):
+            return
+        self.event(day, "kill", f"drawdown {1 - eq / self.peak:.1%} passed {self.spec['max_drawdown']:.0%}")
+        self.db.execute(
+            "UPDATE orders SET status='cancelled', reason='kill switch' WHERE book=? AND status='pending'", (self.id,)
+        )
 
     def save(self, day: str) -> float:
         eq = self.value()
@@ -187,28 +207,29 @@ def _dump(target: Mapping[tuple, float] | None) -> str:
 def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone."""
     book, wanted, done = Book(db, spec), targets_since(m, spec), []
-    for day, target in wanted.items():
-        old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
-        if old and old["target"] != _dump(target):
-            book.event(day, "revised", "the source changed a past price; the recorded order stands")
+    with db:
+        for day, target in wanted.items():
+            old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
+            if old and old["target"] != _dump(target):
+                book.event(day, "revised", "the source changed a past price; the recorded order stands")
     first = _first(m, spec)
-    for i in range(first - 1 if book.day is None else m.index[book.day] + 1, len(m.days)):
+    # Every finished day has a signal, the eve too, which has no equity row yet.
+    seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
+    if seen and seen > m.days[-1]:
+        return []
+    for i in range(first - 1 if seen is None else m.index[seen] + 1, len(m.days)):
         day, due = m.days[i], (m.days[i + 1] if i + 1 < len(m.days) else _shift(m.days[i], 1))
         with db:  # one transaction a day: a crash leaves the day undone, not half done
             if i >= first:
                 book.mark(m, i)
+                book.trip(day)  # before the orders of this close, so a book that is being stopped opens nothing
                 book.execute(m, i)
-                eq = book.save(day)
+                book.trip(day)
+                book.save(day)
                 done.append(day)
-                if not killed(db, book.id) and eq < book.peak * (1 - spec["max_drawdown"]):
-                    book.event(day, "kill", f"drawdown {1 - eq / book.peak:.1%} passed {spec['max_drawdown']:.0%}")
             target = wanted[day]
             db.execute("INSERT OR IGNORE INTO signals VALUES (?,?,?)", (book.id, day, _dump(target)))
             if killed(db, book.id):
-                db.execute(
-                    "UPDATE orders SET status='cancelled', reason='kill switch' WHERE book=? AND status='pending'",
-                    (book.id,),
-                )
                 if book.pos:
                     book.order(m, i, due, {}, None)
             elif target is not None:
@@ -246,10 +267,10 @@ def reconcile(db: sqlite3.Connection, m: Market, spec: Mapping) -> dict:
     if abs(explained - row["equity"]) > 1e-6 * spec["capital"]:
         problems.append(f"profit parts give {explained:.4f}, the book says {row['equity']:.4f}")
     # After a kill or a refused order the ledger must differ from the uncontrolled replay, so that check stops there.
-    stop = db.execute(
-        "SELECT MIN(day) AS d FROM events WHERE book=? AND kind IN ('kill','limit','revised')", (book.id,)
-    )
-    until, gap = min(book.day, stop.fetchone()["d"] or book.day), 0.0
+    # A kill already cancels the orders of its own day; the other two act on the orders of the day after.
+    stop = db.execute("SELECT MIN(day) AS d FROM events WHERE book=? AND kind IN ('limit','revised')", (book.id,))
+    dead = killed(db, book.id)
+    until, gap = min(book.day, stop.fetchone()["d"] or book.day, _shift(dead, -1) if dead else book.day), 0.0
     if until > spec["start"]:
         growth = 1.0
         for r in simulate(m, make(spec["strategy"], spec["params"]), spec["start"], until)["returns"]:

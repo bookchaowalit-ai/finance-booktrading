@@ -10,6 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 import random
+import statistics
 from collections.abc import Callable, Sequence
 from statistics import NormalDist
 
@@ -61,7 +62,7 @@ def pbo_cscv(trials: Sequence[Sequence[float]], blocks: int = 10) -> dict:
         "pbo": sum(1 for x in logits if x <= 0) / len(logits),
         "splits": len(logits),
         "prob_oos_loss": losses / len(logits),
-        "median_logit": sorted(logits)[len(logits) // 2],
+        "median_logit": statistics.median(logits),
     }
 
 

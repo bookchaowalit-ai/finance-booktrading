@@ -31,7 +31,7 @@ For `S04` and `S07` the benchmark is a bill or cash, so the gate compares return
 - Doubled costs: Sharpe 0.56; one more day of delay: 0.70
 - Sum of daily contributions: price 378%, fee -40%, slippage -36%
 - Turnover 44 times a year, mean exposure 45%
-- Walk-forward 2020 to 2024: Sharpe 1.00, CAGR 45.2%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 1.00, CAGR 45.2%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -57,7 +57,7 @@ By year, benchmark in brackets: 2018 -25% (-80%) | 2019 36% (9%) | 2020 201% (14
 - Doubled costs: Sharpe 0.34; one more day of delay: 0.42
 - Sum of daily contributions: price 460%, fee -38%, slippage -48%, delisting -5%
 - Turnover 42 times a year, mean exposure 100%
-- Walk-forward 2020 to 2024: Sharpe 0.95, CAGR 55.8%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 0.95, CAGR 55.8%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -78,7 +78,7 @@ By year, benchmark in brackets: 2018 -51% (-81%) | 2019 54% (0%) | 2020 372% (14
 - Doubled costs: Sharpe -1.54; one more day of delay: -0.72
 - Sum of daily contributions: price -298%, fee -214%, slippage -307%, delisting -15%
 - Turnover 238 times a year, mean exposure 100%
-- Walk-forward 2020 to 2024: Sharpe -0.49, CAGR -64.9%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe -0.49, CAGR -64.9%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -98,7 +98,7 @@ By year, benchmark in brackets: 2018 -97% (-81%) | 2019 -76% (0%) | 2020 -48% (1
 - Doubled costs: Sharpe -0.49; one more day of delay: 2.14
 - Sum of daily contributions: price 1%, funding 60%, fee -17%, slippage -15%
 - Turnover 33 times a year, mean exposure 103%
-- Walk-forward 2020 to 2024: Sharpe 4.66, CAGR 5.6%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 4.66, CAGR 5.6%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -118,7 +118,7 @@ By year, benchmark in brackets: 2020 10% (0%) | 2021 24% (0%) | 2022 -3% (2%) | 
 - Doubled costs: Sharpe 0.20; one more day of delay: 0.26
 - Sum of daily contributions: price 64%, fee -8%, slippage -4%
 - Turnover 14 times a year, mean exposure 24%
-- Walk-forward 2020 to 2024: Sharpe -0.54, CAGR -27.2%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe -0.54, CAGR -27.2%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -137,7 +137,7 @@ By year, benchmark in brackets: 2021 26% (196%) | 2022 -19% (-65%) | 2023 10% (1
 - Doubled costs: Sharpe 0.52; one more day of delay: 0.54
 - Sum of daily contributions: price 217%, fee -5%, slippage -3%
 - Turnover 6 times a year, mean exposure 74%
-- Walk-forward 2020 to 2024: Sharpe 1.17, CAGR 52.0%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 1.17, CAGR 52.0%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ By year, benchmark in brackets: 2018 -52% (-72%) | 2019 90% (94%) | 2020 161% (3
 - Doubled costs: Sharpe 0.28; one more day of delay: 0.34
 - Sum of daily contributions: price 53%, funding 4%, fee -3%, slippage -3%
 - Turnover 8 times a year, mean exposure 57%
-- Walk-forward 2020 to 2024: Sharpe 0.55, CAGR 11.4%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 0.55, CAGR 11.4%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -178,7 +178,7 @@ By year, benchmark in brackets: 2020 2% (0%) | 2021 21% (0%) | 2022 13% (0%) | 2
 - Doubled costs: Sharpe 0.50; one more day of delay: 0.69
 - Sum of daily contributions: price 228%, fee -19%, slippage -17%
 - Turnover 21 times a year, mean exposure 25%
-- Walk-forward 2020 to 2024: Sharpe 0.94, CAGR 33.4%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 0.94, CAGR 33.4%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -196,7 +196,7 @@ By year, benchmark in brackets: 2018 1% (-26%) | 2019 -3% (45%) | 2020 215% (125
 - Doubled costs: Sharpe 0.27; one more day of delay: 0.23
 - Sum of daily contributions: price 138%, fee -22%, slippage -11%
 - Turnover 24 times a year, mean exposure 26%
-- Walk-forward 2020 to 2024: Sharpe 0.71, CAGR 14.8%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 0.71, CAGR 14.8%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -215,7 +215,7 @@ By year, benchmark in brackets: 2018 -9% (-72%) | 2019 13% (94%) | 2020 46% (302
 - Doubled costs: Sharpe 0.61; one more day of delay: 0.61
 - Sum of daily contributions: price 424%, fee -7%, slippage -9%
 - Turnover 7 times a year, mean exposure 100%
-- Walk-forward 2020 to 2024: Sharpe 1.26, CAGR 93.9%
+- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe 1.26, CAGR 93.9%
 
 | Variant (development only) | CAGR | Sharpe | Max DD | Turnover a year |
 |---|---|---|---|---|
@@ -226,7 +226,8 @@ By year, benchmark in brackets: 2018 -51% (-81%) | 2019 -7% (0%) | 2020 269% (14
 ## Limits
 
 - One exchange, daily closes, no order book: capacity and intraday risk are not measured. Slippage is an assumption.
+- Funding of a day is applied to the notional at the previous close, not to the mark price of each settlement, and a missing rate counts as zero.
 - The carry test has no margin calls or exchange failure. A real carry book can be liquidated on one leg.
 - The ideas come from papers whose authors saw most of these years. Only forward paper trading is free of that.
 
-Data fingerprint: `3c56871c41e9e6b5`. Statistics derived from Binance market data (data.binance.vision, CC BY-NC-SA 4.0), the US Treasury and the Federal Reserve Board. This folder is shared under the same licence, for non-commercial use. Not investment advice.
+Data fingerprint: `b8664161e67bbd8a`. Statistics derived from Binance market data (data.binance.vision, CC BY-NC-SA 4.0), the US Treasury and the Federal Reserve Board. This folder is shared under the same licence, for non-commercial use. Not investment advice.

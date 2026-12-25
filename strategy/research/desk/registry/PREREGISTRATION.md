@@ -81,3 +81,16 @@ stricter one was taken.
   incomplete.
 - Walk-forward (choose on all earlier days, hold the next year, 2020 to 2024) and the table of all variants are shown
   as information. They are not part of the gate.
+
+## Corrections after the first run (2026-12-25, written before the second run)
+
+A review of the code after the first run found defects. No rule, variant, split, cost or gate changes. The second run
+replaces the numbers of the first, which stay in the git history (commit `1f6c5e6`); the results README compares them.
+
+- **Universe of `S04`.** Perpetuals had been collected only for coins whose monthly volume ever ranked in the top 40.
+  That lets later volume decide who is in the universe earlier. Now every listed perpetual of a coin in the spot
+  universe is collected.
+- **Hedges.** When one leg of a hedge has no price at the close where it should trade, the other leg is not held alone.
+- **Errors.** A failure while judging one family now withholds the verdict of all, as the readings above say.
+- **Approximation, not changed.** Funding is applied to the notional at the previous close, and a missing rate counts as
+  zero. The exchange uses the mark price of each settlement.

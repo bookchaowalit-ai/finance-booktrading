@@ -9,6 +9,7 @@ import math
 import random
 import sys
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 
@@ -71,6 +72,24 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(collect.parse_treasury(text), [("2024-01-02", 5.4)])
         page = '<th id="a"> 2-JAN-24</th><td headers="x"> 119.5 </td><th> 3-JAN-24 </th><td>  ND</td>'
         self.assertEqual(collect.parse_h10(page), [("2024-01-02", 119.5)])
+
+    def test_only_https_is_opened(self):
+        for url in ("file:///etc/hosts", "http://127.0.0.1/", "ftp://127.0.0.1/"):
+            self.assertRaises(ValueError, collect.http_get, url)
+            self.assertRaises(urllib.error.URLError, collect.HTTPS.open, url)
+
+    def test_a_ticker_that_went_away_is_asked_again_after_a_month(self):
+        db, asked, real = collect.connect(":memory:"), [], collect.fetch_bars
+        now = collect.day_ms("2026-06-01")
+        db.execute("INSERT INTO gone VALUES ('spot','OLD','2026-04-20')")
+        db.execute("INSERT INTO gone VALUES ('spot','NEW','2026-05-20')")
+        collect.fetch_bars = lambda market, sym, since, now_ms: asked.append(sym) or []
+        try:
+            collect.collect_bars(db, "spot", ["OLD", "NEW"], now, 1)
+        finally:
+            collect.fetch_bars = real
+        self.assertEqual(asked, ["OLD"])
+        self.assertEqual(db.execute("SELECT checked FROM gone WHERE symbol='OLD'").fetchone()[0], "2026-05-31")
 
     def test_zip_header_is_skipped(self):
         buf = io.BytesIO()
@@ -268,6 +287,14 @@ class RoundTest(unittest.TestCase):
             res = round1.run_round(m, broken, [0.0])
             self.assertIn("error", res["families"]["S03"])
             self.assertIn("develop", res["families"]["S10"])
+            self.assertFalse(any("result" in v for v in res["families"].values()))
+            judge = round1.judge
+            try:  # a failure while judging takes the verdicts of the others away too
+                round1.judge = lambda m, s, *rest: {"status": "paper"} if s["id"] != "S08" else 1 / 0
+                res = round1.run_round(m, self.reg, [0.0])
+            finally:
+                round1.judge = judge
+            self.assertIn("error", res["families"]["S08"])
             self.assertFalse(any("result" in v for v in res["families"].values()))
         finally:
             round1.DEFAULT_START, round1.STARTS = first, starts

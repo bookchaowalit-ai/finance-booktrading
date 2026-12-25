@@ -50,7 +50,10 @@ def beats(name: str, strategy: Sequence[float], bench: Sequence[float]) -> bool:
 
 
 def walk_forward(days: Sequence[str], trials: Sequence[Sequence[float]], first: int = 2020) -> list[float]:
-    """Each year is held with the variant that had the best Sharpe on every day before it."""
+    """Each year is held with the variant that had the best Sharpe on every day before it.
+
+    The returns are spliced from the variants' own runs, so the trades of a switch at New Year are not charged.
+    """
     out: list[float] = []
     for year in sorted({d[:4] for d in days if int(d[:4]) >= first}):
         a = next(i for i, d in enumerate(days) if d[:4] == year)
@@ -151,6 +154,9 @@ def run_round(m: Market, reg: dict, prior: Sequence[float]) -> dict:
             print(s["id"], row["result"]["status"], flush=True)
         except Exception:
             row["error"] = traceback.format_exc(limit=3)
+    if any("error" in v for v in out.values()):  # also when judging failed: no family keeps a verdict
+        for v in out.values():
+            v.pop("result", None)
     return {
         "round": reg["round"],
         "split": reg["split"],
@@ -223,7 +229,7 @@ def report(res: dict, reg: dict) -> str:
         ]
         if d["walk_forward"]:
             lines.append(
-                f"- Walk-forward 2020 to 2024: Sharpe {d['walk_forward']['sharpe']:.2f}, CAGR {pct(d['walk_forward']['cagr'])}"
+                f"- Walk-forward 2020 to 2024 (a change of variant at New Year is not charged): Sharpe {d['walk_forward']['sharpe']:.2f}, CAGR {pct(d['walk_forward']['cagr'])}"
             )
         lines += [
             "",
@@ -240,6 +246,8 @@ def report(res: dict, reg: dict) -> str:
         "## Limits",
         "",
         "- One exchange, daily closes, no order book: capacity and intraday risk are not measured. Slippage is an assumption.",
+        "- Funding of a day is applied to the notional at the previous close, not to the mark price of each settlement, and "
+        "a missing rate counts as zero.",
         "- The carry test has no margin calls or exchange failure. A real carry book can be liquidated on one leg.",
         "- The ideas come from papers whose authors saw most of these years. Only forward paper trading is free of that.",
         "",
