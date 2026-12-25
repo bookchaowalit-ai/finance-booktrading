@@ -218,20 +218,23 @@
    "id": "S08",
    "key": "macro_filter",
    "name": "Trend with a macro filter",
-   "rule": "S01 rule (n 50, top 10) held only while the macro series is below its 50-day average.",
+   "rule": "S01 rule (n 50, top 10) held only while the broad dollar index, as published 7 days earlier, is below its 50-day average.",
    "mechanism": "Risk assets do worse when volatility or the dollar rises.",
    "falsified_if": "No better than the same trend rule without the filter.",
    "benchmark": "S01:n=50,top=10",
    "variants": [
     {
-     "series": "VIXCLS"
-    },
-    {
-     "series": "DTWEXBGS"
+     "series": "USDBROAD"
     }
    ],
    "status": "registered",
-   "evidence": []
+   "evidence": [],
+   "withdrawn_variants": [
+    {
+     "series": "VIXCLS",
+     "reason": "withdrawn before any result: no source found whose terms allow storing the index"
+    }
+   ]
   },
   {
    "id": "S09",

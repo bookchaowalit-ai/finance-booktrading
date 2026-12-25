@@ -50,3 +50,13 @@ return than cash (0 %) or the Treasury bill, in the same comparison.
 
 `paper` is not `validated`. `validated` also needs at least 56 days of forward paper trading in line with the
 backtest, and the owner decides about real money (repository RUNBOOK, micro-live prerequisites).
+
+## Amendments (all made before any result was computed)
+
+- 2026-12-25, `S08`: the terms of FRED forbid storing its data, so the desk does not use it. The broad dollar index
+  comes from the Federal Reserve Board (H.10) and the Treasury bill from the US Treasury. No source was found whose
+  terms clearly allow storing the VIX, so that variant is withdrawn, not run and not counted. Round 1 has 32 variants.
+- 2026-12-25, `S08`: H.10 is published weekly, so the filter reads the value of 7 days earlier. Without this the
+  test would use numbers that were not public yet.
+- 2026-12-25: a filter based on a single variant (`S08`, `S10`) has no within-family PBO; point 3 of the gate is
+  skipped for it, as written above.
