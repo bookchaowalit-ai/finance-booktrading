@@ -128,12 +128,24 @@ class DataTest(unittest.TestCase):
             return lambda url: h15.encode() if "H15" in url else page.encode() if "h10" in url else blob(text)
 
         one, two = french([("200001", "1,1,1,1")]), french([("200001", "2,1,1,1")])
-        with tempfile.TemporaryDirectory() as d:
+        good, bad = world(), world()
+        for w in (good, bad):
+            w.firms = {k: [9.0] for k in w.industries}
+        bad.series["DEVX"][5] = None
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(data, "load", return_value=good) as loaded:
             store = Path(d)
             a = data.fetch(store, source(one), "2026-01-01")
             self.assertEqual(data.fetch(store, source(one), "2026-01-02"), a)
             b = data.fetch(store, source(two), "2026-01-03")
             c = data.fetch(store, source(two, "38.0"), "2026-01-04")  # a changed rate counts too
+            self.assertEqual(data.vintages(store), [a, b, c])
+            # A file that is broken or fails a check is never kept, so the next good one has nothing to trip over.
+            loaded.return_value = bad
+            with self.assertRaisesRegex(ValueError, "no hole"):
+                data.fetch(store, source(two, "39.0"), "2026-01-05")
+            loaded.side_effect = KeyError("column gone")
+            with self.assertRaises(KeyError):
+                data.fetch(store, source(two, "40.0"), "2026-01-06")
             self.assertEqual(data.vintages(store), [a, b, c])
         u, w = world(12), world(12)
         w.series["MKT"][3] += 0.001

@@ -77,7 +77,10 @@ def http_get(url: str, tries: int = 3, timeout: float = 40.0) -> bytes:
 
 
 def fetch(store: Path, get=http_get, today: str | None = None) -> Path:
-    """Download everything and keep it as a new vintage, unless nothing the desk uses has changed."""
+    """Download everything and keep it as a new vintage, unless nothing the desk uses has changed.
+
+    Files that do not load or fail a blocking check stay in a ``.part`` folder, which no run ever reads.
+    """
     urls = {f"{k}.zip": FRENCH.format(v) for k, v in FILES.items()} | {"h15.csv": H15, "thb.html": H10_THB}
     with ThreadPoolExecutor(4) as pool:
         blobs = dict(zip(urls, pool.map(get, urls.values()), strict=True))
@@ -101,6 +104,8 @@ def fetch(store: Path, get=http_get, today: str | None = None) -> Path:
             "fetched_at": today or dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         }
         (tmp / "meta.json").write_text(json.dumps(meta, indent=1))
+        if bad := faults(load(tmp)):
+            raise ValueError("download not kept: " + "; ".join(bad))
         tmp.rename(out)
     return out
 
