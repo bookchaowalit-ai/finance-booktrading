@@ -159,7 +159,7 @@ def report(w: lr_data.World, entries: list[dict], books: list[dict]) -> str:
                 f"{fall:.1%}{flag}",
             ]
         years = years_to_tell(b["alpha"], b["noise"])
-        tell = "never at this edge" if math.isinf(years) else f"{years:.0f}"
+        tell = "never at this edge" if math.isinf(years) else "over 200" if years > 200 else f"{years:.0f}"
         lines.append(f"| {b['id']} {b['name']} | {b['verdict']} | {want or 'bills'} | {' | '.join(cells)} | {tell} |")
     return "\n".join(lines) + "\n"
 

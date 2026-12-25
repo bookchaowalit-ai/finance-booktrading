@@ -435,6 +435,18 @@ class RegistryTest(unittest.TestCase):
             self.assertLess(s["start"], s["split"])
             self.assertAlmostEqual(sum(eng.benchmark_of(s["benchmark"], w)(w, 0).values()), 1.0)
 
+    def test_books_and_experiments_agree_with_the_verdicts(self):
+        books = json.loads((DESK / "registry/books.json").read_text())["books"]
+        log = json.loads((DESK / "registry/experiments.json").read_text())
+        rows = {e["id"]: e for e in log["experiments"]}
+        self.assertEqual(log["trials_so_far"], sum(e["variants"] for e in rows.values() if "chosen" in e))
+        for s, b in zip(STRATEGIES, books, strict=True):  # failed families are followed and logged too
+            e = rows[s["evidence"]]
+            self.assertEqual((b["experiment"], b["key"], b["benchmark"]), (e["id"], s["key"], s["benchmark"]))
+            self.assertEqual({b["verdict"], e["result"], s["status"]}, {s["status"]})
+            self.assertEqual(b["variant"], e["chosen"])
+            self.assertIn(b["variant"], s["variants"])
+
     def test_no_order_and_only_known_hosts(self):
         hosts = set()
         for p in DESK.glob("lr_*.py"):
