@@ -192,7 +192,7 @@ def simulate(
         want = rule(w, t - 1 - lag)
         rate = one_way(w.months[t]) * cost_mult
         paid = 0.0
-        for a in want.keys() | held.keys():
+        for a in sorted(want.keys() | held.keys()):  # a fixed order, so that a run repeats to the last digit
             size = abs(want.get(a, 0.0) - held.get(a, 0.0))
             inside = 2.0 * TURNOVER.get(a.split("_")[0], 0.0) * want.get(a, 0.0)
             traded = size + inside
