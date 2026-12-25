@@ -61,7 +61,7 @@ def render(rep: dict, cal: dict, risk: dict) -> str:
                      f"{pct(s['max_drawdown'], 0)} / {pct(b['max_drawdown'], 0)}", f"{s['months_under_water']} / {b['months_under_water']}",
                      f"{pct(d['chance'], 0)} / {pct(e['chance'], 0)}", pct(f["exposure"], 0), f"{f['turnover']:.1f}", pct(f["cost"], 2)])  # fmt: skip
     out += table(
-        "Family | Growth a year | Volatility | Worst fall | Months under water | Chance of a 30 % fall in 10 years | Invested | Traded a year | Cost a year",
+        "Family | Growth a year | Volatility | Worst fall | Months under water | Chance of a 30 % fall in 10 years | Invested | Traded a year | Trading cost a year",
         rows,
     )
     out += ["## Every variant on the development part", ""]
@@ -79,6 +79,25 @@ def render(rep: dict, cal: dict, risk: dict) -> str:
     rows = [[f["id"], f"{f['walk_forward']['sharpe']:.2f} / {f['walk_forward']['bench']:.2f}", f"{pct(f['walk_forward']['alpha'])} (t {f['walk_forward']['t']:.1f})"]
             for f in fam if f["walk_forward"]]  # fmt: skip
     out += table("Family | Sharpe / benchmark | Alpha a year", rows)
+    out += ["If trading and holding were free:", ""]
+    rows = [[f["id"], f"{f['without_costs']['sharpe']:.2f} / {f['without_costs']['bench']:.2f}",
+             f"{pct(f['without_costs']['alpha'])} (t {f['without_costs']['t']:.1f})"] for f in fam]  # fmt: skip
+    out += table("Family | Sharpe / benchmark | Alpha a year", rows)
+    out += [
+        "Asked after the first result: the trend rules against a constant share of the market with the same volatility.",
+        "",
+    ]
+    rows = []
+    for f in fam:
+        if m := f["constant_mix"]:
+            s = f["strategy"]
+            rows.append([f["id"], pct(m["market_share"], 0), f"{pct(s['full']['cagr'])} / {pct(m['full']['cagr'])}",
+                         f"{pct(s['full']['max_drawdown'], 0)} / {pct(m['full']['max_drawdown'], 0)}",
+                         f"{pct(s['post']['max_drawdown'], 0)} / {pct(m['post']['max_drawdown'], 0)}",
+                         f"{pct(f['drawdown_risk']['strategy']['chance'], 0)} / {pct(m['drawdown_risk']['chance'], 0)}"])  # fmt: skip
+    out += table(
+        "Family | Share | Growth a year | Worst fall | Worst fall, post | Chance of a 30 % fall in 10 years", rows
+    )
     out += ["The timing rules on markets they were not chosen on:", ""]
     out += table("Market | Rule | Sharpe / holding it | Alpha a year",
                  [[a["market"], a["rule"], f"{a['sharpe']:.2f} / {a['bench']:.2f}", f"{pct(a['alpha'])} (t {a['t']:.1f})"] for a in rep["abroad"]])  # fmt: skip

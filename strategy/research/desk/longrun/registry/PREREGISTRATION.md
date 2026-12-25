@@ -77,3 +77,25 @@ Winner: lowest mean quantile loss at 99 %. Also reported: breach rate, Kupiec an
 Walk-forward choice of variant; the timing rules on developed ex US and emerging markets; correlation with the five
 Fama-French factors and momentum; chance of a 30 % drawdown within ten years (stationary bootstrap, 12-month blocks);
 the market in baht since 2000.
+
+## After the first run (2026-12-25)
+
+The first run (`d661038`) was reviewed by a second model. These defects were fixed before the second run. No rule,
+variant, split or point of the gate was changed.
+
+- L08 paid two trades in its first month instead of three.
+- "Doubled costs" doubled the trading cost but not the yearly holding fee listed under Costs. Now both.
+- Calibration: the planted edge was added after the variant had been chosen. It is now there before.
+- Walk-forward (information): the book did not pay for switching variants, and L05 switched in July instead of January.
+- Risk models: the crisis table left out 1929 and the rest of 1987. The baht line had a Sharpe ratio against dollar bills.
+- Data: a month with fewer than 15 trading days now stops the run, and a changed Federal Reserve rate makes a new vintage.
+- Forward book: the delay of two extra months is enforced, scores are written down once with their vintage, and a lost
+  end of the journal is noticed.
+
+Known and left as registered:
+
+- PBO splits the months into ten equal blocks and drops the few that do not fit. With uneven blocks that use all months
+  L02 would be at 0.29 instead of 0.31 and meet point 5. It fails four other points.
+- L09 and L11 use breakpoints of NYSE stocks over all sizes, as the source builds them, not 30 % inside each size group.
+- L10 and L11 follow portfolios whose stocks the source picks again at each month end from data up to that day. That is no
+  look into the future, but the delay stress and the forward delay reach only the weight, which never changes.

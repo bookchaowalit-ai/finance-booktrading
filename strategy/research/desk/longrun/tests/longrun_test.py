@@ -104,7 +104,10 @@ class DataTest(unittest.TestCase):
         w.series["DEVX"][-1] = None
         self.assertIn("every series reaches the last month"[:20], failed(w))
         w = world()
-        w.series["MKT"][7] += 0.05
+        w.days[9] = []
+        self.assertIn("at least 15 trading days"[:20], failed(w))
+        w = world()
+        w.series["MKT"][7] += 0.006
         self.assertIn("daily market returns"[:20], failed(w))
         w = world()
         w.months[3] = w.months[2]
@@ -117,13 +120,19 @@ class DataTest(unittest.TestCase):
                 z.writestr("a.csv", text)
             return buf.getvalue()
 
-        old, new = blob(french([("200001", "1,1,1,1")])), blob(french([("200001", "2,1,1,1")]))
+        def source(text, baht="37.0"):
+            h15 = '"Time Period","RIFLGFCY10_N.B"\n2000-01-03,6.0\n'
+            page = f"<th>3-JAN-00</th><td>{baht}</td>"
+            return lambda url: h15.encode() if "H15" in url else page.encode() if "h10" in url else blob(text)
+
+        one, two = french([("200001", "1,1,1,1")]), french([("200001", "2,1,1,1")])
         with tempfile.TemporaryDirectory() as d:
             store = Path(d)
-            a = data.fetch(store, lambda _: old, "2026-01-01")
-            self.assertEqual(data.fetch(store, lambda _: old, "2026-01-02"), a)
-            b = data.fetch(store, lambda _: new, "2026-01-03")
-            self.assertEqual(data.vintages(store), [a, b])
+            a = data.fetch(store, source(one), "2026-01-01")
+            self.assertEqual(data.fetch(store, source(one), "2026-01-02"), a)
+            b = data.fetch(store, source(two), "2026-01-03")
+            c = data.fetch(store, source(two, "38.0"), "2026-01-04")  # a changed rate counts too
+            self.assertEqual(data.vintages(store), [a, b, c])
         u, w = world(12), world(12)
         w.series["MKT"][3] += 0.001
         got = data.revisions(u, w)
@@ -231,7 +240,8 @@ class EngineTest(unittest.TestCase):
         self.assertAlmostEqual(got["returns"][0], 0.999 * (1 + r) - 1, places=12)  # 0.10 % in 2005
         self.assertAlmostEqual(got["returns"][1], r, places=12)  # held, so no trade
         self.assertAlmostEqual(
-            eng.simulate(w, eng.always({"MKT": 1.0}), 1, 1, cost_mult=2.0)["returns"][0], 0.998 * (1 + r) - 1
+            eng.simulate(w, eng.always({"MKT": 1.0}), 1, 1, cost_mult=2.0)["returns"][0],
+            0.998 * (1.02 - 2 * 0.0005 / 12) - 1,
         )
 
     def test_drift_is_traded_back(self):
@@ -261,9 +271,13 @@ class EngineTest(unittest.TestCase):
         w = flat(2, MKT=0.0)
         w.days = [[(0.01 * (j + 1), 0.0) for j in range(10)]] * 2
         fee = 1 - 0.0005 / 12 * 0.4
-        for lag, days in ((0, (1, 2, 3, 10)), (1, (1, 2, 3, 4))):
-            want = math.prod(1 + 0.01 * d for d in days) * (1 - 0.002) * fee - 1
-            self.assertAlmostEqual(eng.simulate_tom(w, 1, 1, lag=lag)["returns"][0], want)
+        w.days = [w.days[0]] * 3
+        w.months = months_from("2005-01", 3)
+        # The first month buys, sells and buys again; after that one sale and one purchase a month.
+        for lag, days, trades in ((0, (1, 2, 3, 10), (3, 2)), (1, (1, 2, 3, 4), (2, 2))):
+            got = eng.simulate_tom(w, 1, 2, lag=lag)["returns"]
+            for r, k in zip(got, trades, strict=True):
+                self.assertAlmostEqual(r, math.prod(1 + 0.01 * d for d in days) * (1 - 0.001 * k) * fee - 1)
 
 
 class StatsTest(unittest.TestCase):
@@ -330,8 +344,19 @@ class GateTest(unittest.TestCase):
         # Strategy = benchmark plus a small independent noise, so that the known edge is all there is.
         rng = random.Random(1)
         for k in ("full", "double", "late"):
-            t[k] = {"returns": [r + rng.gauss(0, 0.004) for r in t["bench"]["returns"]]}
-        return rnd.judge(t, edge)
+            t[k] = {"returns": [r + edge / 12 + rng.gauss(0, 0.004) for r in t["bench"]["returns"]]}
+        return rnd.judge(t)
+
+    def test_edge_is_added_before_the_variant_is_chosen(self):
+        s, w, cache = {**STRATEGIES[0], "start": "2004-01", "split": "2010-12"}, world(), {}
+        a, b = rnd.trial(w, s, 0.0, cache), rnd.trial(w, s, 0.12, cache)
+        self.assertAlmostEqual(b["dev_ex"][1][5] - a["dev_ex"][1][5], 0.01)
+        self.assertEqual(rnd.trial(w, s, 0.12), b)
+
+    def test_walk_forward_pays_for_the_switch(self):
+        s = {**STRATEGIES[0], "start": "2002-01"}
+        got = rnd.walk_forward(world(), s)
+        self.assertEqual(got["from"], "2012-01")
 
     def test_edge_passes_and_nothing_fails(self):
         self.assertEqual(self.verdict(0.03)["status"], "candidate")
@@ -397,6 +422,21 @@ class ForwardTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             fwd.append(self.path, {"kind": "x"})
 
+    def test_a_lost_tail_or_file_is_found(self):
+        for k in range(3):
+            fwd.append(self.path, {"kind": "x", "k": k})
+        self.path.write_text("".join(self.path.read_text().splitlines(keepends=True)[:2]))
+        with self.assertRaises(ValueError):
+            fwd.read(self.path)
+        self.path.unlink()
+        with self.assertRaises(ValueError):
+            fwd.read(self.path)
+
+    def test_newer_data_than_planned_is_not_used(self):
+        fwd.decide(self.path, self.w, BOOKS, self.at(2026, 12, 25))  # November is already in the file
+        got = fwd.read(self.path)[0]
+        self.assertEqual((got["month"], got["data_through"]), ("2027-01", "2026-10"))
+
     def test_scores_follow_the_recorded_weights(self):
         w = self.w
         for y, m in ((2026, 7), (2026, 8), (2026, 10)):  # September's run was missed: October keeps September's weights
@@ -411,6 +451,11 @@ class ForwardTest(unittest.TestCase):
         a = w.index["2026-08"]
         want = eng.simulate(w, lambda _, i: plan[w.months[i + 1]], a, a + 3)["returns"]
         self.assertEqual(got["books"]["L04"]["returns"], want)
+        self.assertEqual(fwd.record_scores(self.path, w, BOOKS), got["months"])
+        old = fwd.read(self.path)
+        w.series["MKT"][a + 1] += 0.05  # a later revision does not change what was written down
+        self.assertEqual(fwd.record_scores(self.path, w, BOOKS), [])
+        self.assertEqual(fwd.read(self.path), old)
         text = fwd.report(w, fwd.read(self.path), BOOKS)
         self.assertIn("scored: 4", text)
         self.assertEqual(fwd.scores(w.cut(a - 1), rows, BOOKS), {})

@@ -27,8 +27,8 @@ MODELS = ("hs500", "ewma_n", "ewma_cf", "fhs")
 LEVELS = (0.95, 0.99)
 WINDOW, DECAY = 500, 0.94
 CRISES = {
-    "1930-32": ("1930-01", "1932-12"),
-    "1987-10": ("1987-10", "1987-10"),
+    "1929-32": ("1929-01", "1932-12"),
+    "1987": ("1987-01", "1987-12"),
     "2008-09": ("2008-01", "2009-12"),
     "2020": ("2020-01", "2020-12"),
 }
@@ -87,7 +87,8 @@ def forecasts(returns: Sequence[float]) -> Iterator[dict]:
 
 def validate(w: lr_data.World, start: str = "1930-01") -> dict:
     days = [(m, r) for m, d in zip(w.months, w.days, strict=True) for r, _ in d]
-    rows = [(m, r, f) for (m, r), f in zip(days[WINDOW:], forecasts([r for _, r in days]), strict=True) if m >= start]
+    every = [(m, r, f) for (m, r), f in zip(days[WINDOW:], forecasts([r for _, r in days]), strict=True)]
+    rows = [x for x in every if x[0] >= start]
     out = []
     for name in MODELS:
         for q in LEVELS:
@@ -95,7 +96,7 @@ def validate(w: lr_data.World, start: str = "1930-01") -> dict:
             n, k = len(hits), sum(hits)
             crisis = {}
             for c, (a, b) in CRISES.items():
-                part = [h for (m, _, _), h in zip(rows, hits, strict=True) if a <= m <= b]
+                part = [r < -f[name, q] for m, r, f in every if a <= m <= b]
                 crisis[c] = {"days": len(part), "breaches": sum(part), "expected": len(part) * (1 - q)}
             out.append(
                 {

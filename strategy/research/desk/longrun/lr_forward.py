@@ -26,7 +26,8 @@ import lr_engine as eng  # noqa: E402
 import lr_stats as st  # noqa: E402
 
 DECIDE_FROM_DAY = 20  # late in the month, to use the newest file, but always before the month it is for
-MAX_AGE = 4  # months between the last data month and the month decided; normal is 3
+DELAY = 3  # the month decided uses data up to three months before it, even when newer data is there
+MAX_AGE = 4  # one month more is accepted when the source is late
 GENESIS = "0" * 64
 
 
@@ -38,7 +39,11 @@ def digest(prev: str, body: dict) -> str:
 
 
 def read(path: Path) -> list[dict]:
-    """All entries, or an error when the chain does not hold."""
+    """All entries, or an error when the chain does not hold or its end is missing.
+
+    ``<journal>.head`` holds the number of entries and the last hash, so a lost tail is noticed. The head is also
+    printed in the report, which leaves this machine.
+    """
     rows = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
     prev = GENESIS
     for k, r in enumerate(rows):
@@ -46,6 +51,11 @@ def read(path: Path) -> list[dict]:
         if r["prev"] != prev or r["sha"] != digest(prev, body):
             raise ValueError(f"journal entry {k} was changed")
         prev = r["sha"]
+    head = path.with_suffix(".head")
+    if head.exists():
+        n, sha = head.read_text().split()
+        if len(rows) < int(n) or (int(n) and rows[int(n) - 1]["sha"] != sha):
+            raise ValueError(f"journal has lost entries: {len(rows)} left, {n} written")
     return rows
 
 
@@ -56,6 +66,7 @@ def append(path: Path, body: dict) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
         f.write(json.dumps(row, sort_keys=True) + "\n")
+    path.with_suffix(".head").write_text(f"{len(rows) + 1} {row['sha']}\n")
     return row
 
 
@@ -84,6 +95,9 @@ def decide(path: Path, w: lr_data.World, books: list[dict], now: dt.datetime) ->
     month = next_month(now.date())
     if now.day < DECIDE_FROM_DAY or any(r["kind"] == "decision" and r["month"] == month for r in read(path)):
         return None
+    late = months_between(w.months[-1], month) - DELAY
+    if late < 0:
+        w = w.cut(len(w.months) - 1 + late)
     if months_between(w.months[-1], month) > MAX_AGE:
         raise ValueError(f"data ends {w.months[-1]}, too old to decide {month}")
     body = {
@@ -124,6 +138,19 @@ def scores(w: lr_data.World, decisions: list[dict], books: list[dict]) -> dict:
     return {"months": w.months[a:], "bills": w.series["BILL"][a:], "books": out}
 
 
+def record_scores(path: Path, w: lr_data.World, books: list[dict]) -> list[str]:
+    """Write down each newly published month once, with the vintage it was scored on. Later revisions do not change it."""
+    entries = read(path)
+    s = scores(w, [r for r in entries if r["kind"] == "decision"], books)
+    done = {r["month"] for r in entries if r["kind"] == "score"}
+    new = [m for m in s.get("months", []) if m not in done]
+    for m in new:
+        i = s["months"].index(m)
+        got = {k: [b["returns"][i], b["benchmark"][i]] for k, b in s["books"].items()}
+        append(path, {"kind": "score", "month": m, "vintage": w.vintage, "returns": got})
+    return new
+
+
 def years_to_tell(alpha: float, noise: float, t: float = 2.0) -> float:
     """Years until an edge of ``alpha`` a year, seen through ``noise`` a year, is expected to reach ``t``."""
     return math.inf if alpha <= 0 else (t * noise / alpha) ** 2
@@ -132,15 +159,19 @@ def years_to_tell(alpha: float, noise: float, t: float = 2.0) -> float:
 def report(w: lr_data.World, entries: list[dict], books: list[dict]) -> str:
     decisions = [r for r in entries if r["kind"] == "decision"]
     last = decisions[-1] if decisions else None
-    s = scores(w, decisions, books)
-    n = len(s["months"]) if s else 0
+    scored = [r for r in entries if r["kind"] == "score"]
+    n = len(scored)
     lines = [
         "# Long-run forward book",
         "",
         "Simulated. No account and no order. A rule in this list is under observation, not recommended.",
         "",
         f"- Data through {w.months[-1]} (vintage {w.vintage})",
-        f"- Months decided: {len(decisions)}, scored: {n}" + (f" ({s['months'][0]} to {s['months'][-1]})" if n else ""),
+        f"- Months decided: {len(decisions)}, scored: {n}"
+        + (f" ({scored[0]['month']} to {scored[-1]['month']})" if n else ""),
+        f"- Journal: {len(entries)} entries, head `{entries[-1]['sha'] if entries else GENESIS}`",
+        "- L10 and L11 follow the published portfolio: the source picks its stocks again each month, so only the weight is",
+        "  decided here, not the list of stocks.",
         "- Every line needs years of months before it says anything; see the column on the right.",
         "",
         f"| Book | Verdict of the backtest | Weights for {last['month'] if last else '-'} | Growth, net | Benchmark | Worst fall | Years to tell |",
@@ -150,7 +181,7 @@ def report(w: lr_data.World, entries: list[dict], books: list[dict]) -> str:
         want = ", ".join(f"{k} {v:.0%}" for k, v in sorted(last["weights"].get(b["id"], {}).items())) if last else ""
         cells = ["-", "-", "-"]
         if n:
-            r, q = s["books"][b["id"]]["returns"], s["books"][b["id"]]["benchmark"]
+            r, q = ([x["returns"][b["id"]][k] for x in scored] for k in (0, 1))
             fall = st.drawdown(r)[0]
             flag = " (beyond the backtest's 95 % range)" if fall > b["worst_5pct"] else ""
             cells = [
@@ -181,6 +212,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     journal = store / "forward/journal.jsonl"
     if before and before[-1] != path:
         append(journal, {"kind": "revision", **lr_data.revisions(lr_data.load(before[-1]), w)})
+    record_scores(journal, w, books)
     made = decide(journal, w, books, dt.datetime.now(dt.UTC))
     text = report(w, read(journal), books)
     (store / "forward").mkdir(parents=True, exist_ok=True)

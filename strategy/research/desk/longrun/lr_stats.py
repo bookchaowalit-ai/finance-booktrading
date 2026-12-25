@@ -86,6 +86,8 @@ def drawdown_risk(
     """Chance of a fall beyond ``limit`` within ``months``, and the median and 95 % worst fall (12-month blocks)."""
     rng = random.Random(seed)
     n = len(returns)
+    if n < months:
+        raise ValueError(f"{n} months of history cannot fill paths of {months}")
     falls = []
     for _ in range(sims):
         path = stationary_bootstrap(n, 12, rng)[:months]

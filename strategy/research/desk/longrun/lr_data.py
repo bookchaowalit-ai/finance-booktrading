@@ -77,12 +77,18 @@ def http_get(url: str, tries: int = 3, timeout: float = 40.0) -> bytes:
 
 
 def fetch(store: Path, get=http_get, today: str | None = None) -> Path:
-    """Download everything and keep it as a new vintage, unless the French files are the ones we already have."""
+    """Download everything and keep it as a new vintage, unless nothing the desk uses has changed."""
     urls = {f"{k}.zip": FRENCH.format(v) for k, v in FILES.items()} | {"h15.csv": H15, "thb.html": H10_THB}
     with ThreadPoolExecutor(4) as pool:
         blobs = dict(zip(urls, pool.map(get, urls.values()), strict=True))
-    digest = hashlib.sha256(b"".join(blobs[k] for k in sorted(blobs) if k.endswith(".zip"))).hexdigest()
     months, _ = section(unzip(blobs["factors.zip"]), 0)
+    # The rate files grow every day, so only their month ends inside the French calendar count as a change.
+    ten = month_end(ten_year(blobs["h15.csv"].decode("utf-8-sig")))
+    thb = month_end(parse_h10(blobs["thb.html"].decode("latin1")))
+    rates = json.dumps([{m: v for m, v in x.items() if m <= months[-1]} for x in (ten, thb)], sort_keys=True)
+    digest = hashlib.sha256(
+        b"".join(blobs[k] for k in sorted(blobs) if k.endswith(".zip")) + rates.encode()
+    ).hexdigest()
     out = store / "vintages" / f"{months[-1]}-{digest[:12]}"
     if not out.exists():
         tmp = out.with_name(out.name + ".part")
@@ -91,7 +97,7 @@ def fetch(store: Path, get=http_get, today: str | None = None) -> Path:
             (tmp / name).write_bytes(blob)
         meta = {
             "data_through": months[-1],
-            "french_sha256": digest,
+            "sha256": digest,
             "fetched_at": today or dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         }
         (tmp / "meta.json").write_text(json.dumps(meta, indent=1))
@@ -155,6 +161,11 @@ def parse_h15(text: str) -> dict[str, dict[str, float]]:
         if vals:
             out[r[0]] = vals
     return out
+
+
+def ten_year(text: str) -> dict[str, float]:
+    """10-year constant-maturity yield by day, as a fraction."""
+    return {d: v["RIFLGFCY10"] / 100 for d, v in parse_h15(text).items() if "RIFLGFCY10" in v}
 
 
 def parse_h10(page: str) -> dict[str, float]:
@@ -247,11 +258,7 @@ def load(path: Path) -> World:
         ms, tab = section(text[key], 0)
         series[name] = align(zip(ms, tab[col], strict=True))
 
-    ten = {
-        d: v["RIFLGFCY10"] / 100
-        for d, v in parse_h15((path / "h15.csv").read_text("utf-8-sig")).items()
-        if "RIFLGFCY10" in v
-    }
+    ten = ten_year((path / "h15.csv").read_text("utf-8-sig"))
     ends = month_end(ten)
     keys = sorted(ends)
     bond = [(b, par_bond_return(ends[a], ends[b])) for a, b in itertools.pairwise(keys)]
@@ -318,11 +325,11 @@ def check(w: World) -> list[dict]:
     worst = max(gaps)
     add(
         "daily market returns compound to the monthly one",
-        worst[0] < 0.01,
+        worst[0] < 0.005,
         f"largest gap {worst[0]:.2%} in {worst[1]}, median {sorted(gaps)[len(gaps) // 2][0]:.3%}",
     )
     short = [w.months[i] for i, d in enumerate(w.days) if len(d) < 15]
-    add("at least 15 trading days in a month", not short, ", ".join(short) or "all", blocking=False)
+    add("at least 15 trading days in a month", not short, ", ".join(short) or "all")
 
     thin = {k: int(min(v for v in s if v is not None)) for k, s in w.firms.items()}
     few = {k: n for k, n in thin.items() if n < 5}

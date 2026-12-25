@@ -69,8 +69,8 @@ def _world(seed: int) -> dict:
     w = shuffled(_base, seed)
     out = {}
     for s in rnd.REGISTRY["strategies"]:
-        t = rnd.trial(w, s)
-        out[s["id"]] = [rnd.judge(t, e)["failed"] for e in EDGES]
+        cache: dict = {}
+        out[s["id"]] = [rnd.judge(rnd.trial(w, s, e, cache))["failed"] for e in EDGES]
     return out
 
 

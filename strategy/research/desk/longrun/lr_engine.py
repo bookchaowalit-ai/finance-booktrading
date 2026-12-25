@@ -203,7 +203,7 @@ def simulate(w: World, rule: Rule, start: int, end: int, lag: int = 0, cost_mult
             r = w.series[a][t]
             if r is None:
                 raise ValueError(f"{a} has no return in {w.months[t]}")
-            r -= FEE[kind(a)] / 12.0
+            r -= FEE[kind(a)] / 12.0 * cost_mult
             gross += x * r
             after[a] = x * (1.0 + r)
         held = {a: v / (1.0 + gross) for a, v in after.items()}
@@ -219,20 +219,23 @@ def simulate_tom(w: World, start: int, end: int, lag: int = 0, cost_mult: float 
 
     The exchange calendar is published in advance, so knowing which day is the last one is not a look into the future.
     """
-    rets, share, costs = [], 0.0, 0.0
+    rets, share, costs, trades, inside = [], 0.0, 0.0, 0, False
     for t in range(start, end + 1):
         days = w.days[t]
         n = len(days)
         held = {(j + lag) % n for j in (-1, 0, 1, 2)}
-        x = 1.0
+        x, count = 1.0, 0
         for j, (mkt, bill) in enumerate(days):
-            x *= 1.0 + (mkt if j in held else bill)
-        paid = 2.0 * one_way(w.months[t]) * cost_mult
+            count += (j in held) != inside
+            inside = j in held
+            x *= 1.0 + (mkt if inside else bill)
+        paid = count * one_way(w.months[t]) * cost_mult
+        trades += count
         share += len(held) / n
         costs += paid
-        rets.append(x * (1.0 - paid) * (1.0 - FEE["MKT"] / 12 * len(held) / n) - 1.0)
+        rets.append(x * (1.0 - paid) * (1.0 - FEE["MKT"] / 12 * cost_mult * len(held) / n) - 1.0)
     m = len(rets)
-    return {"returns": rets, "exposure": share / m, "turnover": 24.0, "cost": costs / m * 12}
+    return {"returns": rets, "exposure": share / m, "turnover": trades / m * 12, "cost": costs / m * 12}
 
 
 def run(w: World, key: str, variant: dict, start: int, end: int, lag: int = 0, cost_mult: float = 1.0) -> dict:

@@ -29,31 +29,40 @@ def label(v: dict) -> str:
     return ", ".join(f"{k} {x}" for k, x in v.items()) or "single"
 
 
-def trial(w: lr_data.World, s: dict) -> dict:
-    """Every simulation the gate needs. Variants that are not chosen are never run after the split."""
+def trial(w: lr_data.World, s: dict, edge: float = 0.0, cache: dict | None = None) -> dict:
+    """Every simulation the gate needs. Variants that are not chosen are never run after the split.
+
+    ``edge`` adds a known yearly return to every variant before anything is chosen (calibration only), and ``cache``
+    keeps the simulations of one world and family between edges.
+    """
     a, b, z = w.index[s["start"]], w.index[s["split"]], len(w.months) - 1
     bills = w.series["BILL"]
-    dev = [eng.run(w, s["key"], v, a, b) for v in s["variants"]]
-    dev_ex = [st.excess(r["returns"], bills[a : b + 1]) for r in dev]
-    pick = max(range(len(dev)), key=lambda j: st.sharpe(dev_ex[j]))
-    v = s["variants"][pick]
+    cache = {} if cache is None else cache
+
+    def go(j: int, end: int, **stress) -> dict:
+        key = (j, end, *stress.items())
+        if key not in cache:
+            cache[key] = eng.run(w, s["key"], s["variants"][j], a, end, **stress)
+        r = cache[key]
+        return {**r, "returns": [x + edge / 12.0 for x in r["returns"]]} if edge else r
+
+    dev_ex = [st.excess(go(j, b)["returns"], bills[a : b + 1]) for j in range(len(s["variants"]))]
+    pick = max(range(len(dev_ex)), key=lambda j: st.sharpe(dev_ex[j]))
     return {
         "pick": pick,
-        "dev": dev,
         "dev_ex": dev_ex,
-        "full": eng.run(w, s["key"], v, a, z),
-        "double": eng.run(w, s["key"], v, a, z, cost_mult=2.0),
-        "late": eng.run(w, s["key"], v, a, z, lag=1),
+        "full": go(pick, z),
+        "double": go(pick, z, cost_mult=2.0),
+        "late": go(pick, z, lag=1),
         "bench": eng.simulate(w, eng.benchmark_of(s["benchmark"], w), a, z),
         "bills": bills[a : z + 1],
         "split": b - a + 1,
     }
 
 
-def judge(t: dict, edge: float = 0.0) -> dict:
-    """The six points of the gate. ``edge`` adds a known yearly return to the strategy (calibration only)."""
-    e = edge / 12.0
-    ex = {k: [r + e - b for r, b in zip(t[k]["returns"], t["bills"], strict=True)] for k in ("full", "double", "late")}
+def judge(t: dict) -> dict:
+    """The six points of the gate."""
+    ex = {k: st.excess(t[k]["returns"], t["bills"]) for k in ("full", "double", "late")}
     bench = st.excess(t["bench"]["returns"], t["bills"])
     n = t["split"]
     base = st.sharpe(bench)
@@ -84,19 +93,42 @@ def judge(t: dict, edge: float = 0.0) -> dict:
 
 
 def walk_forward(w: lr_data.World, s: dict) -> dict | None:
-    """Information: each January take the variant with the best Sharpe on all earlier months."""
+    """Information: each January take the variant with the best Sharpe on all earlier months, ten years at least.
+
+    One book switches between the variants, so it pays for the switch.
+    """
     if len(s["variants"]) < 2:
         return None
     a, z = w.index[s["start"]], len(w.months) - 1
-    ex = [st.excess(eng.run(w, s["key"], v, a, z)["returns"], w.series["BILL"][a : z + 1]) for v in s["variants"]]
-    bench = st.excess(
-        eng.simulate(w, eng.benchmark_of(s["benchmark"], w), a, z)["returns"], w.series["BILL"][a : z + 1]
-    )
-    out, first = [], 120
-    for t in range(first, z - a + 1, 12):
-        best = max(range(len(ex)), key=lambda j: st.sharpe(ex[j][:t]))
-        out += ex[best][t : t + 12]
-    return {"sharpe": st.sharpe(out), "bench": st.sharpe(bench[first:]), **st.alpha(out, bench[first:])}
+    bills = w.series["BILL"]
+    ex = [st.excess(eng.run(w, s["key"], v, a, z)["returns"], bills[a:]) for v in s["variants"]]
+    first = next(t for t in range(a + 120, z) if w.months[t].endswith("-01"))
+    use, best = {}, 0
+    for t in range(first, z + 1):
+        if w.months[t].endswith("-01"):
+            best = max(range(len(ex)), key=lambda j: st.sharpe(ex[j][: t - a]))
+        use[t] = best
+    rules = [eng.rule_of(s["key"], v) for v in s["variants"]]
+    out = st.excess(eng.simulate(w, lambda x, i: rules[use[i + 1]](x, i), first, z)["returns"], bills[first:])
+    bench = st.excess(eng.simulate(w, eng.benchmark_of(s["benchmark"], w), first, z)["returns"], bills[first:])
+    return {"from": w.months[first], "sharpe": st.sharpe(out), "bench": st.sharpe(bench), **st.alpha(out, bench)}
+
+
+def same_volatility(w: lr_data.World, r: Sequence[float], start: int, split: int) -> dict:
+    """Asked after the first result: a constant share of the market that is as volatile as the rule."""
+    bills = w.series["BILL"][start:]
+    target = st.summary(r, bills)["vol"]
+    lo, hi = 0.0, 1.0
+    for _ in range(20):
+        mid = (lo + hi) / 2
+        mix = eng.simulate(w, eng.always({"MKT": mid}), start, len(w.months) - 1)["returns"]
+        lo, hi = (mid, hi) if st.summary(mix, bills)["vol"] < target else (lo, mid)
+    return {
+        "market_share": mid,
+        "full": st.summary(mix, bills),
+        "post": st.summary(mix[split:], bills[split:]),
+        "drawdown_risk": st.drawdown_risk(mix),
+    }
 
 
 def details(w: lr_data.World, s: dict, t: dict) -> dict:
@@ -119,7 +151,18 @@ def details(w: lr_data.World, s: dict, t: dict) -> dict:
         "drawdown_risk": {"strategy": st.drawdown_risk(r), "benchmark": st.drawdown_risk(b)},
         "factor_correlation": corr,
         "walk_forward": walk_forward(w, s),
+        "without_costs": without_costs(w, s, t),
+        "constant_mix": same_volatility(w, r, a, n) if s["key"] in ("sma", "tsmom") else None,
     }
+
+
+def without_costs(w: lr_data.World, s: dict, t: dict) -> dict:
+    """The chosen variant and its benchmark when trading and holding are free."""
+    a, z = w.index[s["start"]], len(w.months) - 1
+    x = eng.run(w, s["key"], s["variants"][t["pick"]], a, z, cost_mult=0.0)["returns"]
+    y = eng.simulate(w, eng.benchmark_of(s["benchmark"], w), a, z, cost_mult=0.0)["returns"]
+    x, y = st.excess(x, t["bills"]), st.excess(y, t["bills"])
+    return {"sharpe": st.sharpe(x), "bench": st.sharpe(y), **st.alpha(x, y)}
 
 
 def abroad(w: lr_data.World) -> list[dict]:
@@ -145,7 +188,9 @@ def in_baht(w: lr_data.World) -> dict:
     usd = w.series["MKT"][a:]
     thb = [(1 + r) * w.thb[a + j] / w.thb[a + j - 1] - 1 for j, r in enumerate(usd)]
     bills = w.series["BILL"][a:]
-    return {"from": w.months[a], "usd": st.summary(usd, bills), "thb": st.summary(thb, bills)}
+    out = {"from": w.months[a], "usd": st.summary(usd, bills), "thb": st.summary(thb, bills)}
+    del out["thb"]["sharpe"]  # there is no baht bill rate in the data
+    return out
 
 
 def main(argv: Sequence[str] | None = None) -> int:
