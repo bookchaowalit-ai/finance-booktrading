@@ -232,8 +232,8 @@ def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     a second run waits and then goes on from what the first one wrote.
     """
     wanted = targets_since(m, spec)  # slow, so before the lock
+    db.execute("BEGIN IMMEDIATE")  # an error when the caller has unsaved writes; those are left as they are
     with db:
-        db.execute("BEGIN IMMEDIATE")
         return _advance(Book(db, spec), m, spec, wanted)
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -159,6 +160,12 @@ class PaperTest(unittest.TestCase):
             paper.targets_since = meanwhile
             try:
                 self.assertEqual(paper.advance(slow, m, s), m.days[55:])
+                self.assertEqual(paper.advance(fast, m, s), [])
+                # A caller's unsaved writes are not thrown away.
+                slow.execute("INSERT INTO events VALUES ('x','d','k','unsaved')")
+                self.assertRaises(sqlite3.OperationalError, paper.advance, slow, m, {**s, "id": "other"})
+                slow.commit()
+                self.assertEqual(slow.execute("SELECT COUNT(*) FROM events").fetchone()[0], 1)
                 self.assertTrue(paper.reconcile(slow, m, s)["ok"])
                 self.assertEqual(slow.execute("SELECT COUNT(*) FROM equity").fetchone()[0], 10)
             finally:
