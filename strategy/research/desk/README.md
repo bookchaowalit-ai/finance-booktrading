@@ -16,7 +16,8 @@ forward. **Simulation only:** no exchange account, no key and no order endpoint 
 | `collect.py` | public market data into SQLite, delisted pairs included |
 | `models.py` | the models, standard library only |
 | `engine.py`, `rules.py` | portfolio engine and the registered rules |
-| `round1.py` | runs a round and writes its report |
+| `round1.py` | runs round 1 and writes its report |
+| `round2.py` | past-data numbers of the round 2 rules, as information without a verdict |
 | `paper.py`, `risk.py` | paper broker with ledger, reconciliation and latched kill switch; exposure and stress |
 | `drill.py` | runs the broker through a historic crash |
 | `daily.py` | the daily run and its report |
@@ -24,6 +25,7 @@ forward. **Simulation only:** no exchange account, no key and no order endpoint 
 ```bash
 python3 collect.py --db ~/.local/share/quant-desk/market.db     # first run: about 5 minutes
 python3 round1.py  --db ~/.local/share/quant-desk/market.db --out /tmp/round1
+python3 round2.py  --db ~/.local/share/quant-desk/market.db --out /tmp/round2
 python3 drill.py   --db ~/.local/share/quant-desk/market.db
 python3 daily.py   --state ~/.local/share/quant-desk
 ```
@@ -34,6 +36,7 @@ python3 daily.py   --state ~/.local/share/quant-desk
 2. Add the rule to `rules.py`. The look-ahead test covers it as soon as it is in the registry.
 3. Run it once. Add the experiment row whatever the outcome.
 4. The holdout of round 1 has been seen. A new idea built on it can only be judged on days after 2026-12-24.
+   Such a strategy has the status `forward`: a paper book and no verdict (`S11` and `S12`, round 2).
 
 ## Rules that do not bend
 

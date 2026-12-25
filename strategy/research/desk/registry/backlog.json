@@ -17,15 +17,15 @@
  "next": [
   {
    "id": "N-01",
-   "th": "รอบ 2: เก็บ funding เฉพาะ BTC กับ ETH แบบซื้อขายน้อยครั้ง ต้องลงทะเบียนกติกาก่อนรัน",
+   "th": "รอบ 2: S11 เก็บ funding เฉพาะ BTC กับ ETH แบบซื้อขายน้อยครั้ง ลงทะเบียนแล้ว ตัดสินเมื่อครบ 365 วันล่วงหน้า",
    "hypothesis": "Round 1 lost carry to turnover (33 times a year). Holding BTC and ETH with a wide entry and exit band may clear the Treasury bill.",
-   "judge": "forward only: the holdout was already seen by S04"
+   "judge": "book S11-A, forward only: the holdout was already seen by S04"
   },
   {
    "id": "N-02",
-   "th": "รอบ 2: ใช้เหรียญผันผวนต่ำเป็นตัวคัดเหรียญก่อนใช้กฎตามแนวโน้ม",
+   "th": "รอบ 2: S12 ใช้เหรียญผันผวนต่ำเป็นตัวคัดเหรียญก่อนใช้กฎตามแนวโน้ม ลงทะเบียนแล้ว ตัดสินเมื่อครบ 365 วันล่วงหน้า",
    "hypothesis": "S10 loses less than the universe (p = 0.01). As a filter in front of S01 it may cut the drawdown.",
-   "judge": "forward only: the holdout was already seen by S01 and S10"
+   "judge": "book S12-A, forward only: the holdout was already seen by S01 and S10"
   },
   {
    "id": "N-03",

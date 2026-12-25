@@ -283,15 +283,16 @@ class RulesTest(unittest.TestCase):
     def test_carry_band_opens_high_closes_below_zero_and_waits_in_between(self):
         n = 200
         flat = {"BTCUSDT": [100.0] * n, "ETHUSDT": [10.0] * n}
-        level = lambda i: 0.12 if i < 80 else 0.04 if i < 130 else -0.04  # noqa: E731
+        level = lambda i: 0.12 if i < 80 else 0.04 if i < 130 else -0.05  # noqa: E731
         m = market(flat, flat, {"BTCUSDT": {i: level(i) / 365 for i in range(n)}, "ETHUSDT": dict.fromkeys(range(n), 0.07 / 365)})  # fmt: skip
         rule = rules.carry_band(30, 0.08, 0.0, 0.25)
         got = {t: w for t in range(20, n) if (w := rule(m, t)) is not None}
-        self.assertEqual(list(got), [29, 145])  # 30 days of funding first; 15 days at -4 % still average to zero
+        # 30 days of funding first; 16 days at 4 % and 14 at -5 % are the first mean below zero.
+        self.assertEqual(list(got), [29, 143])
         self.assertEqual([(x.market, x.symbol) for x, _ in got[29]], [("spot", "BTCUSDT"), ("perp", "BTCUSDT")])
         self.assertAlmostEqual(got[29][0][1], 1 / 3)
         self.assertAlmostEqual(got[29][1][1], -1 / 3)
-        self.assertEqual(got[145], [])
+        self.assertEqual(got[143], [])
         self.assertIsNone(rules.carry_band(30, 0.08, 0.0, 0.25)(m, 100))  # 4 % never opens a new position
 
     def test_carry_band_resets_after_a_big_move_and_survives_missing_funding(self):

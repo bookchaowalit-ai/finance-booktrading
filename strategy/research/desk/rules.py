@@ -185,12 +185,8 @@ def carry_band(n: int, enter: float, leave: float, reset: float) -> Rule:
             x, p = m.find("spot", s, t), m.find("perp", s, t)
             if not x or not p:
                 continue
-            f = mean_funding(m, s, t, n)
-            if f is None:  # an incomplete history opens nothing and closes nothing
-                keep = s in held
-            else:
-                keep = f * 365 >= leave if s in held else f * 365 > enter
-            if keep:
+            f = mean_funding(m, s, t, n)  # None, an incomplete history, opens nothing and closes nothing
+            if (f is None or f * 365 >= leave) if s in held else (f is not None and f * 365 > enter):
                 now[s] = (x, p)
         if now.keys() == held.keys() and all(abs(x.px(t) / held[s] - 1) < reset for s, (x, _) in now.items()):
             return None  # let the weights drift

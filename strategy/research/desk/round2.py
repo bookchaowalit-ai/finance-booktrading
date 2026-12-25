@@ -78,7 +78,8 @@ def report(res: dict) -> str:
             f"## {k} {r['name']}",
             "",
             f"- Parameters: {label(r['params'])}; first day {r['start']}",
-            f"- Deflated Sharpe probability with {res['trials']} trials: {r['deflated_sharpe']['probability']:.3f}",
+            f"- Deflated Sharpe probability with {res['trials']} trials: {r['deflated_sharpe']['probability']:.3f} "
+            "(asks whether the return is above zero, not above the benchmark)",
             f"- Daily lead over the benchmark: p = {r['excess_t_test']['p_value']:.2f}, not corrected",
             f"- Doubled costs: CAGR {pct(r['doubled_costs']['cagr'])}; one more day of delay: {pct(r['one_day_later']['cagr'])}",
             "- Sum of daily contributions: " + ", ".join(f"{n} {pct(x)}" for n, x in r["attribution"].items() if x),
