@@ -185,7 +185,8 @@ def carry_band(n: int, enter: float, leave: float, reset: float) -> Rule:
             x, p = m.find("spot", s, t), m.find("perp", s, t)
             if not x or not p:
                 continue
-            f = mean_funding(m, s, t, n)  # None, an incomplete history, opens nothing and closes nothing
+            # None, an incomplete history, opens nothing and closes nothing.
+            f = None if any(i > t - n for i in m.partial.get(s, ()) if i <= t) else mean_funding(m, s, t, n)
             if (f is None or f * 365 >= leave) if s in held else (f is not None and f * 365 > enter):
                 now[s] = (x, p)
         if now.keys() == held.keys() and all(abs(x.px(t) / held[s] - 1) < reset for s, (x, _) in now.items()):
@@ -194,6 +195,13 @@ def carry_band(n: int, enter: float, leave: float, reset: float) -> Rule:
         w = 1 / 2 / CARRY_CAPITAL
         return [leg for x, p in now.values() for leg in ((x, w), (p, -w))]
 
+    def follow(m: Market, t: int, target: list) -> None:
+        """Take over the position a paper book recorded at day t, whatever today's data says about that day."""
+        nonlocal held
+        found = {s: m.find("spot", s, t) for market, s, _ in target if market == "spot"}
+        held = {s: x.px(t) if x else math.nan for s, x in found.items()}  # no price any more: set the legs again
+
+    rule.follow = follow
     return rule
 
 

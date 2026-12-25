@@ -157,3 +157,12 @@ are two more trials: the count goes from 41 to 43, and the deflated Sharpe shown
 - `S12`: when fewer than 10 coins have the 61 closes the volatility needs, each gets an equal share, as in `S01`.
 - `S11`: a paper book starts flat. Between 0 % and 8 % it waits for the next crossing, whatever a run on past data
   would be holding on that day.
+
+## Corrections after the first run (2026-12-25, before the first forward day)
+
+A review of the code found defects. No rule, number or judgement above changes, and the past-data numbers stay the same.
+
+- `S11` counted a day with fewer than three funding payments as a full day. It is now incomplete, as the rule says.
+- After a late revision of past funding, the paper book of `S11` could lose track of a position it holds and never close
+  it. It now goes on from the targets it recorded.
+- The daily report shows a round 2 rule as rejected as soon as its kill switch has latched.

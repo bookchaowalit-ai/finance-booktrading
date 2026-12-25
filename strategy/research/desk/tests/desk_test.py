@@ -8,6 +8,7 @@ import json
 import math
 import random
 import sys
+import tempfile
 import unittest
 import urllib.error
 import zipfile
@@ -303,6 +304,20 @@ class RulesTest(unittest.TestCase):
         got = {t: len(w) for t in range(29, n) if (w := rule(m, t)) is not None}
         # Opened, reset at +25 % (not at +24 %), untouched by the gap on day 50, closed when the perpetual ends.
         self.assertEqual(got, {29: 2, 45: 2, 55: 0})
+
+    def test_carry_band_ignores_a_window_with_an_unfinished_funding_day(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = collect.connect(Path(folder) / "m.db")
+            for i, d in enumerate(days_from(engine.EPOCH, 70)):
+                for part in ("spot", "perp"):
+                    db.execute("INSERT INTO bars VALUES (?,'BTCUSDT',?,1,1,1,1,1)", (part, d))
+                db.execute("INSERT INTO funding VALUES ('BTCUSDT',?,0.001,?)", (d, 2 if i == 35 else 3))
+            db.commit()
+            db.close()
+            m = engine.load(Path(folder) / "m.db", days_from(engine.EPOCH, 70)[-1])
+        self.assertEqual(m.partial, {"BTCUSDT": {35}})
+        fresh = lambda t: rules.carry_band(30, 0.08, 0.0, 0.25)(m, t)  # noqa: E731
+        self.assertEqual([t for t in range(70) if fresh(t)], [*range(29, 35), *range(65, 70)])
 
     def test_calm_trend_selects_every_30_days_and_then_follows_the_trend(self):
         n = 240

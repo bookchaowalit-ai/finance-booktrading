@@ -22,7 +22,7 @@ All numbers are net of fees, slippage and funding. Seen period: 2025-01-01 to 20
 ## S11 BTC and ETH funding carry with a wide band
 
 - Parameters: n 30, enter 0.08, leave 0.0, reset 0.25; first day 2020-01-01
-- Deflated Sharpe probability with 43 trials: 1.000 (asks whether the return is above zero, not above the benchmark)
+- Deflated Sharpe probability with 43 trials: 1.000 (asks whether the Sharpe is above the best one expected from that many trials without skill, not whether the rule beats its benchmark)
 - Daily lead over the benchmark: p = 0.00, not corrected
 - Doubled costs: CAGR 7.6%; one more day of delay: 8.1%
 - Sum of daily contributions: price -0.1%, funding 56.9%, fee -1.7%, slippage -1.2%
@@ -32,7 +32,7 @@ All numbers are net of fees, slippage and funding. Seen period: 2025-01-01 to 20
 ## S12 Trend filter on the calmest coins
 
 - Parameters: n 20, top 10, calm 60, pool 30; first day 2018-01-01
-- Deflated Sharpe probability with 43 trials: 0.000 (asks whether the return is above zero, not above the benchmark)
+- Deflated Sharpe probability with 43 trials: 0.000 (asks whether the Sharpe is above the best one expected from that many trials without skill, not whether the rule beats its benchmark)
 - Daily lead over the benchmark: p = 0.76, not corrected
 - Doubled costs: CAGR 17.0%; one more day of delay: 20.4%
 - Sum of daily contributions: price 407.8%, fee -40.2%, slippage -47.0%

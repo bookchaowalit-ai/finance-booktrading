@@ -175,6 +175,11 @@ STATUS = {
 
 def report(day: str, books: Sequence[dict], view: Mapping, checks: Mapping[str, dict], warnings: Sequence[str]) -> str:
     strategies = {s["id"]: s for s in read("strategies.json")["strategies"]}
+    evidence = {b["id"]: b for b in read("books.json")["books"]}
+    for b in books:  # registered for round 2: a latched kill switch is a rejection at once
+        s = strategies[evidence[b["id"]]["strategy"]]
+        if b.get("killed") and s["status"] == "forward":
+            s["status"] = "rejected"
     experiments, products, backlog = read("experiments.json"), read("products.json"), read("backlog.json")
     passed = [s for s in strategies.values() if s["status"] in ("paper", "validated")]
     rejected, waiting = ([s["id"] for s in strategies.values() if s["status"] == k] for k in ("rejected", "forward"))
@@ -182,7 +187,6 @@ def report(day: str, books: Sequence[dict], view: Mapping, checks: Mapping[str, 
     dead = [b["id"] for b in books if b.get("killed")]
     best = [r for r in view["carry"] if r["lead"] > 0]
     recent = sorted(experiments["experiments"], key=lambda e: e["date"], reverse=True)[:5]
-    evidence = {b["id"]: b for b in read("books.json")["books"]}
     lines = [
         f"# รายงานโต๊ะวิจัยการเงิน {day} (ปิดวัน UTC)",
         "",

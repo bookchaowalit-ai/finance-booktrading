@@ -29,6 +29,7 @@ FEE = {"spot": 0.0010, "perp": 0.0005}
 MAX_SLIPPAGE = 0.0025
 MIN_HISTORY = 90
 VOLUME_DAYS = 30
+SETTLEMENTS = 3  # funding is paid at least every eight hours; a day with fewer payments is not complete
 EPOCH = "2017-08-01"
 
 
@@ -73,6 +74,7 @@ class Market:
     funding: dict[str, dict[int, float]]
     macro: dict[str, tuple[list[int], list[float]]]
     fingerprint: str = ""
+    partial: dict[str, set[int]] = field(default_factory=dict)  # days with fewer funding payments than SETTLEMENTS
 
     def __post_init__(self) -> None:
         self.index = {d: i for i, d in enumerate(self.days)}
@@ -131,9 +133,12 @@ def load(db_path: str | Path, end: str) -> Market:
             digest.update(repr((m, *r)).encode())
         insts[m] = runs_of(rows, m, index)
     funding: dict[str, dict[int, float]] = {}
-    for r in db.execute("SELECT symbol, day, rate FROM funding WHERE day<=? ORDER BY symbol, day", (end,)):
-        digest.update(repr(r).encode())
+    partial: dict[str, set[int]] = {}
+    for *r, n in db.execute("SELECT symbol, day, rate, n FROM funding WHERE day<=? ORDER BY symbol, day", (end,)):
+        digest.update(repr(tuple(r)).encode())
         funding.setdefault(r[0], {})[index[r[1]]] = r[2]
+        if n < SETTLEMENTS:
+            partial.setdefault(r[0], set()).add(index[r[1]])
     macro: dict[str, tuple[list[int], list[float]]] = {}
     base = dt.date.fromisoformat(EPOCH)
     for s, d, v in db.execute("SELECT series, day, value FROM macro WHERE day<=? ORDER BY series, day", (end,)):
@@ -142,7 +147,7 @@ def load(db_path: str | Path, end: str) -> Market:
         idx.append((dt.date.fromisoformat(d) - base).days)
         vals.append(v)
     db.close()
-    return Market(days, insts["spot"], insts["perp"], funding, macro, digest.hexdigest())
+    return Market(days, insts["spot"], insts["perp"], funding, macro, digest.hexdigest(), partial)
 
 
 def slippage(inst: Inst, i: int) -> float:

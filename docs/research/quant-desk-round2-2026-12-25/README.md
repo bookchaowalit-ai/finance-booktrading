@@ -18,8 +18,9 @@ because they were computed, and they count: the desk is now at 43 trials, up fro
 - **`S11` traded less, as intended, and still lost to the bill lately.** Turnover is 3 times a year against 33 for
   `S04`. It made 8.0 % a year since 2020 against 3.0 % for the bill, but most of that is 2020 and 2021. In 2025 and
   2026 it made 1.5 % a year against 4.1 %. By its own "false if" line it would fail on those two years.
-- **The deflated Sharpe of `S11` (1.000) is not a pass.** It asks whether the return is above zero. A hedged book has
-  a tiny daily variation, so that is easy. The question for carry is the bill. Margin calls and exchange failure, the
+- **The deflated Sharpe of `S11` (1.000) is not a pass.** It asks whether the Sharpe is above the best one
+  expected from 43 trials without skill. A hedged book has a tiny daily variation, so its Sharpe is very high even when
+  it earns less than a bill. The question for carry is the bill. Margin calls and exchange failure, the
   real risks of this trade, are not in the numbers.
 - **`S12` is hardly different from the plain trend rule.** Sharpe 0.79 against 0.74, maximum drawdown 58 % against 62 %,
   daily lead p = 0.76. In 2025 and 2026 it lost slightly more than the rule without the filter.
