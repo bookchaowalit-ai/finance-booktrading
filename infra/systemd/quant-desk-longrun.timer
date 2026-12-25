@@ -1,0 +1,10 @@
+[Unit]
+Description=Long-run quant desk, twice a week (the source publishes monthly)
+
+[Timer]
+OnCalendar=Mon,Thu *-*-* 08:10 Asia/Bangkok
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
