@@ -1,7 +1,7 @@
 {
  "registry": "quant-desk-books",
  "version": 1,
- "note": "Observation books: every chosen variant of round 1 is followed forward although it was rejected, to test whether the verdicts hold. None is a candidate for real money. Parameters are frozen; a change needs a new book id.",
+ "note": "Observation books: every chosen variant of round 1 is followed forward although it was rejected, to test whether the verdicts hold. Books with status forward (round 2) have no verdict yet and no evidence number: only their forward days count. None is a candidate for real money. Parameters are frozen; a change needs a new book id.",
  "defaults": {
   "start": "2026-12-25",
   "capital": 10000,
@@ -143,6 +143,42 @@
     "experiment": "E-20261225-S10",
     "dsr": 0.0,
     "holdout_return": -0.563389
+   }
+  },
+  {
+   "id": "S11-A",
+   "strategy": "S11",
+   "status": "forward",
+   "start": "2026-12-26",
+   "params": {
+    "n": 30,
+    "enter": 0.08,
+    "leave": 0.0,
+    "reset": 0.25
+   },
+   "benchmark": "tbill",
+   "evidence": {
+    "experiment": "E-20261225-S11",
+    "dsr": null,
+    "holdout_return": null
+   }
+  },
+  {
+   "id": "S12-A",
+   "strategy": "S12",
+   "status": "forward",
+   "start": "2026-12-26",
+   "params": {
+    "n": 20,
+    "top": 10,
+    "calm": 60,
+    "pool": 30
+   },
+   "benchmark": "S01:n=20,top=10",
+   "evidence": {
+    "experiment": "E-20261225-S12",
+    "dsr": null,
+    "holdout_return": null
    }
   }
  ]

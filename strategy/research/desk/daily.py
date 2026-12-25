@@ -159,12 +159,13 @@ def pct(x: float | None, d: int = 2) -> str:
     return "-" if x is None else f"{x * 100:+.{d}f}%"
 
 
-def dsr(p: float) -> str:
-    return "ต่ำกว่า 1%" if p < 0.01 else f"{p * 100:.0f}%"
+def dsr(p: float | None) -> str:
+    return "-" if p is None else "ต่ำกว่า 1%" if p < 0.01 else f"{p * 100:.0f}%"
 
 
 STATUS = {
     "registered": "ลงทะเบียน",
+    "forward": "รอผลล่วงหน้า",
     "rejected": "ไม่ผ่าน",
     "paper": "ทดสอบล่วงหน้า",
     "validated": "ยืนยันแล้ว",
@@ -176,6 +177,7 @@ def report(day: str, books: Sequence[dict], view: Mapping, checks: Mapping[str, 
     strategies = {s["id"]: s for s in read("strategies.json")["strategies"]}
     experiments, products, backlog = read("experiments.json"), read("products.json"), read("backlog.json")
     passed = [s for s in strategies.values() if s["status"] in ("paper", "validated")]
+    rejected, waiting = ([s["id"] for s in strategies.values() if s["status"] == k] for k in ("rejected", "forward"))
     broken = {k: v["problems"] for k, v in checks.items() if not v["ok"]}
     dead = [b["id"] for b in books if b.get("killed")]
     best = [r for r in view["carry"] if r["lead"] > 0]
@@ -196,7 +198,8 @@ def report(day: str, books: Sequence[dict], view: Mapping, checks: Mapping[str, 
         "",
         "## 2. ผลทดลองล่วงหน้า (เงินจำลอง)",
         "",
-        "สมุดเหล่านี้คือกลยุทธ์ที่ไม่ผ่านเกณฑ์ เดินต่อเพื่อเก็บหลักฐานจริงเท่านั้น ไม่ใช่ตัวเลือกสำหรับเงินจริง",
+        f"สมุดเหล่านี้เดินเพื่อเก็บหลักฐานเท่านั้น ไม่ใช่ตัวเลือกสำหรับเงินจริง กลยุทธ์ที่ไม่ผ่านเกณฑ์ {len(rejected)} ตัว "
+        f"รอผลล่วงหน้าและยังไม่ตัดสิน {len(waiting)} ตัว ({', '.join(waiting) or 'ไม่มี'})",
         "",
         "| สมุด | วัน | สุทธิ | ตัวเทียบ | ลงลึกสุด | ราคา | funding | ค่าธรรมเนียม | ลื่นราคา | สถานะ |",
         "|---|---|---|---|---|---|---|---|---|---|",
@@ -215,13 +218,14 @@ def report(day: str, books: Sequence[dict], view: Mapping, checks: Mapping[str, 
         "",
         "## 3. อันดับกลยุทธ์ตามหลักฐาน",
         "",
-        "เรียงตามโอกาสที่ผลไม่ใช่โชค (deflated Sharpe) ไม่ได้เรียงตามกำไร ต้อง 95% ขึ้นไปและผ่านข้ออื่นด้วย",
+        "เรียงตามโอกาสที่ผลไม่ใช่โชค (deflated Sharpe) ไม่ได้เรียงตามกำไร ต้อง 95% ขึ้นไปและผ่านข้ออื่นด้วย "
+        "ตัวที่รอผลล่วงหน้าไม่มีตัวเลข เพราะใช้ข้อมูลอดีตตัดสินไม่ได้",
         "",
         "| กลยุทธ์ | โอกาสไม่ใช่โชค | ผลช่วงที่กันไว้ | สถานะ |",
         "|---|---|---|---|",
     ]
-    for k in sorted(evidence, key=lambda k: -evidence[k]["evidence"]["dsr"]):
-        e = evidence[k]["evidence"]
+    for k in sorted(evidence, key=lambda k: -(evidence[k]["evidence"]["dsr"] or 0.0)):
+        e =evidence[k]["evidence"]
         s = strategies[evidence[k]["strategy"]]
         lines.append(
             f"| {s['id']} {s['name']} | {dsr(e['dsr'])} | {pct(e['holdout_return'], 1)} | {STATUS[s['status']]} |"

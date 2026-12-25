@@ -151,3 +151,9 @@ Data, universe, timing and costs are those of round 1. One variant per rule, so 
 After the rules are in code each is run once on the days of round 1 (`S11` from 2020-01-01, `S12` from 2018-01-01, both
 to 2026-12-24). The numbers are published whatever they are, with no gate and no verdict, and change neither rule. They
 are two more trials: the count goes from 41 to 43, and the deflated Sharpe shown with them uses 43.
+
+## Readings, fixed with the code and before its first run
+
+- `S12`: when fewer than 10 coins have the 61 closes the volatility needs, each gets an equal share, as in `S01`.
+- `S11`: a paper book starts flat. Between 0 % and 8 % it waits for the next crossing, whatever a run on past data
+  would be holding on that day.

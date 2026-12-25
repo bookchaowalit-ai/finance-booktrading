@@ -3,7 +3,7 @@
  "version": 1,
  "updated": "2026-12-25",
  "note": "Failures stay here for good: they are the trial count of the next round.",
- "trials_so_far": 41,
+ "trials_so_far": 43,
  "experiments": [
   {
    "id": "E-20261129-WF",
