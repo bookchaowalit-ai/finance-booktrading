@@ -135,7 +135,8 @@ def load(db_path: str | Path, end: str) -> Market:
     funding: dict[str, dict[int, float]] = {}
     partial: dict[str, set[int]] = {}
     for *r, n in db.execute("SELECT symbol, day, rate, n FROM funding WHERE day<=? ORDER BY symbol, day", (end,)):
-        digest.update(repr(tuple(r)).encode())
+        # An unfinished day is marked, because a rule may skip it; complete data hashes as it always did.
+        digest.update(repr(tuple(r) if n >= SETTLEMENTS else (*r, "partial")).encode())
         funding.setdefault(r[0], {})[index[r[1]]] = r[2]
         if n < SETTLEMENTS:
             partial.setdefault(r[0], set()).add(index[r[1]])

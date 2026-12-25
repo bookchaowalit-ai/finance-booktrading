@@ -319,6 +319,20 @@ class RulesTest(unittest.TestCase):
         fresh = lambda t: rules.carry_band(30, 0.08, 0.0, 0.25)(m, t)  # noqa: E731
         self.assertEqual([t for t in range(70) if fresh(t)], [*range(29, 35), *range(65, 70)])
 
+    def test_fingerprint_tells_an_unfinished_funding_day_from_a_complete_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "m.db"
+
+            def fingerprint(payments):
+                db = collect.connect(path)
+                db.execute("INSERT OR REPLACE INTO funding VALUES ('BTCUSDT',?,0.001,?)", (engine.EPOCH, payments))
+                db.commit()
+                db.close()
+                return engine.load(path, engine.EPOCH).fingerprint
+
+            self.assertNotEqual(fingerprint(2), fingerprint(3))
+            self.assertEqual(fingerprint(3), fingerprint(6))  # both complete: the rules read the same data
+
     def test_calm_trend_selects_every_30_days_and_then_follows_the_trend(self):
         n = 240
 
