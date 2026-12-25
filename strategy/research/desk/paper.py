@@ -227,12 +227,12 @@ def _dump(target: Mapping[tuple, float] | None) -> str:
 
 def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone."""
+    wanted, done = targets_since(m, spec), []  # slow, so before the book is read: another run may finish meanwhile
     book = Book(db, spec)
     # Every finished day has a signal, the eve too, which has no equity row yet.
     seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
     if seen and seen > m.days[-1]:
         return []  # an older snapshot: nothing to do, and nothing it says about the past counts
-    wanted, done = targets_since(m, spec), []
     with db:
         for day, target in wanted.items():
             old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
