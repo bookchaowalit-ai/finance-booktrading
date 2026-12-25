@@ -95,7 +95,8 @@ replaces the numbers of the first, which stay in the git history (commit `1f6c5e
 - **Approximation, not changed.** Funding is applied to the notional at the previous close, and a missing rate counts as
   zero. The exchange uses the mark price of each settlement.
 
-A second review found smaller defects: a pair trade could keep one perpetual leg, late funding was not fetched again, a
-new or returning perpetual could be missed, and the tolerance of the replay was too narrow for slow build-ups. After
-the fixes the round and the crash drill were run a third time on the same data: every number is the same up to the
-last digits of floating point, so the committed files stay those of the second run.
+Two more reviews found smaller defects: a pair trade could keep one perpetual leg, late funding was not fetched again
+or not kept on record, a new or returning perpetual could be missed, and the replay of the ledger was only approximate.
+The replay now sizes positions exactly as the paper broker does and agrees with it to about 1e-14. After each batch of
+fixes the round and the crash drill were run again on the same data. Every number of the round is the same to nine
+digits, so `report.json` stays the one of the second run; the drill file has the new replay gaps.

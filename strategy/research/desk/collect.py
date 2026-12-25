@@ -87,10 +87,11 @@ class NotServed(Exception):
 
 
 def _https_only() -> urllib.request.OpenerDirector:
-    """An opener that knows https and nothing else: no file, ftp or plain http, also after a redirect."""
+    """An opener that knows https and nothing else: no file, ftp or plain http, also after a redirect.
+
+    Proxies are left out on purpose: urllib would hand the proxy's password on to wherever a redirect leads.
+    """
     opener = urllib.request.OpenerDirector()
-    proxies = {k: v for k, v in urllib.request.getproxies().items() if k == "https"}
-    opener.add_handler(urllib.request.ProxyHandler(proxies))
     for handler in (
         urllib.request.HTTPSHandler,
         urllib.request.HTTPRedirectHandler,
@@ -320,6 +321,8 @@ def collect_bars(
         last = max([b[0] for b in bars] + [have.get(sym, "")])
         if last < day_str(now_ms - 60 * DAY_MS):
             db.execute("INSERT OR REPLACE INTO gone VALUES (?,?,?)", (market, sym, yesterday))
+        else:
+            db.execute("DELETE FROM gone WHERE market=? AND symbol=?", (market, sym))
         db.commit()
     return rows, failures
 

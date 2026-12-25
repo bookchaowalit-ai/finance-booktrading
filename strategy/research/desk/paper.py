@@ -17,10 +17,11 @@ import datetime as dt
 import json
 import sqlite3
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from itertools import pairwise
 from pathlib import Path
 
-from engine import DELIST_HAIRCUT, FEE, MAX_SLIPPAGE, Inst, Market, lone_legs, simulate, slippage, tbill
+from engine import DELIST_HAIRCUT, FEE, Inst, Market, lone_legs, simulate, slippage, tbill
 from rules import benchmark, make
 
 SCHEMA = """
@@ -33,6 +34,7 @@ CREATE TABLE IF NOT EXISTS positions (book TEXT, market TEXT, symbol TEXT, qty R
 CREATE TABLE IF NOT EXISTS equity (book TEXT, day TEXT, equity REAL, cash REAL, realized REAL, unrealized REAL,
     fees REAL, slippage REAL, funding REAL, peak REAL, PRIMARY KEY (book, day));
 CREATE TABLE IF NOT EXISTS signals (book TEXT, day TEXT, target TEXT, PRIMARY KEY (book, day));
+CREATE TABLE IF NOT EXISTS rates (book TEXT, day TEXT, symbol TEXT, rate REAL, PRIMARY KEY (book, day, symbol));
 CREATE TABLE IF NOT EXISTS events (book TEXT, day TEXT, kind TEXT, detail TEXT, UNIQUE (book, day, kind, detail));
 """
 
@@ -105,7 +107,9 @@ class Book:
                 self.event(m.days[i], "delisted", f"{key[0]} {key[1]}")
                 continue
             if key[0] == "perp":  # the engine applies the rate to the notional at the previous close
-                paid = -qty * last * m.funding.get(key[1], {}).get(i, 0.0)
+                rate = m.funding.get(key[1], {}).get(i, 0.0)
+                self.db.execute("INSERT INTO rates VALUES (?,?,?,?)", (self.id, m.days[i], key[1], rate))
+                paid = -qty * last * rate
                 self.cash += paid
                 self.sums["funding"] += paid
             self.pos[key][2] = x.px(i)
@@ -200,23 +204,45 @@ def targets_since(m: Market, spec: Mapping) -> dict[str, dict[tuple, float] | No
     return out
 
 
+def booked(db: sqlite3.Connection, m: Market, book: str) -> tuple[Market, list[tuple[str, str]]]:
+    """The market with the funding this book was really charged, and the (day, symbol) where the source says otherwise now.
+
+    A payment that the source reports late changes the past. The ledger keeps what it booked, so the replay has to pay
+    the same rates. Signals still come from the data as it is now, for the ledger and for the replay.
+    """
+    funding, late = dict(m.funding), []
+    for r in db.execute("SELECT day, symbol, rate FROM rates WHERE book=? ORDER BY day, symbol", (book,)):
+        i = m.index.get(r["day"])  # None: this market ends before the ledger does
+        if i is not None and m.funding.get(r["symbol"], {}).get(i, 0.0) != r["rate"]:
+            late.append((r["day"], r["symbol"]))
+            if funding.get(r["symbol"]) is m.funding.get(r["symbol"]):
+                funding[r["symbol"]] = dict(m.funding.get(r["symbol"], {}))
+            funding[r["symbol"]][i] = r["rate"]
+    return (replace(m, funding=funding) if late else m), late
+
+
 def _dump(target: Mapping[tuple, float] | None) -> str:
     return json.dumps(None if target is None else sorted([*k, round(w, 10)] for k, w in target.items()))
 
 
 def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone."""
-    book, wanted, done = Book(db, spec), targets_since(m, spec), []
+    wanted, done = targets_since(m, spec), []  # slow, so before the book is read: another run may finish meanwhile
+    book = Book(db, spec)
+    # Every finished day has a signal, the eve too, which has no equity row yet.
+    seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
+    if seen and seen > m.days[-1]:
+        return []  # an older snapshot: nothing to do, and nothing it says about the past counts
     with db:
         for day, target in wanted.items():
             old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
             if old and old["target"] != _dump(target):
                 book.event(day, "revised", "the source changed a past price; the recorded order stands")
+        for day, symbol in booked(db, m, book.id)[1]:
+            book.event(
+                day, "late funding", f"{symbol}: the source changed a past rate; the ledger keeps what it booked"
+            )
     first = _first(m, spec)
-    # Every finished day has a signal, the eve too, which has no equity row yet.
-    seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
-    if seen and seen > m.days[-1]:
-        return []
     for i in range(first - 1 if seen is None else m.index[seen] + 1, len(m.days)):
         day, due = m.days[i], (m.days[i + 1] if i + 1 < len(m.days) else _shift(m.days[i], 1))
         with db:  # one transaction a day: a crash leaves the day undone, not half done
@@ -273,19 +299,13 @@ def reconcile(db: sqlite3.Connection, m: Market, spec: Mapping) -> dict:
     until, gap = min(book.day, stop.fetchone()["d"] or book.day, _shift(dead, -1) if dead else book.day), 0.0
     if until > spec["start"]:
         growth = 1.0
-        for r in simulate(m, make(spec["strategy"], spec["params"]), spec["start"], until)["returns"]:
+        rule = make(spec["strategy"], spec["params"])
+        charged = booked(db, m, book.id)[0]
+        for r in simulate(charged, lambda _, t: rule(m, t), spec["start"], until, net_sizing=True)["returns"]:
             growth *= 1.0 + r
         ledger = db.execute("SELECT equity FROM equity WHERE book=? AND day=?", (book.id, until)).fetchone()["equity"]
         gap = ledger / spec["capital"] / growth - 1.0 if growth > 0 else 0.0
-        # The engine charges costs on the wanted trade, the broker on the filled one, sized on what is left after
-        # cost. With a daily cost c the wanted weights shrink by c, so the cost itself differs by at most
-        # c times the gross weight times the highest cost rate. Anything above the sum of that is an error.
-        paid = db.execute(
-            """SELECT SUM((f.fee + f.slippage) / e.equity) FROM fills f
-               JOIN equity e ON e.book = f.book AND e.day = f.day WHERE f.book=? AND f.kind='trade' AND f.day<=?""",
-            (book.id, until),
-        ).fetchone()[0]
-        if abs(gap) > 1e-6 + (paid or 0.0) * spec["max_gross"] * (max(FEE.values()) + MAX_SLIPPAGE):
+        if abs(gap) > 1e-6:
             problems.append(f"ledger and engine differ by {gap:.3%}")
     return {"ok": not problems, "problems": problems, "replay_gap": gap, "checked_until": until}
 
