@@ -151,12 +151,13 @@ def run_round(m: Market, reg: dict, prior: Sequence[float]) -> dict:
             continue
         try:
             row["result"] = judge(m, s, row["develop"], trials, dev_end, end)
-            print(s["id"], row["result"]["status"], flush=True)
         except Exception:
             row["error"] = traceback.format_exc(limit=3)
     if any("error" in v for v in out.values()):  # also when judging failed: no family keeps a verdict
         for v in out.values():
             v.pop("result", None)
+    for k, v in out.items():
+        print(k, v["result"]["status"] if "result" in v else "no verdict", flush=True)
     return {
         "round": reg["round"],
         "split": reg["split"],
@@ -179,7 +180,9 @@ def report(res: dict, reg: dict) -> str:
         f"# Quant desk round {res['round']}: {len(res['families'])} families, {res['trials']} trials counted",
         "",
         f"**{len(passed)} of {len(res['families'])} families pass the gate** ({', '.join(passed) or 'none'}). A pass means "
-        "worth paper trading. It does not mean the strategy is profitable.",
+        "worth paper trading. It does not mean the strategy is profitable."
+        if done
+        else "**No verdict for any family:** at least one of them failed to run, so the round is incomplete.",
         "",
         f"Development to {res['split']['dev_end']}, holdout to {res['split']['holdout_end']}. All numbers are net of "
         "fees, slippage and funding, on a universe that includes delisted coins. Rules: "

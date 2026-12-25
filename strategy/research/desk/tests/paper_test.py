@@ -93,6 +93,27 @@ class PaperTest(unittest.TestCase):
         reasons = {r[0] for r in db.execute("SELECT reason FROM orders")}
         self.assertEqual(reasons, {"no price", "hedge has no price"})
 
+    def test_a_pair_of_perpetuals_is_not_opened_with_one_leg(self):
+        pair = {("perp", "BTCUSDT"): 0.5, ("perp", "ETHUSDT"): -0.5}
+        self.assertEqual(engine.lone_legs(pair, lambda k: k[1] == "BTCUSDT"), {("perp", "BTCUSDT")})
+        carry = {("spot", "A"): 0.3, ("perp", "A"): -0.3, ("spot", "B"): 0.3, ("perp", "B"): -0.3}
+        self.assertEqual(engine.lone_legs(carry, lambda k: k != ("perp", "B")), {("spot", "B")})
+        self.assertEqual(engine.lone_legs(carry, lambda k: True), set())
+
+    def test_a_slow_build_up_reconciles(self):
+        m = market({"BTCUSDT": [100.0] * 80}, vol=1e6)
+        real = paper.make
+        paper.make = lambda *_: lambda mk, t: [(mk.spot[0], min(1.0, 0.1 * max(1, t - 39)))]
+        try:
+            db, s = paper.connect(":memory:"), spec(start=m.days[41])
+            paper.advance(db, m, s)
+            r = paper.reconcile(db, m, s)
+            self.assertTrue(r["ok"], r)
+            db.execute("UPDATE equity SET equity = equity * 1.0001, cash = cash * 1.0001, realized = realized + 1")
+            self.assertFalse(paper.reconcile(db, m, s)["ok"])
+        finally:
+            paper.make = real
+
     def test_a_full_rebalance_never_borrows_cash(self):
         m = market({s: [1.0] * 40 for s in "ABCDE"}, vol=1e6)
         book = paper.Book(paper.connect(":memory:"), spec())
@@ -256,6 +277,9 @@ class DailyTest(unittest.TestCase):
         self.assertRaises(daily.DataNotReady, daily.check_data, db, "2026-01-02", open_keys=keys)
         db.execute("DELETE FROM bars WHERE symbol='S1USDT' AND day='2026-01-01'")  # still gone a day later: delisted
         self.assertTrue(daily.check_data(db, "2026-01-02", open_keys=keys))
+        db.execute("INSERT INTO bars VALUES ('perp','GONE','2025-12-31',1,1,1,1,1)")
+        db.execute("INSERT INTO funding VALUES ('GONE','2025-12-31',0,3)")  # its funding ended with it
+        self.assertTrue(daily.check_data(db, "2026-01-02", open_keys=[("perp", "GONE")]))
 
     def test_days_made_up_after_a_pause_are_checked_too(self):
         db = self.raw(today=50)
@@ -265,6 +289,15 @@ class DailyTest(unittest.TestCase):
         db.execute("INSERT INTO bars VALUES ('perp','BTCUSDT','2026-01-03',1,1,1,1,1)")
         db.execute("INSERT INTO funding VALUES ('BTCUSDT','2026-01-03',0,3)")
         self.assertTrue(daily.check_data(db, "2026-01-03"))
+        self.assertRaises(daily.DataNotReady, daily.check_data, db, "2026-01-03", since="2026-01-02")
+        db = self.raw()
+        db.executemany(
+            "INSERT INTO bars VALUES ('spot',?,'2026-01-03',1,1,1,1,1)", [(f"S{i}USDT",) for i in range(100)]
+        )
+        db.execute("INSERT INTO bars VALUES ('perp','BTCUSDT','2026-01-03',1,1,1,1,1)")
+        db.execute("INSERT INTO funding VALUES ('BTCUSDT','2026-01-03',0,3)")
+        self.assertTrue(daily.check_data(db, "2026-01-03", since="2026-01-02"))
+        db.execute("DELETE FROM funding WHERE day='2026-01-02'")
         self.assertRaises(daily.DataNotReady, daily.check_data, db, "2026-01-03", since="2026-01-02")
 
     def test_order_book_statistics(self):

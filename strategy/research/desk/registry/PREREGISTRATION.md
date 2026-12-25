@@ -94,3 +94,8 @@ replaces the numbers of the first, which stay in the git history (commit `1f6c5e
 - **Errors.** A failure while judging one family now withholds the verdict of all, as the readings above say.
 - **Approximation, not changed.** Funding is applied to the notional at the previous close, and a missing rate counts as
   zero. The exchange uses the mark price of each settlement.
+
+A second review found smaller defects: a pair trade could keep one perpetual leg, late funding was not fetched again, a
+new or returning perpetual could be missed, and the tolerance of the replay was too narrow for slow build-ups. After
+the fixes the round and the crash drill were run a third time on the same data: every number is the same up to the
+last digits of floating point, so the committed files stay those of the second run.

@@ -26,6 +26,7 @@ from pathlib import Path
 
 DELIST_HAIRCUT = 0.10
 FEE = {"spot": 0.0010, "perp": 0.0005}
+MAX_SLIPPAGE = 0.0025
 MIN_HISTORY = 90
 VOLUME_DAYS = 30
 EPOCH = "2017-08-01"
@@ -146,7 +147,7 @@ def load(db_path: str | Path, end: str) -> Market:
 
 def slippage(inst: Inst, i: int) -> float:
     v = inst.median_volume(i)
-    return 0.0005 if v > 100e6 else 0.0010 if v > 20e6 else 0.0025
+    return 0.0005 if v > 100e6 else 0.0010 if v > 20e6 else MAX_SLIPPAGE
 
 
 # A rule maps (market, day) to the wanted weights, or None for "leave the book alone today".
@@ -156,12 +157,18 @@ Rule = Callable[[Market, int], Weights | None]
 
 
 def lone_legs(targets: Mapping[tuple, float], has: Callable[[tuple], bool]) -> set[tuple]:
-    """Legs whose hedge (same coin, other market, opposite sign) has no price today: they are not held alone."""
+    """Legs whose hedge has no price today: they are not held alone.
+
+    The hedge of a leg is the opposite position in the same coin on the other market (carry). A perpetual without
+    one is hedged by the opposite perpetuals of the book (pair trade).
+    """
     out = set()
     for (market, symbol), w in targets.items():
-        other = ("perp" if market == "spot" else "spot", symbol)
-        if w and not has((market, symbol)) and targets.get(other, 0.0) * w < 0:
-            out.add(other)
+        if not w or has((market, symbol)):
+            continue
+        against = [k for k, v in targets.items() if v * w < 0]
+        same = {k for k in against if k[1] == symbol}
+        out |= same or ({k for k in against if k[0] == "perp"} if market == "perp" else set())
     return out
 
 

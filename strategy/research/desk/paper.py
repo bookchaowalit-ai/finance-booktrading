@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from itertools import pairwise
 from pathlib import Path
 
-from engine import DELIST_HAIRCUT, FEE, Inst, Market, lone_legs, simulate, slippage, tbill
+from engine import DELIST_HAIRCUT, FEE, MAX_SLIPPAGE, Inst, Market, lone_legs, simulate, slippage, tbill
 from rules import benchmark, make
 
 SCHEMA = """
@@ -277,14 +277,15 @@ def reconcile(db: sqlite3.Connection, m: Market, spec: Mapping) -> dict:
             growth *= 1.0 + r
         ledger = db.execute("SELECT equity FROM equity WHERE book=? AND day=?", (book.id, until)).fetchone()["equity"]
         gap = ledger / spec["capital"] / growth - 1.0 if growth > 0 else 0.0
-        # The engine charges costs on the wanted trade, the broker on the filled one, which is smaller by the cost
-        # itself. The two may differ by the sum of the squared daily costs and by nothing else.
+        # The engine charges costs on the wanted trade, the broker on the filled one, sized on what is left after
+        # cost. With a daily cost c the wanted weights shrink by c, so the cost itself differs by at most
+        # c times the gross weight times the highest cost rate. Anything above the sum of that is an error.
         paid = db.execute(
-            """SELECT SUM(c * c) FROM (SELECT SUM(f.fee + f.slippage) / e.equity AS c FROM fills f
-               JOIN equity e ON e.book = f.book AND e.day = f.day WHERE f.book=? AND f.kind='trade' GROUP BY f.day)""",
-            (book.id,),
+            """SELECT SUM((f.fee + f.slippage) / e.equity) FROM fills f
+               JOIN equity e ON e.book = f.book AND e.day = f.day WHERE f.book=? AND f.kind='trade' AND f.day<=?""",
+            (book.id, until),
         ).fetchone()[0]
-        if abs(gap) > 1e-6 + (paid or 0.0):
+        if abs(gap) > 1e-6 + (paid or 0.0) * spec["max_gross"] * (max(FEE.values()) + MAX_SLIPPAGE):
             problems.append(f"ledger and engine differ by {gap:.3%}")
     return {"ok": not problems, "problems": problems, "replay_gap": gap, "checked_until": until}
 

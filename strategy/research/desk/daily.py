@@ -47,8 +47,9 @@ def check_data(
 ) -> list[str]:
     """Raise when the days ``since`` to ``day`` cannot be traded; return warnings that do not stop the run.
 
-    ``open_keys`` are the (market, symbol) held or ordered. One that has no row for the last day stops the run once:
-    if it is still missing a day later it is booked as delisted, which is what a missing day means to the engine.
+    ``open_keys`` are the (market, symbol) held or ordered. One whose bar or funding is missing on the last day stops the
+    run once. The collector asks again; a day later whatever is still missing is taken as the exchange reports it: no
+    bar means delisted, no payment means zero.
     """
     since = min(since or day, day)
     count = dict(
@@ -59,23 +60,24 @@ def check_data(
         now, before = count.get(d, 0), count.get(_shift(d, -1), 0)
         if not now or now < MIN_COVERAGE * before:
             raise DataNotReady(f"{d}: {now} spot bars against {before} the day before")
+        for what, query in (
+            ("perpetual bars", "SELECT 1 FROM bars WHERE market='perp' AND symbol='BTCUSDT' AND day=?"),
+            ("funding", "SELECT 1 FROM funding WHERE symbol='BTCUSDT' AND day=?"),
+        ):
+            if not db.execute(query, (d,)).fetchone():
+                raise DataNotReady(f"{d}: no BTCUSDT row in {what}")
         d = _shift(d, 1)
     for market, symbol in sorted(open_keys):
         q = "SELECT MAX(day) FROM bars WHERE market=? AND symbol=? AND day<=?"
-        if db.execute(q, (market, symbol, day)).fetchone()[0] == _shift(day, -1):
+        last_bar = db.execute(q, (market, symbol, day)).fetchone()[0]
+        if last_bar == _shift(day, -1):
             raise DataNotReady(f"{day}: no {market} bar yet for {symbol}, which is held or ordered")
-        if market == "perp":
+        if market == "perp" and last_bar == day:
             q = "SELECT day, n FROM funding WHERE symbol=? AND day BETWEEN ? AND ?"
             paid = dict(db.execute(q, (symbol, _shift(day, -7), day)))
             earlier = [n for d, n in paid.items() if d < day]
             if earlier and paid.get(day, 0) < min(earlier):
                 raise DataNotReady(f"{day}: funding of {symbol} is incomplete")
-    for what, query in (
-        ("perpetual bars", "SELECT 1 FROM bars WHERE market='perp' AND symbol='BTCUSDT' AND day=?"),
-        ("funding", "SELECT 1 FROM funding WHERE symbol='BTCUSDT' AND day=?"),
-    ):
-        if not db.execute(query, (day,)).fetchone():
-            raise DataNotReady(f"{day}: no BTCUSDT row in {what}")
     failed: set[str] = set()
     for part in ("spot", "perp", "funding"):
         row = db.execute("SELECT failures FROM runs WHERE part=? ORDER BY rowid DESC LIMIT 1", (part,)).fetchone()
