@@ -1,0 +1,271 @@
+{
+ "from": "1930-01",
+ "to": "2026-10",
+ "winner": "fhs",
+ "models": [
+  {
+   "model": "hs500",
+   "level": 0.95,
+   "days": 25323,
+   "breach_rate": 0.053943055720096354,
+   "expected_rate": 0.050000000000000044,
+   "kupiec_p": 0.004450780395563629,
+   "christoffersen_p": 1.1203436864620315e-46,
+   "quantile_loss": 0.001191609949453067,
+   "breach_after_breach": 0.15604395604395604,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 102,
+     "expected": 59.550000000000054
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 28,
+     "expected": 12.650000000000011
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 52,
+     "expected": 25.25000000000002
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 22,
+     "expected": 12.650000000000011
+    }
+   }
+  },
+  {
+   "model": "hs500",
+   "level": 0.99,
+   "days": 25323,
+   "breach_rate": 0.014216325079966828,
+   "expected_rate": 0.010000000000000009,
+   "kupiec_p": 2.2742562230438517e-10,
+   "christoffersen_p": 3.03328858274032e-18,
+   "quantile_loss": 0.00039892260672116285,
+   "breach_after_breach": 0.09444444444444444,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 27,
+     "expected": 11.91000000000001
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 10,
+     "expected": 2.530000000000002
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 22,
+     "expected": 5.050000000000004
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 11,
+     "expected": 2.530000000000002
+    }
+   }
+  },
+  {
+   "model": "ewma_n",
+   "level": 0.95,
+   "days": 25323,
+   "breach_rate": 0.05548315760375943,
+   "expected_rate": 0.050000000000000044,
+   "kupiec_p": 8.242997084818695e-05,
+   "christoffersen_p": 6.537211804079254e-16,
+   "quantile_loss": 0.0011079652613949307,
+   "breach_after_breach": 0.10897435897435898,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 73,
+     "expected": 59.550000000000054
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 14,
+     "expected": 12.650000000000011
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 34,
+     "expected": 25.25000000000002
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 16,
+     "expected": 12.650000000000011
+    }
+   }
+  },
+  {
+   "model": "ewma_n",
+   "level": 0.99,
+   "days": 25323,
+   "breach_rate": 0.021206018244283854,
+   "expected_rate": 0.010000000000000009,
+   "kupiec_p": 8.677924522243424e-55,
+   "christoffersen_p": 2.312804562274516e-06,
+   "quantile_loss": 0.0003540070131917976,
+   "breach_after_breach": 0.055970149253731345,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 27,
+     "expected": 11.91000000000001
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 6,
+     "expected": 2.530000000000002
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 8,
+     "expected": 5.050000000000004
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 12,
+     "expected": 2.530000000000002
+    }
+   }
+  },
+  {
+   "model": "ewma_cf",
+   "level": 0.95,
+   "days": 25323,
+   "breach_rate": 0.050783872368992615,
+   "expected_rate": 0.050000000000000044,
+   "kupiec_p": 0.568043562750165,
+   "christoffersen_p": 8.922959549068736e-15,
+   "quantile_loss": 0.0011089141842210795,
+   "breach_after_breach": 0.10272373540856031,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 67,
+     "expected": 59.550000000000054
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 13,
+     "expected": 12.650000000000011
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 30,
+     "expected": 25.25000000000002
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 14,
+     "expected": 12.650000000000011
+    }
+   }
+  },
+  {
+   "model": "ewma_cf",
+   "level": 0.99,
+   "days": 25323,
+   "breach_rate": 0.008174386920980926,
+   "expected_rate": 0.010000000000000009,
+   "kupiec_p": 0.002568229650378101,
+   "christoffersen_p": 0.00200940517052802,
+   "quantile_loss": 0.00036754192809215986,
+   "breach_after_breach": 0.033816425120772944,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 15,
+     "expected": 11.91000000000001
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 3,
+     "expected": 2.530000000000002
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 1,
+     "expected": 5.050000000000004
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 2,
+     "expected": 2.530000000000002
+    }
+   }
+  },
+  {
+   "model": "fhs",
+   "level": 0.95,
+   "days": 25323,
+   "breach_rate": 0.05157366820676855,
+   "expected_rate": 0.050000000000000044,
+   "kupiec_p": 0.2528829244601065,
+   "christoffersen_p": 1.553991967591108e-15,
+   "quantile_loss": 0.0011167632403210079,
+   "breach_after_breach": 0.1049808429118774,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 54,
+     "expected": 59.550000000000054
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 17,
+     "expected": 12.650000000000011
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 21,
+     "expected": 25.25000000000002
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 15,
+     "expected": 12.650000000000011
+    }
+   }
+  },
+  {
+   "model": "fhs",
+   "level": 0.99,
+   "days": 25323,
+   "breach_rate": 0.011728468190972634,
+   "expected_rate": 0.010000000000000009,
+   "kupiec_p": 0.007128732285831723,
+   "christoffersen_p": 0.00028692172036063365,
+   "quantile_loss": 0.00034096447652944126,
+   "breach_after_breach": 0.04040404040404041,
+   "crises": {
+    "1929-32": {
+     "days": 1191,
+     "breaches": 12,
+     "expected": 11.91000000000001
+    },
+    "1987": {
+     "days": 253,
+     "breaches": 3,
+     "expected": 2.530000000000002
+    },
+    "2008-09": {
+     "days": 505,
+     "breaches": 3,
+     "expected": 5.050000000000004
+    },
+    "2020": {
+     "days": 253,
+     "breaches": 4,
+     "expected": 2.530000000000002
+    }
+   }
+  }
+ ]
+}
