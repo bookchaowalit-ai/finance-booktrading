@@ -128,6 +128,7 @@ class PaperTest(unittest.TestCase):
             )
             paper.Book(db, s).order(short, 60, m.days[61], {("perp", "BTCUSDT"): -0.3}, None)
             self.assertEqual(paper.booked(db, m, s["id"])[1], [])
+            db.commit()
             m = hold(0.004)
             paper.advance(db, m, s)
             r = paper.reconcile(db, m, s)
@@ -143,25 +144,25 @@ class PaperTest(unittest.TestCase):
             paper.make = real
 
     def test_two_runs_at_once_book_each_day_once(self):
-        m = market({"BTCUSDT": [100.0] * 60}, vol=1e9)
-        real, real_booked = paper.make, paper.booked
+        m, short = (market({"BTCUSDT": [100.0] * n}, vol=1e9) for n in (60, 55))
+        real, real_targets = paper.make, paper.targets_since
         paper.make = lambda *_: lambda mk, t: [(mk.spot[0], 0.5)]
         with tempfile.TemporaryDirectory() as folder:
             slow, fast = (paper.connect(f"{folder}/p.db") for _ in range(2))
             s = spec(start=m.days[50])
 
-            def meanwhile(*args):  # the other run finishes after this one has read the book
-                paper.booked = real_booked
-                self.assertEqual(len(paper.advance(fast, m, s)), 10)
-                return real_booked(*args)
+            def meanwhile(*args):  # the other run, with less data, finishes while this one is still computing
+                paper.targets_since = real_targets
+                self.assertEqual(paper.advance(fast, short, s), short.days[50:])
+                return real_targets(*args)
 
-            paper.booked = meanwhile
+            paper.targets_since = meanwhile
             try:
-                self.assertEqual(paper.advance(slow, m, s), [])
+                self.assertEqual(paper.advance(slow, m, s), m.days[55:])
                 self.assertTrue(paper.reconcile(slow, m, s)["ok"])
                 self.assertEqual(slow.execute("SELECT COUNT(*) FROM equity").fetchone()[0], 10)
             finally:
-                paper.make, paper.booked = real, real_booked
+                paper.make, paper.targets_since = real, real_targets
                 slow.close()
                 fast.close()
 

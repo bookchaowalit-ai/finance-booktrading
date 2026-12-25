@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS events (book TEXT, day TEXT, kind TEXT, detail TEXT, 
 def connect(path: str | Path) -> sqlite3.Connection:
     path = Path(path).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path)
+    db = sqlite3.connect(path, timeout=60)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
     return db
@@ -226,43 +226,45 @@ def _dump(target: Mapping[tuple, float] | None) -> str:
 
 
 def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
-    """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone."""
-    wanted, done = targets_since(m, spec), []
-    book = Book(db, spec)
+    """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone.
+
+    All of it is one transaction that holds the write lock from the first read. A crash leaves the book as it was, and
+    a second run waits and then goes on from what the first one wrote.
+    """
+    wanted = targets_since(m, spec)  # slow, so before the lock
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        return _advance(Book(db, spec), m, spec, wanted)
+
+
+def _advance(book: Book, m: Market, spec: Mapping, wanted: Mapping[str, dict[tuple, float] | None]) -> list[str]:
+    db, done, first = book.db, [], _first(m, spec)
     # Every finished day has a signal, the eve too, which has no equity row yet.
     seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
     if seen and seen > m.days[-1]:
         return []  # an older snapshot: nothing to do, and nothing it says about the past counts
-    with db:
-        for day, target in wanted.items():
-            old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
-            if old and old["target"] != _dump(target):
-                book.event(day, "revised", "the source changed a past price; the recorded order stands")
-        for day, symbol in booked(db, m, book.id)[1]:
-            book.event(
-                day, "late funding", f"{symbol}: the source changed a past rate; the ledger keeps what it booked"
-            )
-    first = _first(m, spec)
+    for day, target in wanted.items():
+        old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
+        if old and old["target"] != _dump(target):
+            book.event(day, "revised", "the source changed a past price; the recorded order stands")
+    for day, symbol in booked(db, m, book.id)[1]:
+        book.event(day, "late funding", f"{symbol}: the source changed a past rate; the ledger keeps what it booked")
     for i in range(first - 1 if seen is None else m.index[seen] + 1, len(m.days)):
         day, due = m.days[i], (m.days[i + 1] if i + 1 < len(m.days) else _shift(m.days[i], 1))
-        with db:  # one transaction a day: a crash leaves the day undone, not half done
-            db.execute("BEGIN IMMEDIATE")
-            if db.execute("SELECT 1 FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone():
-                return done  # another run got here first
-            if i >= first:
-                book.mark(m, i)
-                book.trip(day)  # before the orders of this close, so a book that is being stopped opens nothing
-                book.execute(m, i)
-                book.trip(day)
-                book.save(day)
-                done.append(day)
-            target = wanted[day]
-            db.execute("INSERT OR IGNORE INTO signals VALUES (?,?,?)", (book.id, day, _dump(target)))
-            if killed(db, book.id):
-                if book.pos:
-                    book.order(m, i, due, {}, None)
-            elif target is not None:
-                book.order(m, i, due, target, spec["max_gross"])
+        if i >= first:
+            book.mark(m, i)
+            book.trip(day)  # before the orders of this close, so a book that is being stopped opens nothing
+            book.execute(m, i)
+            book.trip(day)
+            book.save(day)
+            done.append(day)
+        target = wanted[day]
+        db.execute("INSERT OR IGNORE INTO signals VALUES (?,?,?)", (book.id, day, _dump(target)))
+        if killed(db, book.id):
+            if book.pos:
+                book.order(m, i, due, {}, None)
+        elif target is not None:
+            book.order(m, i, due, target, spec["max_gross"])
     return done
 
 
