@@ -87,6 +87,13 @@ class CollectorTest(unittest.TestCase):
         finally:
             collect.fetch_bars = real
         self.assertEqual(asked, ["BACK"])
+        db.execute("INSERT INTO bars VALUES ('perp','BACK','2026-05-30',1,1,1,1,1)")
+        collect.fetch_bars = lambda market, sym, since, now_ms: [("2026-05-31", 1, 1, 1, 1, 1)]
+        try:
+            collect.collect_bars(db, "perp", ["BACK"], collect.day_ms("2026-06-01"), 1, {"BACK"})
+        finally:
+            collect.fetch_bars = real
+        self.assertEqual(db.execute("SELECT symbol FROM gone").fetchall(), [("DEAD",)])
 
     def test_a_late_funding_payment_completes_its_day(self):
         db, since, real = collect.connect(":memory:"), [], collect.fetch_funding

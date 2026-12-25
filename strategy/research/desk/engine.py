@@ -160,7 +160,8 @@ def lone_legs(targets: Mapping[tuple, float], has: Callable[[tuple], bool]) -> s
     """Legs whose hedge has no price today: they are not held alone.
 
     The hedge of a leg is the opposite position in the same coin on the other market (carry). A perpetual without
-    one is hedged by the opposite perpetuals of the book (pair trade).
+    one is hedged by the opposite perpetuals of the book (pair trade). A leg that disappears between two trades is found
+    at that day's close, so its partner stays open until the next one, in the engine, the ledger and in real life.
     """
     out = set()
     for (market, symbol), w in targets.items():
@@ -172,8 +173,14 @@ def lone_legs(targets: Mapping[tuple, float], has: Callable[[tuple], bool]) -> s
     return out
 
 
-def simulate(m: Market, rule: Rule, start: str, end: str, lag: int = 1, cost_mult: float = 1.0) -> dict:
-    """Run a rule over the days (start, end]; returns daily net returns and where they came from."""
+def simulate(
+    m: Market, rule: Rule, start: str, end: str, lag: int = 1, cost_mult: float = 1.0, net_sizing=False
+) -> dict:
+    """Run a rule over the days (start, end]; returns daily net returns and where they came from.
+
+    ``net_sizing`` sizes the new positions on what is left after cost, as the paper broker does. The registered rounds
+    leave it off and charge the cost of the full trade, which is a little too much.
+    """
     a, b = m.index[start], m.index[end]
     held: dict[int, tuple[Inst, float]] = {}
     pending: dict[int, Weights | None] = {}
@@ -193,12 +200,16 @@ def simulate(m: Market, rule: Rule, start: str, end: str, lag: int = 1, cost_mul
         priced = {(x.market, x.symbol): x.has(i) for x, _ in want}
         alone = lone_legs({(x.market, x.symbol): w for x, w in want}, priced.__getitem__)
         new = {id(x): (x, w) for x, w in want if x.has(i) and w and (x.market, x.symbol) not in alone}
-        cost = 0.0
-        for k in new.keys() | held.keys():
-            x = (new.get(k) or held.get(k))[0]
-            if not x.has(i):  # ended yesterday: settled as a delisting on this day, nothing left to trade
-                continue
-            size = abs(new.get(k, (x, 0.0))[1] - held.get(k, (x, 0.0))[1])
+        cost, keep = 0.0, 1.0
+        legs = [
+            (new.get(k, (None, 0.0))[1], held.get(k, (None, 0.0))[1], (new.get(k) or held[k])[0])
+            for k in new.keys() | held.keys()
+        ]
+        legs = [leg for leg in legs if leg[2].has(i)]  # one that ended yesterday was settled as a delisting
+        for _ in range(50 if net_sizing else 0):
+            keep = 1.0 - sum(abs(w * keep - h) * (FEE[x.market] + slippage(x, i)) * cost_mult for w, h, x in legs)
+        for w, h, x in legs:
+            size = abs(w * keep - h)
             fee, slip = size * FEE[x.market] * cost_mult, size * slippage(x, i) * cost_mult
             parts["fee"] -= fee
             parts["slippage"] -= slip

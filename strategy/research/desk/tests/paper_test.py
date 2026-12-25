@@ -100,6 +100,30 @@ class PaperTest(unittest.TestCase):
         self.assertEqual(engine.lone_legs(carry, lambda k: k != ("perp", "B")), {("spot", "B")})
         self.assertEqual(engine.lone_legs(carry, lambda k: True), set())
 
+    def test_late_funding_is_kept_on_record_and_reconciles(self):
+        def hold(rate):
+            m = market({"BTCUSDT": [100.0] * 80}, vol=1e9, perp={"BTCUSDT": [100.0] * 80})
+            m.funding["BTCUSDT"] = {i: 0.001 for i in range(80)} | {60: rate}
+            return m
+
+        real = paper.make
+        paper.make = lambda *_: lambda mk, t: [(mk.perp[0], -0.5)]
+        try:
+            m = hold(0.0)
+            db, s = paper.connect(":memory:"), spec(start=m.days[41])
+            paper.advance(db, m, s)
+            self.assertEqual(paper.booked(db, m, s["id"])[1], [])
+            m = hold(0.004)
+            paper.advance(db, m, s)
+            r = paper.reconcile(db, m, s)
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["checked_until"], m.days[-1])
+            self.assertEqual(
+                [e["day"] for e in db.execute("SELECT day FROM events WHERE kind='late funding'")], [m.days[60]]
+            )
+        finally:
+            paper.make = real
+
     def test_a_slow_build_up_reconciles(self):
         m = market({"BTCUSDT": [100.0] * 80}, vol=1e6)
         real = paper.make
@@ -109,8 +133,14 @@ class PaperTest(unittest.TestCase):
             paper.advance(db, m, s)
             r = paper.reconcile(db, m, s)
             self.assertTrue(r["ok"], r)
-            db.execute("UPDATE equity SET equity = equity * 1.0001, cash = cash * 1.0001, realized = realized + 1")
-            self.assertFalse(paper.reconcile(db, m, s)["ok"])
+            self.assertLess(abs(r["replay_gap"]), 1e-9)
+            # One dollar of fees left out everywhere at once passes the profit identity but not the replay.
+            db.execute(
+                "UPDATE equity SET equity = equity + 1, cash = cash + 1, fees = fees - 1 WHERE day=?", (m.days[-1],)
+            )
+            r = paper.reconcile(db, m, s)
+            self.assertEqual(len(r["problems"]), 1, r)
+            self.assertIn("ledger and engine differ", r["problems"][0])
         finally:
             paper.make = real
 
