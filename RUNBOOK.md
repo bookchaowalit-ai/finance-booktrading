@@ -1,32 +1,310 @@
-# Release / Runbook (BD-039) — booktrading
+# Runbook — BookFinance (booktrading)
 
-**Date:** 2026-08-11  
+**Updated:** 2026-12-14  
 **Tier:** A flagship  
-**Status:** runbook stub — fill env values only in private secrets store, never commit secrets.
+**Default mode:** observe-only / paper. Real execution stays behind the kill
+switch and the readiness gates in `docs/READINESS_CHECKLIST.md`.
 
-## Build
+Decision tree for the Polymarket paper bot: `strategy/RUNBOOK.md`.
+Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
 
-```bash
-# Inspect README first for the authoritative flow.
-# Common patterns:
-#   npm ci && npm run build
-#   docker compose build
-#   flutter build apk   # mobile only
-```
+## Services
 
-Detected: Docker marker=yes; npm scripts sample=['dev', 'build', 'start', 'lint', 'lint:fix', 'format', 'format:check', 'test', 'test:watch']
+| Service | Compose name | Host address (local `docker-compose.yml`) |
+|---|---|---|
+| Postgres | `postgres` | internal |
+| Redis | `redis` | internal |
+| Go API + WebSocket | `backend` | `http://127.0.0.1:8080`, `ws://127.0.0.1:8081/ws` |
+| Python strategy API | `strategy` | `http://127.0.0.1:8001` (container port 8000; browsers go through the backend `/strategy-api` proxy) |
+| Next.js dashboard | `frontend` | `http://localhost:3001` (`FRONTEND_PORT`) |
+
+`docker-compose.prod.yml` adds Caddy on 80/443 and serves the frontend on
+`127.0.0.1:3000`; container names there are `bookfinance-<service>`.
 
 ## Configure (names only)
 
-| Variable class | Notes |
-|---|---|
-| Database URL | If backend present — never commit |
-| JWT / SECRET_KEY | Backend auth — rotate if leaked |
-| Public API base URL | Frontend `NEXT_PUBLIC_*` style |
-| OAuth / third-party | Optional; leave disabled for demos |
-| `DEX_WALLET_ENCRYPTION_KEY` | 32+ chars, Infisical. Seals `dex_wallets` private keys; backend refuses to start with `DEX_ENABLED=true` and no key. Separate from `ENCRYPTION_KEY` |
+Copy `.env.example` to `.env` and fill values from the private secrets store
+(Infisical). **Do not** commit `.env`. Full variable list:
+`DOCPACK/04-runbook.md` §3.
 
-Use `.env.example` when present. **Do not** commit `.env`.
+Safety flags to check before every start: `FUTURES_EXECUTION_MODE=paper` (or
+`testnet`), `DEX_ENABLED` off unless `DEX_WALLET_ENCRYPTION_KEY` (32+ chars,
+separate from `ENCRYPTION_KEY`) is set; the backend refuses to start with
+`DEX_ENABLED=true` and no key.
+
+Real-money Binance TH orders (real grid, DCA, trend bots) need an explicit
+`BINANCE_TH_USE_TESTNET=false` in the `strategy` container; unset or `true`
+keeps them in safety mode. `docker-compose.yml` passes it (default `true`);
+`docker-compose.prod.yml` does not pass it, so it is unset there. Check before
+every start and after every restart:
+
+```bash
+# same rule as the bots: os.getenv(..., "true").strip().lower() == "false"
+if M=$(docker compose -f <compose-file> exec -T strategy python -c \
+     'import os; print("MAINNET: REAL MONEY" if os.getenv("BINANCE_TH_USE_TESTNET", "true").strip().lower() == "false" else "safety mode")'); then
+  echo "$M"
+else
+  echo "CHECK FAILED: could not read strategy env (not running?); this is not safe, check again"
+fi
+```
+
+Only a successful `exec` counts: if it fails (container stopped or
+restarting), the flag is unknown, not unset.
+
+The compose files do **not** pass `POLY_DRY_RUN` or `POLY_DISABLED_SIGNALS` to
+the `strategy` container, so setting them in `.env` alone has no effect. Add
+them to the `strategy` service `environment:` (or a compose override file),
+recreate it, and check what the bot sees:
+
+```bash
+docker compose up -d strategy
+docker compose exec strategy env | grep '^POLY_'
+```
+
+## Start (docker compose up)
+
+```bash
+# local
+docker compose up -d --build
+docker compose ps            # all services "running"; backend/strategy "healthy"
+
+# production host
+./deploy.sh production       # pre-flight, git pull, compose down/up, health wait
+# or by hand
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Stop without losing data: `docker compose down` (named volumes `postgres_data`
+and `redis_data` are kept). Never add `-v` unless the data is backed up and
+meant to go.
+
+Logs: `docker compose logs -f <service>`.
+
+All `docker compose` commands below use the local file. On the production
+host add `-f docker-compose.prod.yml` to every one of them (stop, exec, ps,
+logs); without it compose targets the local stack, not production.
+
+## Health check
+
+```bash
+curl -s http://127.0.0.1:8080/api/health     # backend, expect 200
+# strategy answers 200 even without Redis: require both fields below
+curl -s http://127.0.0.1:8001/api/health     # expect "status":"healthy","redis_connected":true
+docker compose exec postgres pg_isready
+REDISCLI_AUTH="$REDIS_PASSWORD" docker compose exec -e REDISCLI_AUTH redis redis-cli ping   # expect PONG
+```
+
+### Daily monitor (`monitor.py`)
+
+```bash
+docker compose exec strategy python /app/scripts/monitor.py
+```
+
+It reads the paper-bot state from Redis and prints positions, bankroll, PnL,
+drawdown, kill-switch status and reason, per-signal PnL and one decision:
+
+| Decision | Meaning | Action |
+|---|---|---|
+| `WAIT` | kill switch active, > 8 active positions, or < 10 resolved trades | Do nothing; log the state |
+| `REVIEW_SIGNALS` | worst signal net PnL < -$5 | Disable it (`POLY_DISABLED_SIGNALS`), re-run |
+| `ENABLE_DRY_RUN` | signal PnL acceptable | `POLY_DRY_RUN=true`, run 2-4 weeks |
+| `EVALUATE` | resolved trades without PnL data | Inspect positions in Redis by hand |
+
+Record each run in `docs/EVIDENCE_LOG.md`.
+
+The strategy API does not start the Polymarket paper bot (the start call in
+`strategy/infrastructure/api/app.py` is commented out), and there is no
+supported start command in this deployment yet. Setting `POLY_DRY_RUN=true`
+alone runs nothing. Do not start counting a 2-4 week dry run until the paper
+bot is shown running (e.g. `/api/poly-paper/performance` shows new would-trade
+entries day to day).
+
+## Emergency stop
+
+If real grid (mainnet) may be trading, kill it **before** stopping any
+container — the kill endpoint lives in `strategy`, and it also stops the Go
+grid loop and cancels open orders:
+
+1. `POST /strategy-api/api/real-grid/kill` (admin).
+2. Read the response. Go on only with `contained: true`. With
+   `contained: false`, read `failed` / `uncertain` and follow
+   `strategy/RUNBOOK.md` §Real grid kill (retry after 60 s, check the exchange
+   by hand).
+3. Then stop the strategy service:
+   ```bash
+   docker compose stop strategy                                # local
+   docker compose -f docker-compose.prod.yml stop strategy     # production
+   ```
+
+There is no Redis switch for a stop (`poly_paper:kill_override` is not read by
+any code).
+
+## Kill-switch reset
+
+Reset only when Gate 2 in `docs/READINESS_CHECKLIST.md` is fully met and the
+owner has approved it. The API checks the token, not these conditions. Do
+**not** reset while any of these is true: active positions > 8, per-signal
+PnL not reviewed, dry run shorter than 2 weeks, drawdown cause not identified
+(`strategy/RUNBOOK.md` §When NOT to Reset Kill Switch).
+
+The reset works only on a paper bot that is running and connected to Redis.
+The API does not start the paper bot on its own (`strategy/infrastructure/api/app.py`
+startup), so with the stock compose files the call answers `409` and nothing
+is reset.
+
+```bash
+# 1. Monitor says WAIT while the switch is active; check its numbers instead:
+#    active positions <= 8 and every signal's PnL reviewed
+docker compose exec strategy python /app/scripts/monitor.py
+
+# 2. Read the kill event: rule, equity, open positions, recent trades
+curl -s http://127.0.0.1:8001/api/poly-paper/performance \
+  | python -m json.tool | grep -A40 '"last_event"'
+
+# 3. Reset through the gated API on the running bot (needs AUTH_TOKEN;
+#    fails closed without it; answers 409 if the paper bot is not running)
+curl -s -X POST http://127.0.0.1:8001/api/poly-paper/reset-kill-switch \
+  -H "Authorization: Bearer $AUTH_TOKEN"
+
+# 4. Run the monitor again and log the reset in docs/EVIDENCE_LOG.md
+docker compose exec strategy python /app/scripts/monitor.py
+```
+
+Never edit `poly_paper:state` in Redis to clear it: that skips the token, the
+evidence checklist and the journal (`docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`).
+Each trigger and reset is appended to `data/poly_paper_journal.jsonl`
+(`POLY_JOURNAL_PATH`).
+
+Real-grid risk halt is separate and takes two explicit steps:
+`POST /strategy-api/api/risk/reset` (clears the halt), then
+`POST /strategy-api/api/real-grid/enable` (resumes; 409 while still halted).
+
+## Backup (before every deploy)
+
+Take this **before** a deploy, so a rollback has a copy from before any new
+migration ran. Names come from the container's own settings; `pipefail`
+makes a failed `pg_dump` fail the whole command.
+
+```bash
+set -o pipefail -o noclobber   # never overwrite an existing backup file
+D=$(date +%F-%H%M%S)
+docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  | gzip > db_$D.sql.gz && gunzip -t db_$D.sql.gz && echo "db backup ok"
+
+# Redis writes to AOF; force a fresh RDB snapshot, wait for it, then copy.
+# REDISCLI_AUTH is passed by name from the shell (set it from the secrets store).
+export REDISCLI_AUTH="$REDIS_PASSWORD"
+R="docker exec -e REDISCLI_AUTH bookfinance-redis redis-cli"
+BEFORE=$($R LASTSAVE); $R BGSAVE
+for i in $(seq 1 120); do [ "$($R LASTSAVE)" != "$BEFORE" ] && break; sleep 1; done
+if [ "$($R LASTSAVE)" != "$BEFORE" ] \
+   && $R INFO persistence | grep -q 'rdb_last_bgsave_status:ok'; then
+  docker cp bookfinance-redis:/data/dump.rdb redis_$D.rdb && echo "redis backup ok"
+else
+  echo "redis backup FAILED (no new snapshot in 120 s or save error)"
+fi
+```
+
+Keep a file as a backup only when its command printed `ok`.
+
+## Rollback
+
+All commands here are for production (`-f docker-compose.prod.yml`).
+
+1. Safety first. If real grid may be trading, run the kill from
+   §Emergency stop and wait for `contained: true`. Then make sure the new
+   containers cannot send real orders: `BINANCE_TH_USE_TESTNET` must not be
+   `false` for `strategy` (see §Configure), and `POLY_DRY_RUN=true`. Leave the
+   paper kill switch active.
+2. Stop the services that write data:
+   ```bash
+   docker compose -f docker-compose.prod.yml stop backend strategy frontend
+   ```
+3. Database, only if the bad deploy ran a migration. Do this step **before**
+   step 4, while the newer checkout (with its `.down.sql` files) is still in
+   place. Compare the current version with the highest migration number in the
+   previous release's `backend/migrations/`:
+   ```bash
+   docker exec bookfinance-postgres sh -c \
+     'psql -U "$POSTGRES_USER" "$POSTGRES_DB" -c "SELECT version, dirty FROM schema_migrations"'
+   ```
+   If `dirty` is `true`, a migration stopped halfway and the schema matches
+   no known version: do not use (a); use (b).
+   a. `dirty` is `false` and every migration above the previous release's
+      number has a `.down.sql`. Down files can delete data (`025` drops
+      `bot_unresolved_orders`, `023` drops `bot_traded_symbols`, `021` drops
+      `paper_trades`). So first take a fresh backup (§Backup) and keep it;
+      that backup is the copy of dropped tables. Real orders also need the
+      exchange: for `bot_unresolved_orders`, check each order's real status
+      on the exchange and write down what is still open. `paper_trades` is
+      simulated and has nothing to check on an exchange; the backup keeps
+      it. Then undo them one at a time, newest first. Each run applies the
+      down file and sets the version below it in one transaction (`-1` with
+      `-f -`, the SQL read from stdin), so a failure changes nothing. The
+      file is read first; if that fails or it is empty, nothing is sent.
+      Example for `025` (version goes back to `24`):
+      ```bash
+      SQL=$(cat backend/migrations/025_*.down.sql) && [ -n "$SQL" ] \
+      && printf '%s\nUPDATE schema_migrations SET version = 24, dirty = false;\n' "$SQL" \
+      | docker exec -i bookfinance-postgres \
+        sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB" -f -' \
+        && echo "down 025 ok"
+      ```
+      Repeat until the version equals the previous release's highest number;
+      stop on any run that does not print `ok`.
+   b. `dirty` is `true`, or any of them has no `.down.sql` (`013`, `014`,
+      `018`, `019` and `020` are one-way): restore the backup taken
+      **before** the bad deploy into a separate database, check it, then swap.
+      The backup has no orders placed after it was taken, so real orders
+      also need the exchange here: first take a fresh backup of the current
+      database (§Backup) and keep it. Then take the truth from the exchange
+      itself, not from the database (rows leave `bot_unresolved_orders`
+      once confirmed, and old orders may have filled after the backup): list
+      every open order and every fill since the before-deploy backup was
+      taken on the exchange, and compare them with the orders and positions
+      in the backup you are about to restore. Cancel what is still open or
+      track it by hand, and write down every fill the backup does not know
+      about, before trading is turned back on.
+   ```bash
+   set -o pipefail -o noclobber
+   gunzip -c db_<before-deploy>.sql.gz > restore_<before-deploy>.sql && echo "backup file ok" \
+   && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
+   && docker exec -i bookfinance-postgres \
+     sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -f -' \
+     < restore_<before-deploy>.sql && echo "restore ok"
+   ```
+   The file is unpacked in full first, so `psql` never sees a cut-off dump.
+   Delete `restore_<before-deploy>.sql` afterwards (the `.gz` stays).
+   `createdb` must succeed: it fails if `restore_check` is left from an
+   earlier try, and then nothing is restored. `restore_check` is only ever
+   this temporary copy; drop the leftover inside the same container and run
+   again:
+   `docker exec bookfinance-postgres sh -c 'dropdb -U "$POSTGRES_USER" restore_check'`. `-1` restores in
+   one transaction, so a failed restore leaves `restore_check` empty.
+   Only on `backup file ok` and `restore ok`: compare row counts of the main
+   tables in `restore_check`, then swap (the old database is kept). `-1` runs
+   both renames in one transaction: if either fails, neither happens and the
+   original database keeps its name. A rename fails while anything is still
+   connected to either database, so the services must be stopped (step 2):
+   ```bash
+   docker exec bookfinance-postgres sh -c '
+     psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+       -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"${POSTGRES_DB}_bad_$(date +%Y%m%d)\"" \
+       -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""'
+   ```
+4. Check out the last good commit or tag and rebuild:
+   ```bash
+   git fetch --tags
+   git checkout <previous-tag-or-commit>
+   docker compose -f docker-compose.prod.yml up -d --build
+   ```
+   Do not run `./deploy.sh` for this step: it pulls `main` again.
+5. Right after the restart, check `BINANCE_TH_USE_TESTNET` in the new
+   `strategy` container, then kill real grid again and confirm
+   `contained: true`. The real-grid on/off switch lives in memory and a new
+   `strategy` container starts with it on.
+6. Run the health checks and `monitor.py` above with
+   `-f docker-compose.prod.yml`; record the rollback in `docs/EVIDENCE_LOG.md`.
 
 ## Re-key DEX wallets (one time, owner-approved)
 
@@ -41,28 +319,11 @@ them to `DEX_WALLET_ENCRYPTION_KEY`:
    move the funds to a fresh wallet first, then retire the old one.
 4. With owner approval: run again with `-apply` (one transaction).
 
-## Run (local)
-
-Prefer README. Typical:
-
-```bash
-# install deps → migrate DB if any → start API → start web
-```
-
-## Health check
-
-see README /docs
-
-## Rollback
-
-1. Redeploy previous container image / previous git tag  
-2. Keep DB migrations backward-compatible or document one-way migrations  
-3. Feature flags: prefer observe-only / disabled bots (booktrading)
-
 ## Owner
 
 Solo operator (bookchaowalit). No multi-person on-call.
 
 ## Non-claims
 
-Not proof of production uptime. Nested work may still be dirty or unpushed.
+Not proof of production uptime. No production host is confirmed running; a
+restore from backup has not been tested.
