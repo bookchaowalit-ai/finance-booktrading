@@ -1,0 +1,381 @@
+{
+ "registry": "quant-desk-strategies",
+ "version": 1,
+ "round": 1,
+ "registered": "2026-12-25",
+ "split": {
+  "dev_end": "2024-12-31",
+  "holdout_end": "2026-12-24"
+ },
+ "statuses": [
+  "registered",
+  "rejected",
+  "paper",
+  "validated",
+  "retired"
+ ],
+ "prior_trials": 9,
+ "strategies": [
+  {
+   "id": "S01",
+   "key": "trend_pit",
+   "name": "Trend filter on a delisting-aware universe",
+   "rule": "Hold each of the top N coins at 1/N while its close is above its n-day average, cash otherwise.",
+   "mechanism": "Slow diffusion of information and forced flows make large moves persist (Moskowitz, Ooi, Pedersen 2012).",
+   "falsified_if": "The lead over holding disappears once delisted coins are in the universe.",
+   "benchmark": "universe_hold",
+   "variants": [
+    {
+     "n": 20,
+     "top": 5
+    },
+    {
+     "n": 50,
+     "top": 5
+    },
+    {
+     "n": 100,
+     "top": 5
+    },
+    {
+     "n": 20,
+     "top": 10
+    },
+    {
+     "n": 50,
+     "top": 10
+    },
+    {
+     "n": 100,
+     "top": 10
+    },
+    {
+     "n": 20,
+     "top": 20
+    },
+    {
+     "n": 50,
+     "top": 20
+    },
+    {
+     "n": 100,
+     "top": 20
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S01",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S02",
+   "key": "xs_momentum",
+   "name": "Cross-section momentum, long only",
+   "rule": "Every 7 days hold the best fifth of the top 30 coins by past L-day return, equal weight.",
+   "mechanism": "Relative winners keep winning over one to four weeks (Liu, Tsyvinski, Wu 2022).",
+   "falsified_if": "No gain over the equal-weight universe after costs.",
+   "benchmark": "universe_hold",
+   "variants": [
+    {
+     "look": 7,
+     "top": 30
+    },
+    {
+     "look": 14,
+     "top": 30
+    },
+    {
+     "look": 28,
+     "top": 30
+    },
+    {
+     "look": 56,
+     "top": 30
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S02",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "4 holdout"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S03",
+   "key": "xs_reversal",
+   "name": "Cross-section short-term reversal, long only",
+   "rule": "Every day hold the worst fifth of the top 30 coins by past L-day return, equal weight.",
+   "mechanism": "Liquidity providers are paid to absorb temporary selling.",
+   "falsified_if": "Turnover cost is larger than the rebound.",
+   "benchmark": "universe_hold",
+   "variants": [
+    {
+     "look": 1,
+     "top": 30
+    },
+    {
+     "look": 3,
+     "top": 30
+    },
+    {
+     "look": 7,
+     "top": 30
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S03",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S04",
+   "key": "funding_carry",
+   "name": "Funding carry, spot long and perpetual short",
+   "rule": "For each of the top 10 coins with a perpetual, hold spot long and perpetual short at 1/10 while the mean funding of the last 7 days is above h a year.",
+   "mechanism": "Leveraged longs pay for exposure and arbitrage capital is limited (Schmeling, Schrimpf, Todorov).",
+   "falsified_if": "Net return on capital is below the Treasury bill.",
+   "benchmark": "tbill",
+   "variants": [
+    {
+     "hurdle": 0.0,
+     "top": 10
+    },
+    {
+     "hurdle": 0.05,
+     "top": 10
+    },
+    {
+     "hurdle": 0.1,
+     "top": 10
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S04",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S05",
+   "key": "funding_contrarian",
+   "name": "Buy when funding is depressed",
+   "rule": "Hold BTC and ETH half each while the 7-day mean funding is below its own q-quantile of the last 365 days, cash otherwise.",
+   "mechanism": "Crowded shorts pay longs and are squeezed.",
+   "falsified_if": "Sharpe not above holding BTC and ETH.",
+   "benchmark": "btc_eth_hold",
+   "variants": [
+    {
+     "q": 0.2
+    },
+    {
+     "q": 0.5
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S05",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "5 costs and delay"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S06",
+   "key": "vol_managed",
+   "name": "Volatility-managed BTC",
+   "rule": "Hold BTC at min(1, target / realised volatility of the last n days).",
+   "mechanism": "Volatility is persistent while expected return does not rise with it (Moreira, Muir 2017).",
+   "falsified_if": "Sharpe not above plain BTC (the critique of Cederburg et al.).",
+   "benchmark": "btc_hold",
+   "variants": [
+    {
+     "n": 10,
+     "target": 0.4
+    },
+    {
+     "n": 10,
+     "target": 0.6
+    },
+    {
+     "n": 30,
+     "target": 0.4
+    },
+    {
+     "n": 30,
+     "target": 0.6
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S06",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S07",
+   "key": "pair_btc_eth",
+   "name": "BTC against ETH ratio reversion",
+   "rule": "Trade the log price ratio with perpetuals when its z-score over n days passes 2, close at 0; half the book on each leg.",
+   "mechanism": "Two assets driven by one factor should not drift apart for long.",
+   "falsified_if": "The ratio trends; losses in trends exceed the gains.",
+   "benchmark": "cash",
+   "variants": [
+    {
+     "n": 30
+    },
+    {
+     "n": 60
+    },
+    {
+     "n": 90
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S07",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "4 holdout"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S08",
+   "key": "macro_filter",
+   "name": "Trend with a macro filter",
+   "rule": "S01 rule (n 50, top 10) held only while the broad dollar index, as published 7 days earlier, is below its 50-day average.",
+   "mechanism": "Risk assets do worse when volatility or the dollar rises.",
+   "falsified_if": "No better than the same trend rule without the filter.",
+   "benchmark": "S01:n=50,top=10",
+   "variants": [
+    {
+     "series": "USDBROAD"
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S08",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ],
+   "withdrawn_variants": [
+    {
+     "series": "VIXCLS",
+     "reason": "withdrawn before any result: no source found whose terms allow storing the index"
+    }
+   ]
+  },
+  {
+   "id": "S09",
+   "key": "calendar",
+   "name": "Turn of the month in BTC",
+   "rule": "Hold BTC from k days before the month ends to k days after it starts, cash otherwise.",
+   "mechanism": "Salary and fund flows cluster at the turn of the month.",
+   "falsified_if": "Sharpe not above BTC.",
+   "benchmark": "btc_hold",
+   "variants": [
+    {
+     "k": 2
+    },
+    {
+     "k": 4
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S09",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "S10",
+   "key": "low_vol",
+   "name": "Low volatility coins, long only",
+   "rule": "Every 30 days hold the calmest fifth of the top 30 coins by 60-day volatility, equal weight.",
+   "mechanism": "Investors overpay for lottery-like coins.",
+   "falsified_if": "No gain over the equal-weight universe after costs.",
+   "benchmark": "universe_hold",
+   "variants": [
+    {
+     "n": 60,
+     "top": 30
+    }
+   ],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S10",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "4 holdout"
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "registry": "quant-desk-products",
+ "version": 1,
+ "updated": "2026-12-25",
+ "note": "No product may contain exchange data or give trading advice. A price, a shop account and publishing are the owner's decisions. sales holds only money that arrived, with proof kept outside this public repository.",
+ "products": [
+  {
+   "id": "P-01",
+   "name": "Offline backtest checker",
+   "name_th": "เครื่องมือตรวจผลทดสอบย้อนหลังแบบออฟไลน์",
+   "state": "ready_for_owner",
+   "state_th": "ทำและทดสอบแล้ว (Backtest Check) รอเจ้าของตัดสินราคาและการวางขาย",
+   "evidence": "MM-01, MM-02, MM-03, MM-15, MM-16",
+   "sales": []
+  }
+ ]
+}

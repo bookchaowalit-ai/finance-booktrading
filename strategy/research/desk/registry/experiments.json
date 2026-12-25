@@ -1,0 +1,167 @@
+{
+ "registry": "quant-desk-experiments",
+ "version": 1,
+ "updated": "2026-12-25",
+ "note": "Failures stay here for good: they are the trial count of the next round.",
+ "trials_so_far": 41,
+ "experiments": [
+  {
+   "id": "E-20261129-WF",
+   "date": "2026-11-29",
+   "strategy": "EMA/ADX futures",
+   "kind": "walk-forward",
+   "result": "rejected",
+   "report": "docs/research/walk-forward-2026-11-29",
+   "finding_th": "EMA/ADX ฟิวเจอร์ส ไม่สม่ำเสมอนอกช่วงตัวอย่าง ไม่ผ่าน"
+  },
+  {
+   "id": "E-20261220-GRID",
+   "date": "2026-12-20",
+   "strategy": "grid bot",
+   "kind": "replay",
+   "result": "rejected",
+   "report": "docs/research/grid-backtest-2026-12-20",
+   "finding_th": "บอตกริดขาดทุนทั้ง 5 คู่หลังหักต้นทุน"
+  },
+  {
+   "id": "E-20261221-TREND5",
+   "date": "2026-12-21",
+   "strategy": "sma50 on five surviving coins",
+   "kind": "backtest, 9 variants",
+   "result": "paper",
+   "report": "docs/research/momentum-overlays-2026-12-21",
+   "finding_th": "sma50 บน 5 เหรียญผ่านแบบบาง ๆ แต่เลือกเฉพาะเหรียญที่รอดมา กำลังทดสอบล่วงหน้าแยกต่างหาก (sma-paper) ทบทวน 2027-02-14"
+  },
+  {
+   "id": "E-20261225-S01",
+   "date": "2026-12-25",
+   "strategy": "S01",
+   "kind": "pre-registered round 1, 9 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "ถือเหรียญเมื่ออยู่เหนือค่าเฉลี่ย ลดการขาดทุนหนักได้ แต่ผลช่วงที่กันไว้ติดลบ 40% และแพ้การถือเฉยเมื่อวัดต่อความเสี่ยง",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S02",
+   "date": "2026-12-25",
+   "strategy": "S02",
+   "kind": "pre-registered round 1, 4 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "ซื้อเหรียญที่ขึ้นแรงสุด ช่วงพัฒนาดูดี ช่วงที่กันไว้เสีย 89%",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S03",
+   "date": "2026-12-25",
+   "strategy": "S03",
+   "kind": "pre-registered round 1, 3 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "ซื้อเหรียญที่ตกแรงสุดทุกวัน ค่าธรรมเนียมกับค่าลื่นราคากินหมด ขาดทุนเกือบทุกปี",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S04",
+   "date": "2026-12-25",
+   "strategy": "S04",
+   "kind": "pre-registered round 1, 3 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "เก็บ funding แบบถือคู่ ได้เงินจริงปี 2020-2021 แต่ปี 2025-2026 รายได้น้อยกว่าต้นทุนซื้อขาย แพ้ตั๋วเงินคลัง",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S05",
+   "date": "2026-12-25",
+   "strategy": "S05",
+   "kind": "pre-registered round 1, 2 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "ซื้อเมื่อ funding ต่ำ แพ้การถือ BTC กับ ETH ในช่วงพัฒนา ช่วงที่กันไว้ชนะ แต่หลักฐานบางเกินไป",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S06",
+   "date": "2026-12-25",
+   "strategy": "S06",
+   "kind": "pre-registered round 1, 4 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "ปรับขนาด BTC ตามความผันผวน ไม่ดีกว่าถือเฉย ตรงกับงานวิจัยที่ค้านแนวคิดนี้",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S07",
+   "date": "2026-12-25",
+   "strategy": "S07",
+   "kind": "pre-registered round 1, 3 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "คู่ BTC กับ ETH กลับเข้าหากัน กำไรบางช่วง แต่ช่วงที่กันไว้ขาดทุน 12%",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S08",
+   "date": "2026-12-25",
+   "strategy": "S08",
+   "kind": "pre-registered round 1, 1 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "ใช้ดอลลาร์เป็นตัวกรอง ไม่ดีกว่ากฎเดิมที่ไม่มีตัวกรอง",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S09",
+   "date": "2026-12-25",
+   "strategy": "S09",
+   "kind": "pre-registered round 1, 2 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "ถือ BTC ช่วงเปลี่ยนเดือน ไม่ดีกว่าถือเฉย และช่วงที่กันไว้ขาดทุน 45%",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-S10",
+   "date": "2026-12-25",
+   "strategy": "S10",
+   "kind": "pre-registered round 1, 1 variants",
+   "result": "rejected",
+   "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+   "code_commit": "ada3232",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "เหรียญที่ผันผวนต่ำเสียน้อยกว่าตะกร้าทั้งหมด (p = 0.01 ยังไม่ปรับตามจำนวนครั้งที่ลอง) แต่ยังขาดทุน 56% ในช่วงที่กันไว้ ใช้เป็นตัวคัดเหรียญได้ ใช้หากำไรเองไม่ได้",
+   "first_run_commit": "ba473ea"
+  },
+  {
+   "id": "E-20261225-XCHECK",
+   "date": "2026-12-25",
+   "strategy": "S01",
+   "kind": "independent recomputation in pandas",
+   "result": "confirmed",
+   "report": "docs/research/quant-desk-round1-2026-12-25/README.md",
+   "code_commit": "ba473ea",
+   "data_sha256": "3c56871c41e9e6b5c95098df52bb7da7488dab26bf9fe29b0e5579f9fd8e80e8",
+   "finding_th": "คำนวณกฎ S01 ซ้ำด้วยโค้ดคนละชุด ตรงกันทุกวัน ยกเว้น 2 วันที่ชื่อเหรียญ LUNA ถูกใช้ซ้ำ ซึ่งตัวหลักทำตามกติกาที่เขียนไว้ก่อน"
+  }
+ ]
+}
