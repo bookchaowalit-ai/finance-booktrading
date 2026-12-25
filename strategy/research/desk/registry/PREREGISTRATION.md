@@ -1,0 +1,52 @@
+# Pre-registration, quant desk round 1 (2026-12-25)
+
+Written and committed **before** any result of round 1 was computed. The git history is the proof: the commit
+that adds this file and `strategies.json` contains no report. Changing a rule after seeing a result means a new
+strategy id and a new trial, never an edit here.
+
+## Data split
+
+| Part | Days (UTC) | Use |
+|---|---|---|
+| Development | 2018-01-01 to 2024-12-31 | choose one variant per family (highest net Sharpe) |
+| Holdout | 2025-01-01 to 2026-12-24 | looked at once per family, only for the chosen variant |
+| Forward | after 2026-12-24 | paper trading, the only part nobody could have seen |
+
+The holdout is not virgin for `S01`: the 2026-12-21 work on five surviving coins already covered it. The other
+ideas come from papers whose authors saw data up to about 2023. Only the forward part is free of both problems.
+
+## Universe (all cross-section families)
+
+- Every USDT spot pair Binance ever listed, **delisted ones included**, from the exchange's own archive listing.
+- Left out: stablecoins, fiat, gold and wrapped or staked copies, leveraged tokens (UP/DOWN/BULL/BEAR).
+- A run of consecutive daily bars is one instrument. A missing day ends it: a reused ticker (LUNA in May 2022) or
+  a redenomination must not look like a return. A position in an instrument that ends is closed at its last
+  close minus 10 %.
+- Membership on a day uses only the past: at least 90 bars of history, ranked by the median daily quote volume of
+  the last 30 days. It is refreshed on the first day of each month.
+
+## Timing and costs
+
+- Signal at a day's close, trade at the next day's close (one full day of delay).
+- Spot: 10 bps fee. Perpetual: 5 bps fee. Slippage per side by the instrument's 30-day median daily volume:
+  5 bps above 100 M USDT, 10 bps above 20 M, 25 bps below.
+- Perpetual funding is paid or received as published. Carry capital is 1.5 times the notional (spot in full plus
+  50 % margin). Cash earns nothing in the strategy; the carry hurdle is the 3-month US Treasury bill.
+
+## Gate
+
+A family moves to `paper` only if its chosen variant meets **all** of these. Otherwise it is `rejected`.
+
+1. Development: net CAGR above zero and net Sharpe above the family's benchmark.
+2. Deflated Sharpe probability at least 0.95 over the full sample, counting **every** variant of **every** family
+   in round 1 plus the 9 trend variants tested on 2026-12-21 as trials.
+3. Probability of backtest overfitting (CSCV, 10 blocks, within the family) at most 0.30. Families with a single
+   variant skip this and are marked so.
+4. Holdout: net return above zero and net Sharpe above the benchmark.
+5. Full sample with doubled costs, and with one more day of delay: net Sharpe still above the benchmark's.
+
+A `cash` or `tbill` benchmark has no meaningful Sharpe: there, "above the benchmark" means a higher compound
+return than cash (0 %) or the Treasury bill, in the same comparison.
+
+`paper` is not `validated`. `validated` also needs at least 56 days of forward paper trading in line with the
+backtest, and the owner decides about real money (repository RUNBOOK, micro-live prerequisites).
