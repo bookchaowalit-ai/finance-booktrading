@@ -9,6 +9,7 @@ import math
 import random
 import sys
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 
@@ -75,7 +76,7 @@ class CollectorTest(unittest.TestCase):
     def test_only_https_is_opened(self):
         for url in ("file:///etc/hosts", "http://127.0.0.1/", "ftp://127.0.0.1/"):
             self.assertRaises(ValueError, collect.http_get, url)
-            self.assertRaises(Exception, collect.HTTPS.open, url)
+            self.assertRaises(urllib.error.URLError, collect.HTTPS.open, url)
 
     def test_a_ticker_that_went_away_is_asked_again_after_a_month(self):
         db, asked, real = collect.connect(":memory:"), [], collect.fetch_bars

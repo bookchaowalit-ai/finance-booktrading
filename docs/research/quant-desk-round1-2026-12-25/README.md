@@ -3,17 +3,19 @@
 - `report.md`, `report.json`: written by `strategy/research/desk/round1.py`. Not edited by hand.
 - `kill-switch-drill.json`: written by `drill.py`, the paper broker run through 2021-11-10 to 2022-12-31.
 
-Order of events, visible in the git history: rules `00e0468`, amendment `0fb12b3`, code and readings `ba473ea`, then
-the first and only run. No rule or variant was changed after a result was seen.
+Order of events, visible in the git history: rules `00e0468`, amendment `0fb12b3`, code and readings `ba473ea`, first
+run `1f6c5e6`, defects found in review and fixed `ada3232`, second run (these files). No rule, variant, split or gate
+changed after a result was seen. The fixes are listed at the end of `PREREGISTRATION.md`. The second run chose the same
+variant in every family, failed the same points and gave the same returns to three decimals.
 
 ## What it says
 
 No family passed. Every one of the ten fails at least one point other than the deflated Sharpe, so no verdict rests
 on that statistic alone. What is still useful:
 
-1. **Survivorship mattered.** On a universe that includes delisted coins, holding the top 10 lost 14 % a year from
-   2018, while the earlier work on five surviving coins showed a gain. The trend rule kept a lead over that weak
-   benchmark in development and lost it in the holdout.
+1. **The universe changes the answer.** Holding the top 10 coins of each month, delisted ones included, lost 14 % a year
+   from 2018. The earlier work on five coins that survived showed a gain. Dates and basket size also differ, so the gap
+   is not a measure of survivorship bias. The trend rule beat this weak benchmark in development and not in the holdout.
 2. **Carry is a cost problem.** Funding brought 60 % over the sample and trading took 32 %. In 2025 and 2026 the
    funding no longer covered the turnover (33 times a year), and the book lost about 3 % a year while bills paid 4 %.
 3. **Daily reversal is a machine for paying fees.** It turned over 238 times a year.
@@ -39,9 +41,9 @@ strategies without an edge did not create one.
 
 ## Kill switch drill
 
-Limit: 25 % below the peak. It latched in seven of ten books. Their drawdowns ended at 26 % to 38 %, not at 25 %, because
+Limit: 25 % below the peak. It latched in seven of ten books. Their drawdowns ended at 26 % to 39 %, not at 25 %, because
 the switch reads a daily close and the book closes one day later. Without the switch the worst were 98 % (S03), 86 %
-(S02) and 72 % (S10). In S05 it closed near the low: -25 % against -20 % without it. The switch limits a loss. It does
+(S02) and 72 % (S10). In S05 it closed near the low: -24 % against -20 % without it. The switch limits a loss. It does
 not improve a strategy.
 
 ## Licence of this folder

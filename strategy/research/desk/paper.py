@@ -267,10 +267,10 @@ def reconcile(db: sqlite3.Connection, m: Market, spec: Mapping) -> dict:
     if abs(explained - row["equity"]) > 1e-6 * spec["capital"]:
         problems.append(f"profit parts give {explained:.4f}, the book says {row['equity']:.4f}")
     # After a kill or a refused order the ledger must differ from the uncontrolled replay, so that check stops there.
-    stop = db.execute(
-        "SELECT MIN(day) AS d FROM events WHERE book=? AND kind IN ('kill','limit','revised')", (book.id,)
-    )
-    until, gap = min(book.day, stop.fetchone()["d"] or book.day), 0.0
+    # A kill already cancels the orders of its own day; the other two act on the orders of the day after.
+    stop = db.execute("SELECT MIN(day) AS d FROM events WHERE book=? AND kind IN ('limit','revised')", (book.id,))
+    dead = killed(db, book.id)
+    until, gap = min(book.day, stop.fetchone()["d"] or book.day, _shift(dead, -1) if dead else book.day), 0.0
     if until > spec["start"]:
         growth = 1.0
         for r in simulate(m, make(spec["strategy"], spec["params"]), spec["start"], until)["returns"]:
