@@ -100,3 +100,54 @@ or not kept on record, a new or returning perpetual could be missed, and the rep
 The replay now sizes positions exactly as the paper broker does and agrees with it to about 1e-14. After each batch of
 fixes the round and the crash drill were run again on the same data. Every number of the round is the same to nine
 digits, so `report.json` stays the one of the second run; the drill file has the new replay gaps.
+
+# Round 2 (2026-12-25): two rules, judged forward only
+
+Written and committed **before** either rule existed in code and before any number of it was computed. The commit that
+adds this section changes nothing else. The authors had read every result of round 1, holdout included, and both ideas
+come from there. So no past day can judge them: **only days from 2026-12-26 on count**.
+
+Data, universe, timing and costs are those of round 1. One variant per rule, so nothing is chosen on past data.
+
+## `S11` BTC and ETH funding carry with a wide band
+
+- **Rule.** For BTC and for ETH: open spot long and perpetual short when the mean funding of the last 30 days is above
+  8 % a year; close when it is below 0 %. In between, keep what is there. Each coin gets half the capital, which is
+  1/3 of equity on each leg (carry capital 1.5 times the notional).
+- **Trading.** Weights drift. All legs are set back to 1/3 only when a coin opens or closes, or when the spot close of
+  a held coin is 25 % or more away from its close at the last such signal. Without that reset a rally would use up the
+  margin that the carry capital stands for.
+- **Missing data.** Fewer than 30 full days of funding opens nothing and closes nothing. A coin without a spot or a
+  perpetual price is closed.
+- **Why these numbers.** A bill at 4 % on 1.5 times the notional needs 6 % funding; 2 % more pays one round trip
+  (about 0.5 % of the notional) each quarter. Zero is where holding starts to cost money. They were not tuned.
+- **Mechanism.** Leveraged longs pay for exposure. `S04` lost this income to turnover of 33 times a year.
+- **False if.** Net return on capital is not above the 3-month Treasury bill. Benchmark: `tbill`.
+
+## `S12` Trend filter on the calmest coins
+
+- **Rule.** Every 30 days (counted from 2018-01-01) take the 10 calmest of the top 30 coins by 60-day volatility of
+  daily log returns. Each day hold each of the ten at 1/10 while its close is above its 20-day average, cash otherwise.
+  The share of a coin that stops trading stays in cash until the next selection.
+- **Why these numbers.** Pool, volatility window and interval are those of `S10`; the average and the number of coins
+  are those of the frozen book `S01-A`, so the filter is the only difference from it.
+- **Mechanism.** Investors overpay for lottery-like coins, and those fall hardest when a trend breaks.
+- **False if.** Sharpe is not above, or maximum drawdown is not below, that of the same trend rule without the filter.
+  Benchmark: `S01:n=20,top=10`.
+
+## Judgement
+
+- Status `forward`: registered, followed by a paper book, no verdict. Books `S11-A` and `S12-A` start on 2026-12-26,
+  with their first signal at the close of 2026-12-25, after this commit. Capital, kill switch and gross limit are the
+  defaults of `books.json`.
+- After 56 forward days there is a review. It checks that the book runs as registered. It cannot pass a rule.
+- The verdict comes after 365 forward days, once. `paper` needs all of: net return above zero; the "false if" line of
+  the rule not met; deflated Sharpe probability of at least 0.95 on the forward days, counting every trial of the
+  desk up to then. Otherwise `rejected`. A latched kill switch means `rejected` at once.
+- `validated` and real money stay as in round 1: a later step, and the owner's decision.
+
+## Past data, as information
+
+After the rules are in code each is run once on the days of round 1 (`S11` from 2020-01-01, `S12` from 2018-01-01, both
+to 2026-12-24). The numbers are published whatever they are, with no gate and no verdict, and change neither rule. They
+are two more trials: the count goes from 41 to 43, and the deflated Sharpe shown with them uses 43.
