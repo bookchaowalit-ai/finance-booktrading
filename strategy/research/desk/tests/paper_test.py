@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -140,6 +141,29 @@ class PaperTest(unittest.TestCase):
             )
         finally:
             paper.make = real
+
+    def test_two_runs_at_once_book_each_day_once(self):
+        m = market({"BTCUSDT": [100.0] * 60}, vol=1e9)
+        real, real_booked = paper.make, paper.booked
+        paper.make = lambda *_: lambda mk, t: [(mk.spot[0], 0.5)]
+        with tempfile.TemporaryDirectory() as folder:
+            slow, fast = (paper.connect(f"{folder}/p.db") for _ in range(2))
+            s = spec(start=m.days[50])
+
+            def meanwhile(*args):  # the other run finishes after this one has read the book
+                paper.booked = real_booked
+                self.assertEqual(len(paper.advance(fast, m, s)), 10)
+                return real_booked(*args)
+
+            paper.booked = meanwhile
+            try:
+                self.assertEqual(paper.advance(slow, m, s), [])
+                self.assertTrue(paper.reconcile(slow, m, s)["ok"])
+                self.assertEqual(slow.execute("SELECT COUNT(*) FROM equity").fetchone()[0], 10)
+            finally:
+                paper.make, paper.booked = real, real_booked
+                slow.close()
+                fast.close()
 
     def test_a_slow_build_up_reconciles(self):
         m = market({"BTCUSDT": [100.0] * 80}, vol=1e6)

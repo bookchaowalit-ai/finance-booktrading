@@ -227,7 +227,7 @@ def _dump(target: Mapping[tuple, float] | None) -> str:
 
 def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone."""
-    wanted, done = targets_since(m, spec), []  # slow, so before the book is read: another run may finish meanwhile
+    wanted, done = targets_since(m, spec), []
     book = Book(db, spec)
     # Every finished day has a signal, the eve too, which has no equity row yet.
     seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
@@ -246,6 +246,9 @@ def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     for i in range(first - 1 if seen is None else m.index[seen] + 1, len(m.days)):
         day, due = m.days[i], (m.days[i + 1] if i + 1 < len(m.days) else _shift(m.days[i], 1))
         with db:  # one transaction a day: a crash leaves the day undone, not half done
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone():
+                return done  # another run got here first
             if i >= first:
                 book.mark(m, i)
                 book.trip(day)  # before the orders of this close, so a book that is being stopped opens nothing
