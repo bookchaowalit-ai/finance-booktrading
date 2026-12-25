@@ -107,17 +107,32 @@ class PaperTest(unittest.TestCase):
             return m
 
         real = paper.make
-        paper.make = lambda *_: lambda mk, t: [(mk.perp[0], -0.5)]
+        # The rule looks at the late payment too, so its next order follows the corrected rate.
+        paper.make = lambda *_: (
+            lambda mk, t: [(mk.perp[0], -0.5 if mk.funding["BTCUSDT"].get(60, 0) < 0.002 or t < 60 else -0.3)]
+        )
         try:
             m = hold(0.0)
+            short = market({"BTCUSDT": [100.0] * 61}, vol=1e9, perp={"BTCUSDT": [100.0] * 61})
+            short.funding["BTCUSDT"] = {i: 0.001 for i in range(60)} | {60: 0.0}
             db, s = paper.connect(":memory:"), spec(start=m.days[41])
-            paper.advance(db, m, s)
+            # The signal of day 60 is only taken after the payment arrived.
+            paper.make, plain = (lambda *_: lambda mk, t: [(mk.perp[0], -0.5)] if t < 60 else None), paper.make
+            paper.advance(db, short, s)
+            paper.make = plain
+            db.execute("DELETE FROM signals WHERE day=?", (short.days[60],))
+            db.execute(
+                "INSERT INTO signals VALUES (?,?,?)",
+                (s["id"], short.days[60], paper._dump({("perp", "BTCUSDT"): -0.3})),
+            )
+            paper.Book(db, s).order(short, 60, m.days[61], {("perp", "BTCUSDT"): -0.3}, None)
             self.assertEqual(paper.booked(db, m, s["id"])[1], [])
             m = hold(0.004)
             paper.advance(db, m, s)
             r = paper.reconcile(db, m, s)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["checked_until"], m.days[-1])
+            self.assertEqual(paper.advance(db, short, s), [])  # an older snapshot changes nothing
             self.assertEqual(
                 [e["day"] for e in db.execute("SELECT day FROM events WHERE kind='late funding'")], [m.days[60]]
             )

@@ -207,13 +207,13 @@ def targets_since(m: Market, spec: Mapping) -> dict[str, dict[tuple, float] | No
 def booked(db: sqlite3.Connection, m: Market, book: str) -> tuple[Market, list[tuple[str, str]]]:
     """The market with the funding this book was really charged, and the (day, symbol) where the source says otherwise now.
 
-    A payment that the source reports late changes the past. The ledger keeps what it booked, so the replay has to use
-    the same rates.
+    A payment that the source reports late changes the past. The ledger keeps what it booked, so the replay has to pay
+    the same rates. Signals still come from the data as it is now, for the ledger and for the replay.
     """
     funding, late = dict(m.funding), []
     for r in db.execute("SELECT day, symbol, rate FROM rates WHERE book=? ORDER BY day, symbol", (book,)):
-        i = m.index[r["day"]]
-        if m.funding.get(r["symbol"], {}).get(i, 0.0) != r["rate"]:
+        i = m.index.get(r["day"])  # None: this market ends before the ledger does
+        if i is not None and m.funding.get(r["symbol"], {}).get(i, 0.0) != r["rate"]:
             late.append((r["day"], r["symbol"]))
             if funding.get(r["symbol"]) is m.funding.get(r["symbol"]):
                 funding[r["symbol"]] = dict(m.funding.get(r["symbol"], {}))
@@ -299,7 +299,8 @@ def reconcile(db: sqlite3.Connection, m: Market, spec: Mapping) -> dict:
     if until > spec["start"]:
         growth = 1.0
         rule = make(spec["strategy"], spec["params"])
-        for r in simulate(booked(db, m, book.id)[0], rule, spec["start"], until, net_sizing=True)["returns"]:
+        charged = booked(db, m, book.id)[0]
+        for r in simulate(charged, lambda _, t: rule(m, t), spec["start"], until, net_sizing=True)["returns"]:
             growth *= 1.0 + r
         ledger = db.execute("SELECT equity FROM equity WHERE book=? AND day=?", (book.id, until)).fetchone()["equity"]
         gap = ledger / spec["capital"] / growth - 1.0 if growth > 0 else 0.0
