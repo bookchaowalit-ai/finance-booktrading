@@ -194,13 +194,27 @@ def _first(m: Market, spec: Mapping) -> int:
     return m.index[_shift(spec["start"], -1)] + 1
 
 
-def targets_since(m: Market, spec: Mapping) -> dict[str, dict[tuple, float] | None]:
-    """Every daily target since the day before the start. Replayed from the start because some rules keep state."""
+def recorded(db: sqlite3.Connection, book: str) -> dict[str, str]:
+    """The target of every finished day as it was written down, by day."""
+    return dict(db.execute("SELECT day, target FROM signals WHERE book=?", (book,)).fetchall())
+
+
+def targets_since(m: Market, spec: Mapping, done: Mapping[str, str]) -> dict[str, dict[tuple, float] | None]:
+    """Every daily target since the day before the start. Replayed from the start because some rules keep state.
+
+    ``done`` are the recorded targets. A rule with a ``follow`` goes on from those: after a revision of the past its own
+    replay could say flat while the ledger still holds the position, and the exit would never come.
+    """
     rule, a = make(spec["strategy"], spec["params"]), _first(m, spec)
+    follow, last = getattr(rule, "follow", None), (a - 1, [])
     out: dict[str, dict[tuple, float] | None] = {}
     for t in range(a - 1, len(m.days)):
         want = rule(m, t)
         out[m.days[t]] = None if want is None else {(x.market, x.symbol): w for x, w in want}
+        if follow and m.days[t] in done:
+            target = json.loads(done[m.days[t]])
+            last = last if target is None else (t, target)
+            follow(m, *last)
     return out
 
 
@@ -231,9 +245,12 @@ def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     All of it is one transaction that holds the write lock from the first read. A crash leaves the book as it was, and
     a second run waits and then goes on from what the first one wrote.
     """
-    wanted = targets_since(m, spec)  # slow, so before the lock
+    done = recorded(db, spec["id"])
+    wanted = targets_since(m, spec, done)  # slow, so before the lock
     db.execute("BEGIN IMMEDIATE")  # an error when the caller has unsaved writes; those are left as they are
     with db:
+        if (now := recorded(db, spec["id"])) != done:  # another run went on in the meantime
+            wanted = targets_since(m, spec, now)
         return _advance(Book(db, spec), m, spec, wanted)
 
 
@@ -274,6 +291,8 @@ def _shift(day: str, n: int) -> str:
 
 def bench_returns(m: Market, spec: Mapping) -> list[float]:
     name, start, end = spec["benchmark"], spec["start"], m.days[-1]
+    if start >= end:  # the first day only buys at its close; there is no return yet
+        return []
     if name == "tbill":
         return tbill(m, start, end)["returns"]
     rule = benchmark(name, spec["params"])

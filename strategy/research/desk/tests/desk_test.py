@@ -8,6 +8,7 @@ import json
 import math
 import random
 import sys
+import tempfile
 import unittest
 import urllib.error
 import zipfile
@@ -19,6 +20,7 @@ sys.path[:0] = [str(DESK), str(DESK.parent)]
 import collect  # noqa: E402
 import engine  # noqa: E402
 import round1  # noqa: E402
+import round2  # noqa: E402
 import rules  # noqa: E402
 
 REG = json.loads((DESK / "registry/strategies.json").read_text())
@@ -247,7 +249,7 @@ class RulesTest(unittest.TestCase):
         for s in REG["strategies"]:
             for t in range(500, 880, 19):
                 got = rules.make(s["id"], s["variants"][0])(m, t) or []
-                limit = 4 / 3 if s["id"] == "S04" else 1.0
+                limit = 4 / 3 if s["id"] in ("S04", "S11") else 1.0
                 self.assertLessEqual(sum(abs(w) for _, w in got), limit + 1e-9, s["id"])
 
     def test_trend_holds_only_coins_above_their_average(self):
@@ -278,6 +280,81 @@ class RulesTest(unittest.TestCase):
         held = [d for d, t in ((m.days[t + 2], t) for t in range(2, 60)) if rules.calendar(2)(m, t)]
         self.assertEqual(held[:4], ["2019-01-30", "2019-01-31", "2019-02-01", "2019-02-02"])
         self.assertLess(r["exposure"], 0.2)
+
+    def test_carry_band_opens_high_closes_below_zero_and_waits_in_between(self):
+        n = 200
+        flat = {"BTCUSDT": [100.0] * n, "ETHUSDT": [10.0] * n}
+        level = lambda i: 0.12 if i < 80 else 0.04 if i < 130 else -0.05  # noqa: E731
+        m = market(flat, flat, {"BTCUSDT": {i: level(i) / 365 for i in range(n)}, "ETHUSDT": dict.fromkeys(range(n), 0.07 / 365)})  # fmt: skip
+        rule = rules.carry_band(30, 0.08, 0.0, 0.25)
+        got = {t: w for t in range(20, n) if (w := rule(m, t)) is not None}
+        # 30 days of funding first; 16 days at 4 % and 14 at -5 % are the first mean below zero.
+        self.assertEqual(list(got), [29, 143])
+        self.assertEqual([(x.market, x.symbol) for x, _ in got[29]], [("spot", "BTCUSDT"), ("perp", "BTCUSDT")])
+        self.assertAlmostEqual(got[29][0][1], 1 / 3)
+        self.assertAlmostEqual(got[29][1][1], -1 / 3)
+        self.assertEqual(got[143], [])
+        self.assertIsNone(rules.carry_band(30, 0.08, 0.0, 0.25)(m, 100))  # 4 % never opens a new position
+
+    def test_carry_band_resets_after_a_big_move_and_survives_missing_funding(self):
+        n = 60
+        btc = [100.0] * 40 + [124.0] * 5 + [125.0] * 15
+        m = market({"BTCUSDT": btc}, {"BTCUSDT": btc[:55]}, {"BTCUSDT": {i: 0.12 / 365 for i in range(n) if i != 50}})
+        rule = rules.carry_band(30, 0.08, 0.0, 0.25)
+        got = {t: len(w) for t in range(29, n) if (w := rule(m, t)) is not None}
+        # Opened, reset at +25 % (not at +24 %), untouched by the gap on day 50, closed when the perpetual ends.
+        self.assertEqual(got, {29: 2, 45: 2, 55: 0})
+
+    def test_carry_band_ignores_a_window_with_an_unfinished_funding_day(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = collect.connect(Path(folder) / "m.db")
+            for i, d in enumerate(days_from(engine.EPOCH, 70)):
+                for part in ("spot", "perp"):
+                    db.execute("INSERT INTO bars VALUES (?,'BTCUSDT',?,1,1,1,1,1)", (part, d))
+                db.execute("INSERT INTO funding VALUES ('BTCUSDT',?,0.001,?)", (d, 2 if i == 35 else 3))
+            db.commit()
+            db.close()
+            m = engine.load(Path(folder) / "m.db", days_from(engine.EPOCH, 70)[-1])
+        self.assertEqual(m.partial, {"BTCUSDT": {35}})
+        fresh = lambda t: rules.carry_band(30, 0.08, 0.0, 0.25)(m, t)  # noqa: E731
+        self.assertEqual([t for t in range(70) if fresh(t)], [*range(29, 35), *range(65, 70)])
+
+    def test_fingerprint_tells_an_unfinished_funding_day_from_a_complete_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "m.db"
+
+            def fingerprint(payments):
+                db = collect.connect(path)
+                db.execute("INSERT OR REPLACE INTO funding VALUES ('BTCUSDT',?,0.001,?)", (engine.EPOCH, payments))
+                db.commit()
+                db.close()
+                return engine.load(path, engine.EPOCH).fingerprint
+
+            self.assertNotEqual(fingerprint(2), fingerprint(3))
+            self.assertEqual(fingerprint(3), fingerprint(6))  # both complete: the rules read the same data
+
+    def test_calm_trend_selects_every_30_days_and_then_follows_the_trend(self):
+        n = 240
+
+        def path(size, drift, turn=n):
+            return [100.0 * math.exp((min(i, 2 * turn - i)) * drift + size * (i % 2)) for i in range(n)]
+
+        coins = {"CALM": path(0.01, 0.002), "FADES": path(0.01, 0.002, 185), "DOWN": path(0.01, -0.002)}
+        m = market({**coins, "WILD": path(0.2, 0.01)})
+        rule = rules.calm_trend(20, 3, 60, 4)
+        held = lambda t: [(x.symbol, round(w, 6)) for x, w in rule(m, t)]  # noqa: E731
+        self.assertEqual(held(180), [("CALM", 0.333333), ("FADES", 0.333333)])  # WILD is too wild, DOWN falls
+        self.assertEqual(held(205), [("CALM", 0.333333)])
+        # CALM turns wild after the selection of day 180: it stays until the next one, on day 210.
+        calm = next(x for x in m.spot if x.symbol == "CALM")
+        calm.close[181:] = [c * (1.5 if i % 2 else 1.0) for i, c in enumerate(calm.close[181:])]
+        self.assertIn("CALM", [s for t in (208, 209) for s, _ in held(t)])
+        self.assertNotIn("CALM", [s for t in (210, 211) for s, _ in held(t)])
+
+    def test_a_trend_benchmark_uses_the_parameters_in_its_name(self):
+        m = random_market()
+        for name, rule in (("S01:n=50,top=10", rules.trend(50, 10)), ("S01:n=20,top=10", rules.trend(20, 10))):
+            self.assertEqual(rules.benchmark(name, {})(m, 600), rule(m, 600))
 
     def test_vol_target_never_borrows(self):
         m = market({"BTCUSDT": [100.0 * 1.0001**i for i in range(60)]})
@@ -333,6 +410,20 @@ class RoundTest(unittest.TestCase):
         got["gate"].pop("3 overfitting")  # the three hurdles hold the same book here, so PBO says nothing
         self.assertTrue(all(got["gate"].values()), got["gate"])
 
+    def test_round_2_gives_numbers_and_no_verdict(self):
+        starts, first = rules.STARTS, round1.DEFAULT_START
+        try:
+            round1.DEFAULT_START, round1.STARTS = "2020-07-01", {}
+            res = round2.past(random_market(), self.reg, [0.0] * 41)
+        finally:
+            round1.DEFAULT_START, round1.STARTS = first, starts
+        self.assertEqual((res["trials"], list(res["rules"])), (43, ["S11", "S12"]))
+        for r in res["rules"].values():
+            self.assertFalse({"gate", "status"} & r.keys())
+        text = round2.report(res)
+        self.assertIn("**No verdict.**", text)
+        self.assertIn("43 trials counted", text)
+
     def test_walk_forward_only_uses_earlier_days(self):
         days = days_from("2019-01-01", 1096)
         rng = random.Random(1)
@@ -344,7 +435,11 @@ class RoundTest(unittest.TestCase):
         self.assertEqual(wf[366:], b[731:])
 
     def test_registry_matches_the_code(self):
-        self.assertEqual(sum(len(s["variants"]) for s in REG["strategies"]), 32)
+        count = {r: sum(len(s["variants"]) for s in REG["strategies"] if s.get("round", 1) == r) for r in (1, 2)}
+        self.assertEqual(count, {1: 32, 2: 2})
+        trials = json.loads((DESK / "registry/experiments.json").read_text())["trials_so_far"]
+        self.assertEqual(REG["prior_trials"] + sum(count.values()), trials)
+        self.assertEqual(len(round2.earlier_trials()) + count[2], trials)
         for s in REG["strategies"]:
             self.assertIn(s["id"], rules.RULES)
             rules.benchmark(s["benchmark"], s["variants"][0])

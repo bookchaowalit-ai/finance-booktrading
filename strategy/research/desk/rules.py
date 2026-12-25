@@ -17,7 +17,7 @@ CARRY_CAPITAL = 1.5
 
 # First day of each family's record: the first year in which its inputs exist for a whole year before or
 # from its start (perpetual data begins in September 2019, S05 needs a further year of funding history).
-STARTS = {"S04": "2020-01-01", "S07": "2020-01-01", "S05": "2021-01-01"}
+STARTS = {"S04": "2020-01-01", "S07": "2020-01-01", "S05": "2021-01-01", "S11": "2020-01-01"}
 DEFAULT_START = "2018-01-01"
 
 
@@ -70,11 +70,12 @@ def xs_reversal(look: int, top: int) -> Rule:
     return best_fifth(lambda c: -c[-1] / c[0], look, top, 1)
 
 
-def low_vol(n: int, top: int) -> Rule:
-    def calm(c):
-        return -statistics.stdev(math.log(b / a) for a, b in pairwise(c))
+def _volatility(c) -> float:
+    return statistics.stdev(math.log(b / a) for a, b in pairwise(c))
 
-    return best_fifth(calm, n, top, 30)
+
+def low_vol(n: int, top: int) -> Rule:
+    return best_fifth(lambda c: -_volatility(c), n, top, 30)
 
 
 def mean_funding(m: Market, symbol: str, t: int, n: int = 7) -> float | None:
@@ -173,6 +174,52 @@ def calendar(k: int) -> Rule:
     return rule
 
 
+def carry_band(n: int, enter: float, leave: float, reset: float) -> Rule:
+    """Carry in BTC and ETH that opens above ``enter`` a year, closes below ``leave`` and trades little in between."""
+    held: dict[str, float] = {}  # symbol -> spot close when the legs were last set
+
+    def rule(m: Market, t: int) -> Weights | None:
+        nonlocal held
+        now = {}
+        for s in ("BTCUSDT", "ETHUSDT"):
+            x, p = m.find("spot", s, t), m.find("perp", s, t)
+            if not x or not p:
+                continue
+            # None, an incomplete history, opens nothing and closes nothing.
+            f = None if any(i > t - n for i in m.partial.get(s, ()) if i <= t) else mean_funding(m, s, t, n)
+            if (f is None or f * 365 >= leave) if s in held else (f is not None and f * 365 > enter):
+                now[s] = (x, p)
+        if now.keys() == held.keys() and all(abs(x.px(t) / held[s] - 1) < reset for s, (x, _) in now.items()):
+            return None  # let the weights drift
+        held = {s: x.px(t) for s, (x, _) in now.items()}
+        w = 1 / 2 / CARRY_CAPITAL
+        return [leg for x, p in now.values() for leg in ((x, w), (p, -w))]
+
+    def follow(m: Market, t: int, target: list) -> None:
+        """Take over the position a paper book recorded at day t, whatever today's data says about that day."""
+        nonlocal held
+        found = {s: m.find("spot", s, t) for market, s, _ in target if market == "spot"}
+        held = {s: x.px(t) if x else math.nan for s, x in found.items()}  # no price any more: set the legs again
+
+    rule.follow = follow
+    return rule
+
+
+def calm_trend(n: int, top: int, calm: int, pool: int) -> Rule:
+    """The trend rule on the ``top`` calmest of the ``pool`` largest coins, selected every 30 days."""
+
+    def rule(m: Market, t: int) -> Weights:
+        s = t - (dt.date.fromisoformat(m.days[t]) - dt.date(2018, 1, 1)).days % 30  # day of the last selection
+        if s < 0:
+            return []
+        scored = [(_volatility(c), x.symbol, x) for x in m.ranked(s)[:pool] if (c := x.closes(s, calm + 1))]
+        scored.sort(key=lambda v: v[:2])
+        pick = [x for _, _, x in scored[:top]]
+        return [(x, 1 / len(pick)) for x in pick if (c := x.closes(t, n)) and c[-1] > sum(c) / n]
+
+    return rule
+
+
 def hold(*symbols: str) -> Rule:
     def rule(m: Market, t: int) -> Weights:
         found = [x for s in symbols if (x := m.find("spot", s, t))]
@@ -192,6 +239,8 @@ RULES = {
     "S08": macro_filter,
     "S09": calendar,
     "S10": low_vol,
+    "S11": carry_band,
+    "S12": calm_trend,
 }
 
 
@@ -209,7 +258,7 @@ def benchmark(name: str, params: dict) -> Rule | None:
     if name == "btc_eth_hold":
         return hold("BTCUSDT", "ETHUSDT")
     if name.startswith("S01:"):
-        return trend(50, 10)
+        return trend(**{k: int(v) for k, v in (p.split("=") for p in name[4:].split(","))})
     if name in ("cash", "tbill"):
         return None
     raise ValueError(f"unknown benchmark {name!r}")

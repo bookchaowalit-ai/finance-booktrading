@@ -144,6 +144,31 @@ class PaperTest(unittest.TestCase):
         finally:
             paper.make = real
 
+    def test_every_book_has_a_summary_on_its_first_day(self):
+        m = random_market(700)
+        for s in BOOKS:
+            db, s = paper.connect(":memory:"), {**s, "start": m.days[-1]}
+            self.assertEqual(paper.advance(db, m, s), [m.days[-1]])
+            self.assertTrue(paper.reconcile(db, m, s)["ok"], s["id"])
+            got = paper.summary(db, m, s)
+            self.assertEqual((got["days"], got["benchmark_return"]), (0, 0.0), s["id"])
+
+    def test_carry_closes_what_it_holds_after_its_entry_was_revised_away(self):
+        def seen(n, entry):
+            flat = {"BTCUSDT": [100.0] * n}
+            rate = lambda i: entry if i <= 40 else 0.04 if i < 60 else -0.2  # noqa: E731
+            return market(flat, flat, {"BTCUSDT": {i: rate(i) / 365 for i in range(n)}})
+
+        db = paper.connect(":memory:")
+        s = spec("S11", "2018-02-10", params={"n": 30, "enter": 0.08, "leave": 0.0, "reset": 0.25}, benchmark="tbill")
+        paper.advance(db, seen(45, 0.09), s)
+        self.assertEqual(len(paper.Book(db, s).pos), 2)
+        m = seen(80, 0.05)  # with the corrected rates it would never have opened
+        paper.advance(db, m, s)
+        self.assertTrue(db.execute("SELECT 1 FROM events WHERE kind='revised'").fetchone())
+        self.assertEqual(paper.Book(db, s).pos, {})
+        self.assertTrue(paper.reconcile(db, m, s)["ok"])
+
     def test_two_runs_at_once_book_each_day_once(self):
         m, short = (market({"BTCUSDT": [100.0] * n}, vol=1e9) for n in (60, 55))
         real, real_targets = paper.make, paper.targets_since
@@ -408,6 +433,10 @@ class DailyTest(unittest.TestCase):
             self.assertIn(f"## {part}. ", text)
         self.assertIn("กำไรขาดทุนจากการเทรดเงินจริง: ไม่มี", text)
         self.assertIn("กระทบยอดไม่ตรง 1 เล่ม", text)
+        self.assertIn("ยังไม่ตัดสิน 2 ตัว (S11, S12)", text)
+        text = daily.report("2026-01-02", [{**rows[0], "id": "S12-A", "killed": "2026-01-01"}], view, {}, [])
+        self.assertIn("ยังไม่ตัดสิน 1 ตัว (S11)", text)
+        self.assertRegex(text, r"\| S12 .*\| ไม่ผ่าน \|")
 
 
 class RegistryTest(unittest.TestCase):

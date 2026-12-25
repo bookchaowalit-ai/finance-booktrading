@@ -134,6 +134,8 @@ def judge(m: Market, s: dict, dev: dict, trials: Sequence[float], dev_end: str, 
 
 def run_round(m: Market, reg: dict, prior: Sequence[float]) -> dict:
     dev_end, end = reg["split"]["dev_end"], reg["split"]["holdout_end"]
+    # Later rounds share the registry; they are not part of this one and must not change its trial count.
+    reg = {**reg, "strategies": [s for s in reg["strategies"] if s.get("round", 1) == reg["round"]]}
     if len(prior) != reg["prior_trials"]:
         raise ValueError(f"expected {reg['prior_trials']} earlier trials, found {len(prior)}")
     out: dict[str, dict] = {}

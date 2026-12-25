@@ -3,7 +3,7 @@
  "version": 1,
  "updated": "2026-12-25",
  "note": "Failures stay here for good: they are the trial count of the next round.",
- "trials_so_far": 41,
+ "trials_so_far": 43,
  "experiments": [
   {
    "id": "E-20261129-WF",
@@ -162,6 +162,28 @@
    "code_commit": "ba473ea",
    "data_sha256": "3c56871c41e9e6b5c95098df52bb7da7488dab26bf9fe29b0e5579f9fd8e80e8",
    "finding_th": "คำนวณกฎ S01 ซ้ำด้วยโค้ดคนละชุด ตรงกันทุกวัน ยกเว้น 2 วันที่ชื่อเหรียญ LUNA ถูกใช้ซ้ำ ซึ่งตัวหลักทำตามกติกาที่เขียนไว้ก่อน"
+  },
+  {
+   "id": "E-20261225-S11",
+   "date": "2026-12-25",
+   "strategy": "S11",
+   "kind": "pre-registered round 2, 1 variant, past data as information",
+   "result": "forward",
+   "report": "docs/research/quant-desk-round2-2026-12-25/README.md",
+   "code_commit": "da91de9",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "เก็บ funding เฉพาะ BTC กับ ETH ซื้อขายน้อยลงเหลือ 3 รอบต่อปี แต่ข้อมูลอดีตปี 2025-2026 ยังแพ้ตั๋วเงินคลัง ยังไม่ตัดสิน รอผลล่วงหน้า"
+  },
+  {
+   "id": "E-20261225-S12",
+   "date": "2026-12-25",
+   "strategy": "S12",
+   "kind": "pre-registered round 2, 1 variant, past data as information",
+   "result": "forward",
+   "report": "docs/research/quant-desk-round2-2026-12-25/README.md",
+   "code_commit": "da91de9",
+   "data_sha256": "b8664161e67bbd8aea12ff7d40c06efdb8a56a965d7b75e9dbbb007f74147024",
+   "finding_th": "คัดเหรียญผันผวนต่ำก่อนใช้กฎตามแนวโน้ม ข้อมูลอดีตแทบไม่ต่างจากกฎเดิม (p = 0.76) ยังไม่ตัดสิน รอผลล่วงหน้า"
   }
  ]
 }
