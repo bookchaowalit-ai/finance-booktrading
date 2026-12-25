@@ -1,0 +1,14 @@
+{
+ "registry": "quant-desk-longrun-datasets",
+ "version": 1,
+ "updated": "2026-12-25",
+ "note": "redistribute=false: never commit, publish or ship the rows. terms_checked: 'read' = the terms on the source's page were opened on 2026-12-25, 'general' = the usual status of US government works, page not opened.",
+ "datasets": [
+  {"id": "LD-01", "name": "Kenneth French data library: US factors (monthly, daily), 30 industries, size/value, size/momentum and variance portfolios", "source": "mba.tuck.dartmouth.edu/pages/faculty/ken.french", "start": "1926-07", "frequency": "monthly and daily, published about two months late", "survivorship": "none known: CRSP keeps delisted firms", "terms": "Use 'as academics would, to produce summary statistics, charts, and figures'. No redistribution in any form, including inside software. Permission may be withdrawn.", "terms_checked": "read", "redistribute": false, "commercial_use": false},
+  {"id": "LD-02", "name": "Kenneth French data library: developed ex US and emerging market factors", "source": "as LD-01 (built from Bloomberg data)", "start": "1989-07", "frequency": "monthly", "survivorship": "not stated by the source", "terms": "as LD-01", "terms_checked": "read", "redistribute": false, "commercial_use": false},
+  {"id": "LD-03", "name": "Federal Reserve Board H.15, constant-maturity Treasury yields", "source": "federalreserve.gov/datadownload", "start": "1962-01-02", "frequency": "daily", "survivorship": "not applicable", "terms": "US government work", "terms_checked": "general", "redistribute": true, "commercial_use": true},
+  {"id": "LD-04", "name": "Federal Reserve Board H.10, baht per US dollar", "source": "federalreserve.gov/releases/h10/hist/dat00_th.htm", "start": "2000-01-03", "frequency": "daily", "survivorship": "not applicable", "terms": "US government work", "terms_checked": "general", "redistribute": true, "commercial_use": true},
+  {"id": "LD-05", "name": "World Bank commodity prices", "source": "not used", "start": null, "frequency": "monthly averages", "survivorship": "not applicable", "terms": "not reviewed", "terms_checked": "no", "redistribute": false, "commercial_use": false, "why_not": "Monthly averages, not month-end prices. An average is correlated with the next one by construction, so a trend rule on it looks profitable without being tradable."},
+  {"id": "LD-06", "name": "Yahoo, SET and index-provider prices", "source": "not used", "start": null, "frequency": "daily", "survivorship": "indices only", "terms": "Yahoo: the market-data repository limits it to synthetic fixtures after its review of 2026-10-15. SET and index providers: not reviewed.", "terms_checked": "no", "redistribute": false, "commercial_use": false, "why_not": "No clear right to store them."}
+ ]
+}
