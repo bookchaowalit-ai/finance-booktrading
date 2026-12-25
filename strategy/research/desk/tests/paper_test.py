@@ -132,7 +132,9 @@ class PaperTest(unittest.TestCase):
             r = paper.reconcile(db, m, s)
             self.assertTrue(r["ok"], r)
             self.assertEqual(r["checked_until"], m.days[-1])
+            seen = db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
             self.assertEqual(paper.advance(db, short, s), [])  # an older snapshot changes nothing
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM events").fetchone()[0], seen)
             self.assertEqual(
                 [e["day"] for e in db.execute("SELECT day FROM events WHERE kind='late funding'")], [m.days[60]]
             )

@@ -227,7 +227,12 @@ def _dump(target: Mapping[tuple, float] | None) -> str:
 
 def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
     """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone."""
-    book, wanted, done = Book(db, spec), targets_since(m, spec), []
+    book = Book(db, spec)
+    # Every finished day has a signal, the eve too, which has no equity row yet.
+    seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
+    if seen and seen > m.days[-1]:
+        return []  # an older snapshot: nothing to do, and nothing it says about the past counts
+    wanted, done = targets_since(m, spec), []
     with db:
         for day, target in wanted.items():
             old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
@@ -238,10 +243,6 @@ def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
                 day, "late funding", f"{symbol}: the source changed a past rate; the ledger keeps what it booked"
             )
     first = _first(m, spec)
-    # Every finished day has a signal, the eve too, which has no equity row yet.
-    seen = db.execute("SELECT MAX(day) AS d FROM signals WHERE book=?", (book.id,)).fetchone()["d"]
-    if seen and seen > m.days[-1]:
-        return []
     for i in range(first - 1 if seen is None else m.index[seen] + 1, len(m.days)):
         day, due = m.days[i], (m.days[i + 1] if i + 1 < len(m.days) else _shift(m.days[i], 1))
         with db:  # one transaction a day: a crash leaves the day undone, not half done
