@@ -47,6 +47,9 @@ All eleven chosen variants and their benchmarks are followed from 2027-01, simul
 hash-chained journal before the month starts; scores follow about two months later. At the edge of the backtest most
 families need 50 to 300 years to reach a t of 2, so this book can expose a broken rule, not prove a good one.
 
+First decision: 2027-01, written 2026-12-25T06:38:55Z from data to 2026-10, journal entry
+`68459773ed941e4c8ecc15876b915807ebaeaeee8878b1323fb4ee29d3223644`.
+
 ## Licence
 
 Statistics made from the Kenneth R. French data library (copyright Eugene F. Fama and Kenneth R. French) and from Federal
