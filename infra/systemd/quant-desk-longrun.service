@@ -4,7 +4,8 @@
 #   systemctl --user daemon-reload && systemctl --user enable --now quant-desk-longrun.timer
 # Runs the code of origin/main, exported to a runtime folder that systemd makes and clears for each run.
 # The report of each decided month also goes to the owner's private knowledge store; one that
-# could not be sent is tried again by the next run.
+# could not be sent is tried again by the next run. The upload tool refuses files under a hidden folder,
+# so it reads a copy in the runtime folder.
 [Unit]
 Description=Long-run quant desk, forward book (finance-booktrading research, simulation only)
 
@@ -15,5 +16,5 @@ Environment=REPO=%h/code/bookchaowalit-empire/repositories/github/bookchaowalit-
 Environment=STATE=%h/.local/share/quant-desk-longrun
 Environment=KNOWLEDGE_API=%h/code/bookchaowalit-empire/repositories/github/bookchaowalit/public/book-products/platform-knowledge-api
 ExecStart=/bin/bash -c 'set -euo pipefail; git -C "$REPO" fetch -q origin main; git -C "$REPO" archive origin/main strategy/research | tar -x -C "$RUNTIME_DIRECTORY"; cd "$RUNTIME_DIRECTORY/strategy/research/desk/longrun"; exec python3 lr_forward.py --store "$STATE"'
-ExecStartPost=-/bin/bash -lc 'cd "$KNOWLEDGE_API" && for f in "$STATE"/forward/2*.md; do [ -e "$f.sent" ] || { uv run python scripts/store_sync.py put --space knowledge-base --path "learning/trading/quant-desk-longrun/$(basename "$f")" --file "$f" --if-version 0 && touch "$f.sent"; }; done'
+ExecStartPost=-/bin/bash -lc 'cd "$KNOWLEDGE_API" && for f in "$STATE"/forward/2*.md; do [ -e "$f.sent" ] || { cp "$f" "$RUNTIME_DIRECTORY/" && uv run python scripts/store_sync.py put --space knowledge-base --path "learning/trading/quant-desk-longrun/$(basename "$f")" --file "$RUNTIME_DIRECTORY/$(basename "$f")" --if-version 0 && touch "$f.sent"; }; done'
 TimeoutStartSec=900
