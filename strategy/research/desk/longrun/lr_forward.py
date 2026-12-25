@@ -61,16 +61,20 @@ def read(path: Path) -> list[dict]:
     return rows
 
 
+def write(path: Path, text: str) -> None:
+    """All of the text or none of it, also when the machine stops half way."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(text)
+    os.replace(part, path)
+
+
 def append(path: Path, body: dict) -> dict:
     rows = read(path)
     prev = rows[-1]["sha"] if rows else GENESIS
     row = {**body, "prev": prev, "sha": digest(prev, body)}
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as f:
-        f.write(json.dumps(row, sort_keys=True) + "\n")
-    head = path.with_suffix(".tmp")
-    head.write_text(f"{len(rows) + 1} {row['sha']}\n")
-    os.replace(head, path.with_suffix(".head"))
+    write(path, (path.read_text() if rows else "") + json.dumps(row, sort_keys=True) + "\n")
+    write(path.with_suffix(".head"), f"{len(rows) + 1} {row['sha']}\n")
     return row
 
 
@@ -195,37 +199,41 @@ def report(w: lr_data.World, entries: list[dict], books: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--store", type=Path, default=lr_data.STORE)
-    p.add_argument("--offline", action="store_true", help="use the newest file already in the store")
-    a = p.parse_args(argv)
-    store = a.store.expanduser()
+def run(store: Path, offline: bool) -> int:
+    folder = store / "forward"
+    journal = folder / "journal.jsonl"
     before = lr_data.vintages(store)
-    path = before[-1] if a.offline and before else lr_data.fetch(store)
+    path = before[-1] if offline and before else lr_data.fetch(store)
     w = lr_data.load(path)
     bad = [q for q in lr_data.check(w) if q["blocking"] and not q["ok"]]
     if bad:
         print("; ".join(f"{q['check']}: {q['detail']}" for q in bad), file=sys.stderr)
         return 1
     books = json.loads((HERE / "registry/books.json").read_text())["books"]
-    folder = store / "forward"
-    folder.mkdir(parents=True, exist_ok=True)
-    journal = folder / "journal.jsonl"
-    with (folder / "lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time, from the check for a decision to the last line written
-        if before and before[-1] != path:
-            append(journal, {"kind": "revision", **lr_data.revisions(lr_data.load(before[-1]), w)})
-        record_scores(journal, w, books)
-        made = decide(journal, w, books, dt.datetime.now(dt.UTC))
-        entries = read(journal)
-        text = report(w, entries, books)
-        (folder / "status.md").write_text(text)
-        decided = [r["month"] for r in entries if r["kind"] == "decision"]
-        if decided and not (folder / f"{decided[-1]}.md").exists():  # also after a run that stopped half way
-            (folder / f"{decided[-1]}.md").write_text(text)
+    if before and before[-1] != path:
+        append(journal, {"kind": "revision", **lr_data.revisions(lr_data.load(before[-1]), w)})
+    record_scores(journal, w, books)
+    made = decide(journal, w, books, dt.datetime.now(dt.UTC))
+    entries = read(journal)
+    text = report(w, entries, books)
+    write(folder / "status.md", text)
+    decided = [r["month"] for r in entries if r["kind"] == "decision"]
+    if decided and not (folder / f"{decided[-1]}.md").exists():  # also after a run that stopped half way
+        write(folder / f"{decided[-1]}.md", text)
     print(f"{'decided ' + made['month'] if made else 'nothing to decide'}; data through {w.months[-1]}")
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--store", type=Path, default=lr_data.STORE)
+    p.add_argument("--offline", action="store_true", help="use the newest file already in the store")
+    a = p.parse_args(argv)
+    store = a.store.expanduser()
+    (store / "forward").mkdir(parents=True, exist_ok=True)
+    with (store / "forward/lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time, from the download to the last line written
+        return run(store, a.offline)
 
 
 if __name__ == "__main__":
