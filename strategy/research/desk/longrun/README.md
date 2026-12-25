@@ -26,7 +26,7 @@ python3 lr_calibrate.py --out /tmp/lr               # before a round: 200 worlds
 python3 lr_risk.py --out /tmp/lr
 python3 lr_round.py --out /tmp/lr && python3 lr_report.py --out /tmp/lr
 python3 lr_forward.py                               # the timer runs this
-python3 tests/longrun_test.py                       # 38 tests, no network
+python3 tests/longrun_test.py                       # no network
 python3 tests/recompute.py                          # three families again in pandas (needs pandas)
 ```
 

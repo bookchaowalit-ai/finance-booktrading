@@ -12,7 +12,7 @@
    "kupiec_p": 0.004450780395563629,
    "christoffersen_p": 1.1203436864620315e-46,
    "quantile_loss": 0.001191609949453067,
-   "breach_after_breach": 0.15592972181551976,
+   "breach_after_breach": 0.15604395604395604,
    "crises": {
     "1929-32": {
      "days": 1191,
@@ -78,7 +78,7 @@
    "kupiec_p": 8.242997084818695e-05,
    "christoffersen_p": 6.537211804079254e-16,
    "quantile_loss": 0.0011079652613949307,
-   "breach_after_breach": 0.10889679715302492,
+   "breach_after_breach": 0.10897435897435898,
    "crises": {
     "1929-32": {
      "days": 1191,
@@ -111,7 +111,7 @@
    "kupiec_p": 8.677924522243424e-55,
    "christoffersen_p": 2.312804562274516e-06,
    "quantile_loss": 0.0003540070131917976,
-   "breach_after_breach": 0.055865921787709494,
+   "breach_after_breach": 0.055970149253731345,
    "crises": {
     "1929-32": {
      "days": 1191,
@@ -144,7 +144,7 @@
    "kupiec_p": 0.568043562750165,
    "christoffersen_p": 8.922959549068736e-15,
    "quantile_loss": 0.0011089141842210795,
-   "breach_after_breach": 0.1026438569206843,
+   "breach_after_breach": 0.10272373540856031,
    "crises": {
     "1929-32": {
      "days": 1191,
@@ -210,7 +210,7 @@
    "kupiec_p": 0.2528829244601065,
    "christoffersen_p": 1.553991967591108e-15,
    "quantile_loss": 0.0011167632403210079,
-   "breach_after_breach": 0.10490045941807044,
+   "breach_after_breach": 0.1049808429118774,
    "crises": {
     "1929-32": {
      "days": 1191,

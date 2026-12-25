@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import datetime as dt
 import io
 import json
@@ -14,6 +15,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 DESK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(DESK), str(DESK.parent)]
@@ -137,6 +139,29 @@ class DataTest(unittest.TestCase):
         w.series["MKT"][3] += 0.001
         got = data.revisions(u, w)
         self.assertEqual((got["changed"], got["where"]), (1, "MKT 2000-04"))
+
+    def test_nothing_runs_without_good_data(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            mock.patch.object(data, "http_get", side_effect=AssertionError("network")),
+        ):
+            store = Path(d)
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(fwd.main(["--offline", "--store", d]), 1)
+            tools = (rnd.main, cal.main, risk.main)
+            for tool in tools:
+                with self.assertRaisesRegex(SystemExit, "no data"):
+                    tool(["--store", d, "--out", d])
+            (store / "vintages/x").mkdir(parents=True)
+            (store / "vintages/x/meta.json").write_text('{"fetched_at": "2026"}')
+            w = world()
+            w.firms = {k: [9.0] for k in w.industries}
+            w.days[9] = w.days[9][:14]
+            with mock.patch.object(data, "load", return_value=w):
+                for tool in tools:
+                    with self.assertRaisesRegex(SystemExit, "15 trading days"):
+                        tool(["--store", d, "--out", d])
+            self.assertFalse(list(store.glob("*.json")))
 
     def test_only_public_https(self):
         with self.assertRaises(ValueError):

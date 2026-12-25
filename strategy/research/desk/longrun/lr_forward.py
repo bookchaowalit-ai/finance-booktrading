@@ -203,11 +203,13 @@ def run(store: Path, offline: bool) -> int:
     folder = store / "forward"
     journal = folder / "journal.jsonl"
     before = lr_data.vintages(store)
-    path = before[-1] if offline and before else lr_data.fetch(store)
+    if offline and not before:
+        print("offline, and no file in the store", file=sys.stderr)
+        return 1
+    path = before[-1] if offline else lr_data.fetch(store)
     w = lr_data.load(path)
-    bad = [q for q in lr_data.check(w) if q["blocking"] and not q["ok"]]
-    if bad:
-        print("; ".join(f"{q['check']}: {q['detail']}" for q in bad), file=sys.stderr)
+    if bad := lr_data.faults(w):
+        print("; ".join(bad), file=sys.stderr)
         return 1
     books = json.loads((HERE / "registry/books.json").read_text())["books"]
     if before and before[-1] != path:

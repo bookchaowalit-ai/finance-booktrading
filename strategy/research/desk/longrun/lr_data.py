@@ -351,6 +351,22 @@ def check(w: World) -> list[dict]:
     return out
 
 
+def faults(w: World) -> list[str]:
+    """The blocking checks that failed."""
+    return [f"{q['check']}: {q['detail']}" for q in check(w) if q["blocking"] and not q["ok"]]
+
+
+def newest(store: Path) -> World:
+    """The world of the newest file in the store. Nothing is computed on data that fails a blocking check."""
+    found = vintages(store.expanduser())
+    if not found:
+        raise SystemExit(f"no data in {store}: run lr_data.py first")
+    w = load(found[-1])
+    if bad := faults(w):
+        raise SystemExit("data quality failed, nothing computed: " + "; ".join(bad))
+    return w
+
+
 def revisions(old: World, new: World) -> dict:
     """How far the source rewrote months that both vintages have."""
     changed, total, worst = 0, 0, (0.0, "")

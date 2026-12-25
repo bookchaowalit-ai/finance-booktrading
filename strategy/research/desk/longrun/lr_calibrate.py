@@ -81,7 +81,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--worlds", type=int, default=200)
     p.add_argument("--jobs", type=int, default=4)
     a = p.parse_args(argv)
-    path = lr_data.vintages(a.store.expanduser())[-1]
+    path = a.store.expanduser() / "vintages" / lr_data.newest(a.store).vintage
     with get_context("spawn").Pool(a.jobs, _start, (str(path), rnd.REGISTRY["data_end"])) as pool:
         worlds = pool.map(_world, range(a.worlds), chunksize=5)
     ids = [s["id"] for s in rnd.REGISTRY["strategies"]]

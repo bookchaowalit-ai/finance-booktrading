@@ -108,7 +108,7 @@ def validate(w: lr_data.World, start: str = "1930-01") -> dict:
                     "kupiec_p": st.kupiec(k, n, 1 - q),
                     "christoffersen_p": st.christoffersen(hits),
                     "quantile_loss": math.fsum(st.quantile_loss(r, f[name, q], 1 - q) for _, r, f in rows) / n,
-                    "breach_after_breach": sum(a and b for a, b in itertools.pairwise(hits)) / max(k, 1),
+                    "breach_after_breach": sum(a and b for a, b in itertools.pairwise(hits)) / max(sum(hits[:-1]), 1),
                     "crises": crisis,
                 }
             )
@@ -122,7 +122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
     end = json.loads((HERE / "registry/strategies.json").read_text())["data_end"]
-    w = lr_data.load(lr_data.vintages(a.store.expanduser())[-1])
+    w = lr_data.newest(a.store)
     report = validate(w.cut(w.index[end]))
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "risk.json").write_text(json.dumps(report, indent=1) + "\n")

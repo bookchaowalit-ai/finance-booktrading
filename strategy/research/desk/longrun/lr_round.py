@@ -198,12 +198,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--store", type=Path, default=lr_data.STORE)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
-    path = lr_data.vintages(a.store.expanduser())[-1]
-    w = lr_data.load(path)
+    w = lr_data.newest(a.store)
     quality = lr_data.check(w)
-    if any(q["blocking"] and not q["ok"] for q in quality):
-        print("data quality failed, no result written", file=sys.stderr)
-        return 1
     w = w.cut(w.index[REGISTRY["data_end"]])
     rows = []
     for s in REGISTRY["strategies"]:
@@ -213,7 +209,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         ]
         rows.append({"id": s["id"], "name": s["name"], "split": s["split"], "chosen": label(s["variants"][t["pick"]]),
                      "chosen_index": t["pick"], "variants_dev": variants, **judge(t), **details(w, s, t)})  # fmt: skip
-    report = {"round": REGISTRY["round"], "vintage": path.name, "quality": quality, "families": rows,
+    report = {"round": REGISTRY["round"], "vintage": w.vintage, "quality": quality, "families": rows,
               "abroad": abroad(w), "baht": in_baht(w)}  # fmt: skip
     a.out.mkdir(parents=True, exist_ok=True)
     (a.out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
