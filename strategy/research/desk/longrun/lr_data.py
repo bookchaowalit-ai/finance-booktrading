@@ -21,6 +21,7 @@ import json
 import math
 import re
 import sys
+import tempfile
 import time
 import urllib.request
 import zipfile
@@ -79,7 +80,7 @@ def http_get(url: str, tries: int = 3, timeout: float = 40.0) -> bytes:
 def fetch(store: Path, get=http_get, today: str | None = None) -> Path:
     """Download everything and keep it as a new vintage, unless nothing the desk uses has changed.
 
-    Files that do not load or fail a blocking check stay in a ``.part`` folder, which no run ever reads.
+    Files that do not load or fail a blocking check are not kept.
     """
     urls = {f"{k}.zip": FRENCH.format(v) for k, v in FILES.items()} | {"h15.csv": H15, "thb.html": H10_THB}
     with ThreadPoolExecutor(4) as pool:
@@ -93,9 +94,12 @@ def fetch(store: Path, get=http_get, today: str | None = None) -> Path:
         b"".join(blobs[k] for k in sorted(blobs) if k.endswith(".zip")) + rates.encode()
     ).hexdigest()
     out = store / "vintages" / f"{months[-1]}-{digest[:12]}"
-    if not out.exists():
-        tmp = out.with_name(out.name + ".part")
-        tmp.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=months[-1], suffix=".part", dir=out.parent) as part:
+        tmp = Path(part) / out.name  # a folder of its own, so that two downloads at once never mix
+        tmp.mkdir()
         for name, blob in blobs.items():
             (tmp / name).write_bytes(blob)
         meta = {
@@ -106,7 +110,11 @@ def fetch(store: Path, get=http_get, today: str | None = None) -> Path:
         (tmp / "meta.json").write_text(json.dumps(meta, indent=1))
         if bad := faults(load(tmp)):
             raise ValueError("download not kept: " + "; ".join(bad))
-        tmp.rename(out)
+        try:
+            tmp.rename(out)
+        except OSError:
+            if not out.exists():  # else another run has just kept the very same files
+                raise
     return out
 
 

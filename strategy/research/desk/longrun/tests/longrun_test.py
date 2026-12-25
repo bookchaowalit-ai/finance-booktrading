@@ -10,6 +10,7 @@ import json
 import math
 import random
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -147,6 +148,16 @@ class DataTest(unittest.TestCase):
             with self.assertRaises(KeyError):
                 data.fetch(store, source(two, "40.0"), "2026-01-06")
             self.assertEqual(data.vintages(store), [a, b, c])
+            self.assertEqual(len(list((store / "vintages").iterdir())), 3)  # and nothing half done is left
+
+            def twin(folder: Path):  # another run keeps the same files while this one is still checking them
+                shutil.copytree(folder, store / "vintages" / folder.name)
+                return good
+
+            loaded.side_effect = twin
+            d4 = data.fetch(store, source(two, "41.0"), "2026-01-07")
+            self.assertEqual(data.vintages(store), [a, b, c, d4])
+            self.assertEqual(len(list((store / "vintages").iterdir())), 4)
         u, w = world(12), world(12)
         w.series["MKT"][3] += 0.001
         got = data.revisions(u, w)
