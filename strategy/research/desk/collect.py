@@ -52,7 +52,6 @@ FNG = "https://api.alternative.me/fng/"
 START = "2017-08-01"
 CLIENT = {"User-Agent": "quant-desk-research/1.0"}
 PARTS = ("spot", "perp", "funding", "macro", "quotes")
-PERP_TOP = 40  # perpetuals are collected for the spot pairs that ever ranked this high by volume
 
 _STABLE = (
     "USDC BUSD TUSD USDP PAX USDS USDSB DAI FDUSD UST USTC SUSD GUSD AEUR EURI EUR GBP AUD TRY BRL RUB UAH NGN BIDR "
@@ -87,12 +86,29 @@ class NotServed(Exception):
     """The exchange answered that it does not know this symbol (delisted and purged)."""
 
 
+def _https_only() -> urllib.request.OpenerDirector:
+    """An opener that knows https and nothing else: no file, ftp or plain http, also after a redirect."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (
+        urllib.request.HTTPSHandler,
+        urllib.request.HTTPRedirectHandler,
+        urllib.request.HTTPDefaultErrorHandler,
+        urllib.request.HTTPErrorProcessor,
+        urllib.request.UnknownHandler,
+    ):
+        opener.add_handler(handler())
+    return opener
+
+
+HTTPS = _https_only()
+
+
 def http_get(url: str, tries: int = 4, timeout: float = 30.0) -> bytes:
     if not url.startswith("https://"):
         raise ValueError(f"https only: {url!r}")
     for attempt in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=CLIENT), timeout=timeout) as resp:
+            with HTTPS.open(urllib.request.Request(url, headers=CLIENT), timeout=timeout) as resp:
                 return resp.read()
         except urllib.error.HTTPError as exc:
             if exc.code in (400, 404):
@@ -268,10 +284,8 @@ def fetch_funding(symbol: str, since: str, now_ms: int) -> dict[str, tuple[float
 # ------------------------------------------------------------------ collection
 
 
-def last_days(db: sqlite3.Connection, table: str, market: str | None = None) -> dict[str, str]:
-    if market:
-        return dict(db.execute("SELECT symbol, MAX(day) FROM bars WHERE market=? GROUP BY symbol", (market,)))
-    return dict(db.execute(f"SELECT symbol, MAX(day) FROM {table} GROUP BY symbol"))
+def last_bars(db: sqlite3.Connection, market: str) -> dict[str, str]:
+    return dict(db.execute("SELECT symbol, MAX(day) FROM bars WHERE market=? GROUP BY symbol", (market,)))
 
 
 def _parallel(jobs: Sequence, work: Callable, workers: int) -> Iterable[tuple]:
@@ -286,9 +300,17 @@ def _parallel(jobs: Sequence, work: Callable, workers: int) -> Iterable[tuple]:
 
 
 def collect_bars(db: sqlite3.Connection, market: str, symbols: Sequence[str], now_ms: int, workers: int = 6):
-    """Fetch what is missing. A pair with no new bar for 60 days is marked gone and not asked again."""
-    have = last_days(db, "bars", market)
-    gone = {s for (s,) in db.execute("SELECT symbol FROM gone WHERE market=?", (market,))}
+    """Fetch what is missing. A pair with no new bar for 60 days is asked again only every 30 days.
+
+    A ticker that comes back needs 90 days of bars before any rule may use it, so nothing is missed.
+    """
+    have = last_bars(db, market)
+    gone = {
+        s
+        for (s,) in db.execute(
+            "SELECT symbol FROM gone WHERE market=? AND checked>?", (market, day_str(now_ms - 31 * DAY_MS))
+        )
+    }
     yesterday = day_str(now_ms - DAY_MS)
     jobs = [s for s in symbols if s not in gone and have.get(s, "") < yesterday]
     rows, failures = 0, {}
@@ -307,7 +329,7 @@ def collect_bars(db: sqlite3.Connection, market: str, symbols: Sequence[str], no
 
 
 def collect_funding(db: sqlite3.Connection, symbols: Sequence[str], now_ms: int, workers: int = 3):
-    have = last_days(db, "funding")
+    have = dict(db.execute("SELECT symbol, MAX(day) FROM funding GROUP BY symbol"))
     ends = dict(db.execute("SELECT symbol, MAX(day) FROM bars WHERE market='perp' GROUP BY symbol"))
     jobs = [s for s in symbols if s in ends and have.get(s, "") < ends[s]]
     rows, failures = 0, {}
@@ -390,19 +412,6 @@ def spot_symbols() -> list[str]:
     return sorted({n for n in names if n.endswith("USDT") and is_coin(n[:-4])})
 
 
-def ever_liquid(db: sqlite3.Connection, top: int = PERP_TOP) -> list[str]:
-    """Spot pairs whose monthly mean volume ever ranked in the top N."""
-    return [
-        s
-        for (s,) in db.execute(
-            """SELECT DISTINCT symbol FROM (SELECT symbol, RANK() OVER (PARTITION BY m ORDER BY v DESC) AS k FROM
-               (SELECT symbol, substr(day,1,7) AS m, AVG(quote_volume) AS v FROM bars WHERE market='spot' GROUP BY 1, 2))
-               WHERE k <= ? ORDER BY 1""",
-            (top,),
-        )
-    ]
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Collect public market data for the quant desk (read-only).")
     ap.add_argument("--db", required=True)
@@ -420,8 +429,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif part == "spot":
             rows, failures = collect_bars(db, "spot", spot_symbols(), now_ms)
         else:
+            # All of them: choosing by later volume would let the future into the universe of S04.
+            spot = [s for (s,) in db.execute("SELECT DISTINCT symbol FROM bars WHERE market='spot' ORDER BY 1")]
             perps = set(listing("data/futures/um/monthly/klines/"))
-            symbols = [s for s in ever_liquid(db) if s in perps]
+            symbols = [s for s in spot if s in perps]
             rows, failures = (
                 collect_bars(db, "perp", symbols, now_ms, 3) if part == "perp" else collect_funding(db, symbols, now_ms)
             )

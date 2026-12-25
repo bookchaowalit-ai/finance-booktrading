@@ -55,6 +55,60 @@ class PaperTest(unittest.TestCase):
         self.assertTrue(paper.reconcile(db, m, s)["ok"])
         self.assertEqual(paper.summary(db, m, s)["days"], 0)
 
+    def test_the_first_day_follows_the_eve(self):
+        m, db = steady(), paper.connect(":memory:")
+        s = spec(start=m.days[50])
+        for n in (50, 50, 51, 52, 60):  # the eve, the same evening again, then the days after it
+            seen = engine.Market(
+                m.days[:n], [engine.Inst("spot", "BTCUSDT", 0, m.spot[0].close[:n], [2e8] * n)], [], {}, {}
+            )
+            paper.advance(db, seen, s)
+        self.assertEqual(db.execute("SELECT MIN(day), COUNT(*) FROM equity").fetchone()[:], (m.days[50], 10))
+        self.assertEqual(db.execute("SELECT MIN(day) FROM fills").fetchone()[0], m.days[50])
+        self.assertTrue(paper.reconcile(db, m, s)["ok"])
+        whole = paper.connect(":memory:")
+        paper.advance(whole, m, s)
+        q = "SELECT equity FROM equity ORDER BY day DESC LIMIT 1"
+        self.assertAlmostEqual(db.execute(q).fetchone()[0], whole.execute(q).fetchone()[0], places=6)
+
+    def test_nothing_is_bought_at_the_close_that_trips_the_switch(self):
+        db, m, s = paper.connect(":memory:"), steady(crash=50), spec(max_drawdown=0.2)
+        paper.advance(db, m, s)
+        self.assertEqual(paper.killed(db, "T"), m.days[50])
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM fills WHERE day=?", (m.days[50],)).fetchone()[0], 0)
+        status = {r[0] for r in db.execute("SELECT status FROM orders WHERE due_day=?", (m.days[50],))}
+        self.assertEqual(status, {"cancelled"})
+
+    def test_a_hedge_is_not_opened_with_one_leg(self):
+        spot, perp = [1.0] * 12, [1.0] * 5
+        m = market({"A": spot}, {"A": perp})
+        both = lambda mk, t: [(mk.spot[0], 0.5), (mk.perp[0], -0.5)]  # noqa: E731
+        self.assertEqual(engine.simulate(m, both, m.days[5], m.days[8])["held"], [])
+        self.assertEqual(len(engine.simulate(m, both, m.days[2], m.days[3])["held"]), 2)
+        db = paper.connect(":memory:")
+        book = paper.Book(db, spec())
+        book.order(m, 4, m.days[5], {("spot", "A"): 0.5, ("perp", "A"): -0.5}, 1.5)
+        book.execute(m, 5)
+        self.assertEqual(book.pos, {})
+        reasons = {r[0] for r in db.execute("SELECT reason FROM orders")}
+        self.assertEqual(reasons, {"no price", "hedge has no price"})
+
+    def test_a_full_rebalance_never_borrows_cash(self):
+        m = market({s: [1.0] * 40 for s in "ABCDE"}, vol=1e6)
+        book = paper.Book(paper.connect(":memory:"), spec())
+        for i, weights in ((35, (0.2,) * 5), (36, (0.6, 0.1, 0.1, 0.1, 0.1)), (37, (0.0, 0.0, 0.0, 0.0, 1.0))):
+            book.order(m, i - 1, m.days[i], {("spot", s): w for s, w in zip("ABCDE", weights, strict=True)}, 1.5)
+            book.execute(m, i)
+            self.assertGreater(book.cash, -1e-6)
+
+    def test_a_revision_seen_on_a_rerun_is_kept(self):
+        db, m, s = paper.connect(":memory:"), steady(), spec()
+        paper.advance(db, m, s)
+        m.spot[0].close[45] *= 1.4
+        paper.advance(db, m, s)
+        db.rollback()  # what closing the connection does to anything not committed
+        self.assertTrue(db.execute("SELECT 1 FROM events WHERE kind='revised'").fetchone())
+
     def test_order_waits_a_day_and_pays_its_costs(self):
         db, m, s = paper.connect(":memory:"), steady(), spec()
         s["start"] = m.days[-1]
@@ -153,6 +207,8 @@ class RiskTest(unittest.TestCase):
         self.assertAlmostEqual(s["spot falls 10 % more than perpetuals"], -0.06)
         self.assertAlmostEqual(s["funding -0.3 % a day for 7 days"], -0.6 * 0.021)
         self.assertEqual(risk.exposure([])["largest"], None)
+        s = risk.stress([("perp", "A", 0.5), ("perp", "B", -0.5)])
+        self.assertAlmostEqual(s["funding -0.3 % a day for 7 days"], 0.0)  # the long receives what the short pays
 
     def test_window_must_be_covered(self):
         d = days_from("2020-01-01", 5)
@@ -162,6 +218,7 @@ class RiskTest(unittest.TestCase):
     def test_tail_and_mix(self):
         t = risk.tail([-0.05] * 5 + [0.01] * 95)
         self.assertAlmostEqual(t["cvar95"], 0.05)
+        self.assertEqual(set(risk.tail([-0.125] * 30).values()), {0.125})
         m = risk.mix({"a": [0.01, -0.01] * 50, "b": [0.02, -0.02, -0.02, 0.02] * 25, "cash": [0.0] * 100})
         self.assertEqual(set(m["weights"]), {"a", "b"})
         self.assertGreater(m["weights"]["a"], m["weights"]["b"])
@@ -187,6 +244,28 @@ class DailyTest(unittest.TestCase):
         db.execute("INSERT INTO runs VALUES ('2026-01-03','spot',1,?)", (json.dumps({"S1USDT": "timeout"}),))
         self.assertRaises(daily.DataNotReady, daily.check_data, db, "2026-01-02", ["S1USDT"])
         self.assertTrue(daily.check_data(db, "2026-01-02", ["S2USDT"]))
+
+    def test_what_is_held_or_ordered_must_have_its_rows(self):
+        db = self.raw()
+        keys = [("spot", "S1USDT"), ("perp", "BTCUSDT")]
+        self.assertTrue(daily.check_data(db, "2026-01-02", open_keys=keys))
+        db.execute("UPDATE funding SET n=1 WHERE day='2026-01-02'")
+        self.assertRaises(daily.DataNotReady, daily.check_data, db, "2026-01-02", open_keys=keys)
+        db = self.raw()
+        db.execute("DELETE FROM bars WHERE symbol='S1USDT' AND day='2026-01-02'")
+        self.assertRaises(daily.DataNotReady, daily.check_data, db, "2026-01-02", open_keys=keys)
+        db.execute("DELETE FROM bars WHERE symbol='S1USDT' AND day='2026-01-01'")  # still gone a day later: delisted
+        self.assertTrue(daily.check_data(db, "2026-01-02", open_keys=keys))
+
+    def test_days_made_up_after_a_pause_are_checked_too(self):
+        db = self.raw(today=50)
+        db.executemany(
+            "INSERT INTO bars VALUES ('spot',?, '2026-01-03',1,1,1,1,1)", [(f"S{i}USDT",) for i in range(50)]
+        )
+        db.execute("INSERT INTO bars VALUES ('perp','BTCUSDT','2026-01-03',1,1,1,1,1)")
+        db.execute("INSERT INTO funding VALUES ('BTCUSDT','2026-01-03',0,3)")
+        self.assertTrue(daily.check_data(db, "2026-01-03"))
+        self.assertRaises(daily.DataNotReady, daily.check_data, db, "2026-01-03", since="2026-01-02")
 
     def test_order_book_statistics(self):
         book = {"bids": [["99.9", "10"], ["98", "100"]], "asks": [["100.1", "5"], ["100.9", "5"], ["150", "9"]]}

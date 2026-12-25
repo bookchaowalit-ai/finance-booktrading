@@ -9,6 +9,8 @@ Conventions
   is charged on the change against the drifted weight.
 * An instrument is one unbroken run of daily bars. When it ends while held, it is closed the next day at
   its last close with a 10 % haircut against the position, long or short.
+* The funding rates of a day are summed and applied to the notional at the previous close. The exchange uses the mark
+  price of each settlement, so a day with a big move is off by that move times the rate. A missing rate counts as zero.
 """
 
 from __future__ import annotations
@@ -153,6 +155,16 @@ Weights = list[tuple[Inst, float]]
 Rule = Callable[[Market, int], Weights | None]
 
 
+def lone_legs(targets: Mapping[tuple, float], has: Callable[[tuple], bool]) -> set[tuple]:
+    """Legs whose hedge (same coin, other market, opposite sign) has no price today: they are not held alone."""
+    out = set()
+    for (market, symbol), w in targets.items():
+        other = ("perp" if market == "spot" else "spot", symbol)
+        if w and not has((market, symbol)) and targets.get(other, 0.0) * w < 0:
+            out.add(other)
+    return out
+
+
 def simulate(m: Market, rule: Rule, start: str, end: str, lag: int = 1, cost_mult: float = 1.0) -> dict:
     """Run a rule over the days (start, end]; returns daily net returns and where they came from."""
     a, b = m.index[start], m.index[end]
@@ -171,7 +183,9 @@ def simulate(m: Market, rule: Rule, start: str, end: str, lag: int = 1, cost_mul
         want = pending.pop(i, None)
         if want is None:
             return 0.0
-        new = {id(x): (x, w) for x, w in want if x.has(i) and w}
+        priced = {(x.market, x.symbol): x.has(i) for x, _ in want}
+        alone = lone_legs({(x.market, x.symbol): w for x, w in want}, priced.__getitem__)
+        new = {id(x): (x, w) for x, w in want if x.has(i) and w and (x.market, x.symbol) not in alone}
         cost = 0.0
         for k in new.keys() | held.keys():
             x = (new.get(k) or held.get(k))[0]

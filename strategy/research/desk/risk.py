@@ -10,13 +10,13 @@ from collections.abc import Mapping, Sequence
 
 from models import cornish_fisher_var, equal_risk, ledoit_wolf
 
-# (name, spot move, perpetual move, funding paid by shorts over the event as a fraction of notional)
+# (name, spot move, perpetual move, funding rate summed over the event: longs pay it, shorts receive it)
 SHOCKS = (
     ("all coins -30 %", -0.30, -0.30, 0.0),
     ("all coins -50 %", -0.50, -0.50, 0.0),
     ("all coins +30 %", 0.30, 0.30, 0.0),
     ("spot falls 10 % more than perpetuals", -0.30, -0.20, 0.0),
-    ("funding -0.3 % a day for 7 days", 0.0, 0.0, 0.021),
+    ("funding -0.3 % a day for 7 days", 0.0, 0.0, -0.021),
 )
 CRISES = {
     "2018 bear": ("2018-01-06", "2018-02-05"),
@@ -45,9 +45,7 @@ def stress(pos: Positions) -> dict[str, float]:
     """Result of each shock as a fraction of equity (negative = loss)."""
     out = {}
     for name, spot, perp, funding in SHOCKS:
-        out[name] = sum(
-            w * (spot if m == "spot" else perp) + (w * funding if m == "perp" and w < 0 else 0) for m, _, w in pos
-        )
+        out[name] = sum(w * (spot if m == "spot" else perp - funding) for m, _, w in pos)
     worst = max((abs(w) for _, _, w in pos), default=0.0)
     out["largest leg is worthless or doubles"] = -worst
     return out
@@ -73,7 +71,7 @@ def tail(returns: Sequence[float]) -> dict[str, float]:
     mu = sum(returns) / n
     sd = math.sqrt(sum((r - mu) ** 2 for r in returns) / (n - 1))
     if sd == 0:
-        return {"var95": 0.0, "var99": 0.0, "cvar95": 0.0}
+        return {"var95": -mu, "var99": -mu, "cvar95": -mu}
     skew = sum((r - mu) ** 3 for r in returns) / n / sd**3
     kurt = sum((r - mu) ** 4 for r in returns) / n / sd**4 - 3
     cut = sorted(returns)[: max(1, n // 20)]

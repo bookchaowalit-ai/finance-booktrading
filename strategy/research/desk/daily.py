@@ -15,7 +15,7 @@ import datetime as dt
 import json
 import math
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -42,17 +42,40 @@ def read(name: str) -> dict:
     return json.loads((REG / name).read_text())
 
 
-def check_data(db, day: str, held: Sequence[str] = ()) -> list[str]:
-    """Raise when the day cannot be traded; return warnings that do not stop the run."""
+def check_data(
+    db, day: str, held: Sequence[str] = (), since: str | None = None, open_keys: Iterable[tuple[str, str]] = ()
+) -> list[str]:
+    """Raise when the days ``since`` to ``day`` cannot be traded; return warnings that do not stop the run.
+
+    ``open_keys`` are the (market, symbol) held or ordered. One that has no row for the last day stops the run once:
+    if it is still missing a day later it is booked as delisted, which is what a missing day means to the engine.
+    """
+    since = min(since or day, day)
     count = dict(
-        db.execute("SELECT day, COUNT(*) FROM bars WHERE market='spot' AND day>=? GROUP BY day", (_shift(day, -1),))
+        db.execute("SELECT day, COUNT(*) FROM bars WHERE market='spot' AND day>=? GROUP BY day", (_shift(since, -1),))
     )
-    now, before = count.get(day, 0), count.get(_shift(day, -1), 0)
-    if not now or now < MIN_COVERAGE * before:
-        raise DataNotReady(f"{day}: {now} spot bars against {before} the day before")
-    for table, where in (("bars", "market='perp' AND "), ("funding", "")):
-        if not db.execute(f"SELECT 1 FROM {table} WHERE {where}symbol='BTCUSDT' AND day=?", (day,)).fetchone():
-            raise DataNotReady(f"{day}: no BTCUSDT row in {table} ({where or 'funding'})")
+    d = since
+    while d <= day:
+        now, before = count.get(d, 0), count.get(_shift(d, -1), 0)
+        if not now or now < MIN_COVERAGE * before:
+            raise DataNotReady(f"{d}: {now} spot bars against {before} the day before")
+        d = _shift(d, 1)
+    for market, symbol in sorted(open_keys):
+        q = "SELECT MAX(day) FROM bars WHERE market=? AND symbol=? AND day<=?"
+        if db.execute(q, (market, symbol, day)).fetchone()[0] == _shift(day, -1):
+            raise DataNotReady(f"{day}: no {market} bar yet for {symbol}, which is held or ordered")
+        if market == "perp":
+            q = "SELECT day, n FROM funding WHERE symbol=? AND day BETWEEN ? AND ?"
+            paid = dict(db.execute(q, (symbol, _shift(day, -7), day)))
+            earlier = [n for d, n in paid.items() if d < day]
+            if earlier and paid.get(day, 0) < min(earlier):
+                raise DataNotReady(f"{day}: funding of {symbol} is incomplete")
+    for what, query in (
+        ("perpetual bars", "SELECT 1 FROM bars WHERE market='perp' AND symbol='BTCUSDT' AND day=?"),
+        ("funding", "SELECT 1 FROM funding WHERE symbol='BTCUSDT' AND day=?"),
+    ):
+        if not db.execute(query, (day,)).fetchone():
+            raise DataNotReady(f"{day}: no BTCUSDT row in {what}")
     failed: set[str] = set()
     for part in ("spot", "perp", "funding"):
         row = db.execute("SELECT failures FROM runs WHERE part=? ORDER BY rowid DESC LIMIT 1", (part,)).fetchone()
@@ -271,9 +294,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     day = _shift(dt.datetime.now(dt.UTC).date().isoformat(), -1)
     books, ledger = paper.load_books(REG / "books.json"), paper.connect(state / "paper.db")
     m = load(state / "market.db", day)
-    held = {r["symbol"] for r in ledger.execute("SELECT DISTINCT symbol FROM positions")}
+    q = "SELECT market, symbol FROM positions UNION SELECT market, symbol FROM orders WHERE status='pending'"
+    open_keys = {(r["market"], r["symbol"]) for r in ledger.execute(q)}
+    last = ledger.execute("SELECT MIN(d) FROM (SELECT MAX(day) AS d FROM signals GROUP BY book)").fetchone()[0]
+    watched = {s for _, s in open_keys} | {x.symbol for x in m.ranked(len(m.days) - 1)[:40]}
     try:
-        warnings = check_data(raw, day, sorted(held | {x.symbol for x in m.ranked(len(m.days) - 1)[:40]}))
+        warnings = check_data(raw, day, sorted(watched), _shift(last, 1) if last else None, open_keys)
     except DataNotReady as exc:
         print(f"not traded: {exc}", file=sys.stderr)
         return 1
