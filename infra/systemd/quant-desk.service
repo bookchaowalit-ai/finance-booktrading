@@ -1,0 +1,18 @@
+# Quant desk: collect public market data, run the paper books, reconcile, write the daily report.
+# Simulation only: no keys, no account, no orders.
+# Install (WSL user): copy both files to ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload && systemctl --user enable --now quant-desk.timer
+# Runs the code of origin/main, exported to a runtime folder that systemd makes and clears for each run.
+# The report also goes to the owner's private knowledge store when KNOWLEDGE_API is a checkout of that service.
+[Unit]
+Description=Quant desk daily run (finance-booktrading research, paper only)
+
+[Service]
+Type=oneshot
+RuntimeDirectory=quant-desk
+Environment=REPO=%h/code/bookchaowalit-empire/repositories/github/bookchaowalit-ai/public/book-products/finance-booktrading
+Environment=STATE=%h/.local/share/quant-desk
+Environment=KNOWLEDGE_API=%h/code/bookchaowalit-empire/repositories/github/bookchaowalit/public/book-products/platform-knowledge-api
+ExecStart=/bin/bash -c 'set -euo pipefail; git -C "$REPO" fetch -q origin main; git -C "$REPO" archive origin/main strategy/research docs/research | tar -x -C "$RUNTIME_DIRECTORY"; cd "$RUNTIME_DIRECTORY/strategy/research/desk"; exec python3 daily.py --state "$STATE"'
+ExecStartPost=-/bin/bash -lc 'cd "$KNOWLEDGE_API" && d=$(date -u -d yesterday +%%F) && exec uv run python scripts/store_sync.py put --space knowledge-base --path "learning/trading/quant-desk/$d.md" --file "$STATE/reports/$d.md" --if-version 0'
+TimeoutStartSec=1200

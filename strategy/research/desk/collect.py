@@ -11,6 +11,7 @@ What it stores (``market.db``):
 * ``macro``    daily series: ``TBILL3M`` (US Treasury), ``USDBROAD`` (Federal Reserve Board, H.10), ``USDTHB``
                (ECB reference rate) and ``FNG`` (Crypto Fear and Greed index). FRED carries the first two as
                well, but its terms forbid storing them, so they come from the agencies that make them.
+* ``quotes``   one order-book snapshot per run: spread and money within 1 % of the middle price
 * ``runs``     one row per collection run with counts and failures
 
 Universe: every ``*USDT`` prefix in the exchange archive (that listing keeps delisted pairs, the
@@ -50,6 +51,7 @@ FX = "https://api.frankfurter.dev/v1"
 FNG = "https://api.alternative.me/fng/"
 START = "2017-08-01"
 CLIENT = {"User-Agent": "quant-desk-research/1.0"}
+PARTS = ("spot", "perp", "funding", "macro", "quotes")
 PERP_TOP = 40  # perpetuals are collected for the spot pairs that ever ranked this high by volume
 
 _STABLE = (
@@ -122,6 +124,8 @@ def connect(path: str | Path) -> sqlite3.Connection:
             PRIMARY KEY (symbol, day)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS macro (series TEXT, day TEXT, value REAL, PRIMARY KEY (series, day)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS gone (market TEXT, symbol TEXT, checked TEXT, PRIMARY KEY (market, symbol));
+        CREATE TABLE IF NOT EXISTS quotes (at TEXT, symbol TEXT, bid REAL, ask REAL, spread_bps REAL,
+            bid_depth REAL, ask_depth REAL, PRIMARY KEY (at, symbol)) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS runs (at TEXT, part TEXT, rows INTEGER, failures TEXT);
         """
     )
@@ -184,6 +188,23 @@ def parse_h10(page: str) -> list[tuple[str, float]]:
     """(day, index) of the broad dollar index; holidays are printed as ND and skipped."""
     rows = re.findall(r"<th[^>]*>\s*(\d{1,2}-[A-Z]{3}-\d{2})\s*</th>\s*<td[^>]*>\s*([\d.]+)\s*</td>", page)
     return [(dt.datetime.strptime(d.title(), "%d-%b-%y").date().isoformat(), float(v)) for d, v in rows]
+
+
+def book_stats(book: dict, band: float = 0.01) -> tuple[float, float, float, float, float]:
+    """(best bid, best ask, spread in bps of the middle, bid money, ask money) within ``band`` of the middle.
+
+    The order book is read down to a fixed number of levels, so the money is a lower bound for very liquid pairs.
+    """
+    bids = [(float(p), float(q)) for p, q in book["bids"]]
+    asks = [(float(p), float(q)) for p, q in book["asks"]]
+    mid = (bids[0][0] + asks[0][0]) / 2
+    return (
+        bids[0][0],
+        asks[0][0],
+        (asks[0][0] - bids[0][0]) / mid * 1e4,
+        sum(p * q for p, q in bids if p >= mid * (1 - band)),
+        sum(p * q for p, q in asks if p <= mid * (1 + band)),
+    )
 
 
 # ------------------------------------------------------------------ network parts
@@ -343,6 +364,25 @@ def collect_macro(db: sqlite3.Connection, now_ms: int):
     return rows, failures
 
 
+def collect_quotes(db: sqlite3.Connection, now_ms: int, top: int = 20):
+    """Order-book snapshot of the most traded pairs, to check the slippage the backtests assume."""
+    day = db.execute("SELECT MAX(day) FROM bars WHERE market='spot'").fetchone()[0]
+    q = "SELECT symbol FROM bars WHERE market='spot' AND day=? ORDER BY quote_volume DESC LIMIT ?"
+    symbols = [s for (s,) in db.execute(q, (day, top))]
+    at = dt.datetime.fromtimestamp(now_ms / 1000, dt.UTC).strftime("%Y-%m-%dT%H:%MZ")
+    rows, failures = 0, {}
+    for sym, got, err in _parallel(
+        symbols, lambda s: book_stats(get_json(SPOT, "/api/v3/depth", symbol=s, limit=1000)), 2
+    ):
+        if err:
+            failures[sym] = err
+            continue
+        db.execute("INSERT OR REPLACE INTO quotes VALUES (?,?,?,?,?,?,?)", (at, sym, *got))
+        rows += 1
+    db.commit()
+    return rows, failures
+
+
 def spot_symbols() -> list[str]:
     names = listing("data/spot/monthly/klines/") + [
         s["symbol"] for s in get_json(SPOT, "/api/v3/exchangeInfo", permissions="SPOT")["symbols"]
@@ -366,15 +406,17 @@ def ever_liquid(db: sqlite3.Connection, top: int = PERP_TOP) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Collect public market data for the quant desk (read-only).")
     ap.add_argument("--db", required=True)
-    ap.add_argument("--only", choices=["spot", "perp", "funding", "macro"])
+    ap.add_argument("--only", choices=PARTS)
     args = ap.parse_args(argv)
     db, now_ms, bad = connect(args.db), int(time.time() * 1000), 0
-    for part in ("spot", "perp", "funding", "macro"):
+    for part in PARTS:
         if args.only and part != args.only:
             continue
         began = time.time()
         if part == "macro":
             rows, failures = collect_macro(db, now_ms)
+        elif part == "quotes":
+            rows, failures = collect_quotes(db, now_ms)
         elif part == "spot":
             rows, failures = collect_bars(db, "spot", spot_symbols(), now_ms)
         else:

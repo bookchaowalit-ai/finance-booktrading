@@ -62,8 +62,18 @@
      "top": 20
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S01",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout"
+     ]
+    }
+   ]
   },
   {
    "id": "S02",
@@ -91,8 +101,17 @@
      "top": 30
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S02",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "4 holdout"
+     ]
+    }
+   ]
   },
   {
    "id": "S03",
@@ -116,8 +135,20 @@
      "top": 30
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S03",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
   },
   {
    "id": "S04",
@@ -141,8 +172,19 @@
      "top": 10
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S04",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
   },
   {
    "id": "S05",
@@ -160,8 +202,19 @@
      "q": 0.5
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S05",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "5 costs and delay"
+     ]
+    }
+   ]
   },
   {
    "id": "S06",
@@ -189,8 +242,19 @@
      "target": 0.6
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S06",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
   },
   {
    "id": "S07",
@@ -211,8 +275,17 @@
      "n": 90
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S07",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "4 holdout"
+     ]
+    }
+   ]
   },
   {
    "id": "S08",
@@ -227,8 +300,19 @@
      "series": "USDBROAD"
     }
    ],
-   "status": "registered",
-   "evidence": [],
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S08",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ],
    "withdrawn_variants": [
     {
      "series": "VIXCLS",
@@ -252,8 +336,20 @@
      "k": 4
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S09",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "1 development",
+      "2 deflated Sharpe",
+      "3 overfitting",
+      "4 holdout",
+      "5 costs and delay"
+     ]
+    }
+   ]
   },
   {
    "id": "S10",
@@ -269,8 +365,17 @@
      "top": 30
     }
    ],
-   "status": "registered",
-   "evidence": []
+   "status": "rejected",
+   "evidence": [
+    {
+     "experiment": "E-20261225-S10",
+     "report": "docs/research/quant-desk-round1-2026-12-25/report.md",
+     "failed_gate_points": [
+      "2 deflated Sharpe",
+      "4 holdout"
+     ]
+    }
+   ]
   }
  ]
 }

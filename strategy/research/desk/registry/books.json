@@ -1,0 +1,149 @@
+{
+ "registry": "quant-desk-books",
+ "version": 1,
+ "note": "Observation books: every chosen variant of round 1 is followed forward although it was rejected, to test whether the verdicts hold. None is a candidate for real money. Parameters are frozen; a change needs a new book id.",
+ "defaults": {
+  "start": "2026-12-25",
+  "capital": 10000,
+  "max_drawdown": 0.25,
+  "max_gross": 1.5
+ },
+ "books": [
+  {
+   "id": "S01-A",
+   "strategy": "S01",
+   "params": {
+    "n": 20,
+    "top": 10
+   },
+   "benchmark": "universe_hold",
+   "evidence": {
+    "experiment": "E-20261225-S01",
+    "dsr": 0.0,
+    "holdout_return": -0.398056
+   }
+  },
+  {
+   "id": "S02-A",
+   "strategy": "S02",
+   "params": {
+    "look": 28,
+    "top": 30
+   },
+   "benchmark": "universe_hold",
+   "evidence": {
+    "experiment": "E-20261225-S02",
+    "dsr": 0.0,
+    "holdout_return": -0.889513
+   }
+  },
+  {
+   "id": "S03-A",
+   "strategy": "S03",
+   "params": {
+    "look": 7,
+    "top": 30
+   },
+   "benchmark": "universe_hold",
+   "evidence": {
+    "experiment": "E-20261225-S03",
+    "dsr": 0.0,
+    "holdout_return": -0.951372
+   }
+  },
+  {
+   "id": "S04-A",
+   "strategy": "S04",
+   "params": {
+    "hurdle": 0.0,
+    "top": 10
+   },
+   "benchmark": "tbill",
+   "evidence": {
+    "experiment": "E-20261225-S04",
+    "dsr": 0.8259,
+    "holdout_return": -0.060274
+   }
+  },
+  {
+   "id": "S05-A",
+   "strategy": "S05",
+   "params": {
+    "q": 0.2
+   },
+   "benchmark": "btc_eth_hold",
+   "evidence": {
+    "experiment": "E-20261225-S05",
+    "dsr": 0.0,
+    "holdout_return": 0.06671
+   }
+  },
+  {
+   "id": "S06-A",
+   "strategy": "S06",
+   "params": {
+    "n": 30,
+    "target": 0.4
+   },
+   "benchmark": "btc_hold",
+   "evidence": {
+    "experiment": "E-20261225-S06",
+    "dsr": 0.0,
+    "holdout_return": -0.488272
+   }
+  },
+  {
+   "id": "S07-A",
+   "strategy": "S07",
+   "params": {
+    "n": 90
+   },
+   "benchmark": "cash",
+   "evidence": {
+    "experiment": "E-20261225-S07",
+    "dsr": 0.0,
+    "holdout_return": -0.12097
+   }
+  },
+  {
+   "id": "S08-A",
+   "strategy": "S08",
+   "params": {
+    "series": "USDBROAD"
+   },
+   "benchmark": "S01:n=50,top=10",
+   "evidence": {
+    "experiment": "E-20261225-S08",
+    "dsr": 0.0,
+    "holdout_return": -0.03885
+   }
+  },
+  {
+   "id": "S09-A",
+   "strategy": "S09",
+   "params": {
+    "k": 4
+   },
+   "benchmark": "btc_hold",
+   "evidence": {
+    "experiment": "E-20261225-S09",
+    "dsr": 0.0,
+    "holdout_return": -0.447387
+   }
+  },
+  {
+   "id": "S10-A",
+   "strategy": "S10",
+   "params": {
+    "n": 60,
+    "top": 30
+   },
+   "benchmark": "universe_hold",
+   "evidence": {
+    "experiment": "E-20261225-S10",
+    "dsr": 0.0,
+    "holdout_return": -0.563389
+   }
+  }
+ ]
+}

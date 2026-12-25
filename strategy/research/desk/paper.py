@@ -1,0 +1,315 @@
+"""Paper broker of the quant desk: order lifecycle, ledger, reconciliation and a latched kill switch.
+
+Simulation only. There is no exchange client in this folder and no way to send an order. Each book trades
+made-up money on its own, so one failing book never touches another.
+
+Life of an order: ``pending`` (signal at a close) -> ``filled`` (next day's close, slippage and fee charged),
+``rejected`` (over a limit, or no price) or ``cancelled`` (the kill switch closed the book).
+
+Kill switch: when a book's drawdown passes its limit the switch latches, open orders are cancelled and the book is
+closed at the next close. Nothing in this code can release it. A new trial needs a new book id in
+``registry/books.json``, which leaves the old book and its loss on record.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sqlite3
+from collections.abc import Mapping, Sequence
+from itertools import pairwise
+from pathlib import Path
+
+from engine import DELIST_HAIRCUT, FEE, Inst, Market, simulate, slippage, tbill
+from rules import benchmark, make
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY, book TEXT, signal_day TEXT, due_day TEXT, market TEXT,
+    symbol TEXT, target REAL, status TEXT, reason TEXT, UNIQUE (book, due_day, market, symbol));
+CREATE TABLE IF NOT EXISTS fills (id INTEGER PRIMARY KEY, order_id INTEGER, book TEXT, day TEXT, market TEXT,
+    symbol TEXT, qty REAL, close REAL, price REAL, fee REAL, slippage REAL, kind TEXT);
+CREATE TABLE IF NOT EXISTS positions (book TEXT, market TEXT, symbol TEXT, qty REAL, avg REAL, last REAL,
+    PRIMARY KEY (book, market, symbol));
+CREATE TABLE IF NOT EXISTS equity (book TEXT, day TEXT, equity REAL, cash REAL, realized REAL, unrealized REAL,
+    fees REAL, slippage REAL, funding REAL, peak REAL, PRIMARY KEY (book, day));
+CREATE TABLE IF NOT EXISTS signals (book TEXT, day TEXT, target TEXT, PRIMARY KEY (book, day));
+CREATE TABLE IF NOT EXISTS events (book TEXT, day TEXT, kind TEXT, detail TEXT, UNIQUE (book, day, kind, detail));
+"""
+
+
+def connect(path: str | Path) -> sqlite3.Connection:
+    path = Path(path).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    db.executescript(SCHEMA)
+    return db
+
+
+def killed(db: sqlite3.Connection, book: str) -> str | None:
+    row = db.execute("SELECT day FROM events WHERE book=? AND kind='kill'", (book,)).fetchone()
+    return row["day"] if row else None
+
+
+class Book:
+    """One book's state for one day; every change goes through ``fill`` so the fills explain it all."""
+
+    def __init__(self, db: sqlite3.Connection, spec: Mapping):
+        self.db, self.spec, self.id = db, spec, spec["id"]
+        last = db.execute("SELECT * FROM equity WHERE book=? ORDER BY day DESC LIMIT 1", (self.id,)).fetchone()
+        self.day = last["day"] if last else None
+        self.cash = last["cash"] if last else spec["capital"]
+        self.sums = {k: last[k] if last else 0.0 for k in ("realized", "fees", "slippage", "funding")}
+        self.peak = last["peak"] if last else spec["capital"]
+        rows = db.execute("SELECT * FROM positions WHERE book=?", (self.id,))
+        self.pos = {(r["market"], r["symbol"]): [r["qty"], r["avg"], r["last"]] for r in rows}
+
+    def value(self) -> float:
+        """Cash plus spot at its price plus the open result of the perpetuals."""
+        return self.cash + sum(q * (px if k[0] == "spot" else px - avg) for k, (q, avg, px) in self.pos.items())
+
+    def fill(self, order_id: int | None, day: str, key: tuple, qty: float, close: float, slip: float, kind: str):
+        price = close * (1 + slip if qty > 0 else 1 - slip)
+        fee = 0.0 if kind == "delisted" else abs(qty) * close * FEE[key[0]]
+        have, avg, _ = self.pos.get(key, (0.0, 0.0, close))
+        closing = min(abs(qty), abs(have)) if have * qty < 0 else 0.0
+        gain = closing * (price - avg) * (1 if have > 0 else -1)
+        now = have + qty
+        if have * now <= 0:  # opened, closed or turned round
+            avg = price
+        elif abs(now) > abs(have):
+            avg = (avg * abs(have) + price * abs(qty)) / abs(now)
+        self.cash += (gain if key[0] == "perp" else -qty * price) - fee
+        self.sums["realized"] += gain
+        self.sums["fees"] += fee
+        self.sums["slippage"] += abs(qty) * abs(price - close)
+        if abs(now) * close < 1e-9:
+            self.pos.pop(key, None)
+        else:
+            self.pos[key] = [now, avg, close]
+        self.db.execute(
+            "INSERT INTO fills (order_id, book, day, market, symbol, qty, close, price, fee, slippage, kind) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (order_id, self.id, day, *key, qty, close, price, fee, abs(qty) * abs(price - close), kind),
+        )
+
+    def event(self, day: str, kind: str, detail: str) -> None:
+        self.db.execute("INSERT OR IGNORE INTO events VALUES (?,?,?,?)", (self.id, day, kind, detail))
+
+    def mark(self, m: Market, i: int) -> None:
+        """New prices, funding of the day, and a forced close of whatever stopped trading."""
+        for key, (qty, _, last) in list(self.pos.items()):
+            x = m.find(*key, i)
+            if x is None:
+                self.fill(None, m.days[i], key, -qty, last, DELIST_HAIRCUT, "delisted")
+                self.event(m.days[i], "delisted", f"{key[0]} {key[1]}")
+                continue
+            if key[0] == "perp":  # the engine applies the rate to the notional at the previous close
+                paid = -qty * last * m.funding.get(key[1], {}).get(i, 0.0)
+                self.cash += paid
+                self.sums["funding"] += paid
+            self.pos[key][2] = x.px(i)
+
+    def execute(self, m: Market, i: int) -> None:
+        """Fill the orders due at this close, all sized on the same equity net of their own cost."""
+        day = m.days[i]
+        due = self.db.execute("SELECT * FROM orders WHERE book=? AND due_day=? AND status='pending'", (self.id, day))
+        todo: list[tuple[int, Inst, float]] = []
+        for o in due.fetchall():
+            x = m.find(o["market"], o["symbol"], i)
+            if x is None:
+                self.db.execute("UPDATE orders SET status='rejected', reason='no price' WHERE id=?", (o["id"],))
+            else:
+                todo.append((o["id"], x, o["target"]))
+        equity = self.value()
+
+        def held(x: Inst) -> float:
+            return self.pos.get((x.market, x.symbol), (0.0,))[0]
+
+        cost = sum(abs(w * equity - held(x) * x.px(i)) * (FEE[x.market] + slippage(x, i)) for _, x, w in todo)
+        for oid, x, w in todo:
+            qty = w * (equity - cost) / x.px(i) - held(x)
+            if abs(qty) * x.px(i) > 1e-9:
+                self.fill(oid, day, (x.market, x.symbol), qty, x.px(i), slippage(x, i), "trade")
+            self.db.execute("UPDATE orders SET status='filled' WHERE id=?", (oid,))
+
+    def order(self, m: Market, i: int, due: str, targets: Mapping[tuple, float], limit: float | None) -> None:
+        """Write tomorrow's orders. Above the gross limit every opening order is refused, closing ones are not."""
+        gross = sum(abs(w) for w in targets.values())
+        refused = limit is not None and gross > limit + 1e-9
+        if refused:
+            self.event(m.days[i], "limit", f"gross {gross:.2f} above {limit:.2f}, orders refused")
+        for key in sorted(targets.keys() | self.pos.keys()):
+            w = targets.get(key, 0.0)
+            bad = refused and w != 0.0
+            self.db.execute(
+                "INSERT INTO orders (book, signal_day, due_day, market, symbol, target, status, reason) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (self.id, m.days[i], due, *key, w, "rejected" if bad else "pending", "gross limit" if bad else None),
+            )
+
+    def save(self, day: str) -> float:
+        eq = self.value()
+        self.peak = max(self.peak, eq)
+        open_pl = sum(q * (px - avg) for q, avg, px in self.pos.values())
+        s = self.sums
+        self.db.execute(
+            "INSERT INTO equity VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (self.id, day, eq, self.cash, s["realized"], open_pl, s["fees"], s["slippage"], s["funding"], self.peak),
+        )
+        self.db.execute("DELETE FROM positions WHERE book=?", (self.id,))
+        self.db.executemany(
+            "INSERT INTO positions VALUES (?,?,?,?,?,?)", [(self.id, *k, *v) for k, v in self.pos.items()]
+        )
+        self.day = day
+        return eq
+
+
+def _first(m: Market, spec: Mapping) -> int:
+    """Index of the start day; one past the end on the eve, when only the first orders are written."""
+    return m.index[_shift(spec["start"], -1)] + 1
+
+
+def targets_since(m: Market, spec: Mapping) -> dict[str, dict[tuple, float] | None]:
+    """Every daily target since the day before the start. Replayed from the start because some rules keep state."""
+    rule, a = make(spec["strategy"], spec["params"]), _first(m, spec)
+    out: dict[str, dict[tuple, float] | None] = {}
+    for t in range(a - 1, len(m.days)):
+        want = rule(m, t)
+        out[m.days[t]] = None if want is None else {(x.market, x.symbol): w for x, w in want}
+    return out
+
+
+def _dump(target: Mapping[tuple, float] | None) -> str:
+    return json.dumps(None if target is None else sorted([*k, round(w, 10)] for k, w in target.items()))
+
+
+def advance(db: sqlite3.Connection, m: Market, spec: Mapping) -> list[str]:
+    """Bring one book up to the last day of the market. Safe to run twice: a finished day is never redone."""
+    book, wanted, done = Book(db, spec), targets_since(m, spec), []
+    for day, target in wanted.items():
+        old = db.execute("SELECT target FROM signals WHERE book=? AND day=?", (book.id, day)).fetchone()
+        if old and old["target"] != _dump(target):
+            book.event(day, "revised", "the source changed a past price; the recorded order stands")
+    first = _first(m, spec)
+    for i in range(first - 1 if book.day is None else m.index[book.day] + 1, len(m.days)):
+        day, due = m.days[i], (m.days[i + 1] if i + 1 < len(m.days) else _shift(m.days[i], 1))
+        with db:  # one transaction a day: a crash leaves the day undone, not half done
+            if i >= first:
+                book.mark(m, i)
+                book.execute(m, i)
+                eq = book.save(day)
+                done.append(day)
+                if not killed(db, book.id) and eq < book.peak * (1 - spec["max_drawdown"]):
+                    book.event(day, "kill", f"drawdown {1 - eq / book.peak:.1%} passed {spec['max_drawdown']:.0%}")
+            target = wanted[day]
+            db.execute("INSERT OR IGNORE INTO signals VALUES (?,?,?)", (book.id, day, _dump(target)))
+            if killed(db, book.id):
+                db.execute(
+                    "UPDATE orders SET status='cancelled', reason='kill switch' WHERE book=? AND status='pending'",
+                    (book.id,),
+                )
+                if book.pos:
+                    book.order(m, i, due, {}, None)
+            elif target is not None:
+                book.order(m, i, due, target, spec["max_gross"])
+    return done
+
+
+def _shift(day: str, n: int) -> str:
+    return (dt.date.fromisoformat(day) + dt.timedelta(days=n)).isoformat()
+
+
+def bench_returns(m: Market, spec: Mapping) -> list[float]:
+    name, start, end = spec["benchmark"], spec["start"], m.days[-1]
+    if name == "tbill":
+        return tbill(m, start, end)["returns"]
+    rule = benchmark(name, spec["params"])
+    return simulate(m, rule, start, end)["returns"] if rule else [0.0] * (m.index[end] - m.index[start])
+
+
+def reconcile(db: sqlite3.Connection, m: Market, spec: Mapping) -> dict:
+    """Three independent checks: positions from fills, the profit identity, and the engine's own replay."""
+    book, problems = Book(db, spec), []
+    if book.day is None:
+        return {"ok": True, "problems": [], "days": 0}
+    rebuilt: dict[tuple, float] = {}
+    for f in db.execute("SELECT market, symbol, qty FROM fills WHERE book=?", (book.id,)):
+        key = (f["market"], f["symbol"])
+        rebuilt[key] = rebuilt.get(key, 0.0) + f["qty"]
+    for key in rebuilt.keys() | book.pos.keys():
+        have = book.pos.get(key, (0.0, 0.0, 0.0))
+        if abs(rebuilt.get(key, 0.0) - have[0]) * max(have[2], 1e-12) > 1e-6 * spec["capital"]:
+            problems.append(f"{key[1]}: fills and position differ")
+    row = db.execute("SELECT * FROM equity WHERE book=? AND day=?", (book.id, book.day)).fetchone()
+    explained = spec["capital"] + row["realized"] + row["unrealized"] + row["funding"] - row["fees"]
+    if abs(explained - row["equity"]) > 1e-6 * spec["capital"]:
+        problems.append(f"profit parts give {explained:.4f}, the book says {row['equity']:.4f}")
+    # After a kill or a refused order the ledger must differ from the uncontrolled replay, so that check stops there.
+    stop = db.execute(
+        "SELECT MIN(day) AS d FROM events WHERE book=? AND kind IN ('kill','limit','revised')", (book.id,)
+    )
+    until, gap = min(book.day, stop.fetchone()["d"] or book.day), 0.0
+    if until > spec["start"]:
+        growth = 1.0
+        for r in simulate(m, make(spec["strategy"], spec["params"]), spec["start"], until)["returns"]:
+            growth *= 1.0 + r
+        ledger = db.execute("SELECT equity FROM equity WHERE book=? AND day=?", (book.id, until)).fetchone()["equity"]
+        gap = ledger / spec["capital"] / growth - 1.0 if growth > 0 else 0.0
+        # The engine charges costs on the wanted trade, the broker on the filled one, which is smaller by the cost
+        # itself. The two may differ by the sum of the squared daily costs and by nothing else.
+        paid = db.execute(
+            """SELECT SUM(c * c) FROM (SELECT SUM(f.fee + f.slippage) / e.equity AS c FROM fills f
+               JOIN equity e ON e.book = f.book AND e.day = f.day WHERE f.book=? AND f.kind='trade' GROUP BY f.day)""",
+            (book.id,),
+        ).fetchone()[0]
+        if abs(gap) > 1e-6 + (paid or 0.0):
+            problems.append(f"ledger and engine differ by {gap:.3%}")
+    return {"ok": not problems, "problems": problems, "replay_gap": gap, "checked_until": until}
+
+
+def summary(db: sqlite3.Connection, m: Market, spec: Mapping) -> dict:
+    rows = db.execute("SELECT * FROM equity WHERE book=? ORDER BY day", (spec["id"],)).fetchall()
+    if not rows:
+        return {"id": spec["id"], "days": 0}
+    last, growth = rows[-1], 1.0
+    for r in bench_returns(m, spec):
+        growth *= 1.0 + r
+    worst, peak = 0.0, spec["capital"]
+    for r in rows:
+        peak = max(peak, r["equity"])
+        worst = max(worst, 1 - r["equity"] / peak)
+    count = dict(
+        db.execute("SELECT status, COUNT(*) FROM orders WHERE book=? GROUP BY status", (spec["id"],)).fetchall()
+    )
+    cap = spec["capital"]
+    return {
+        "id": spec["id"],
+        "days": len(rows) - 1,
+        "day": last["day"],
+        "net_return": last["equity"] / cap - 1,
+        "benchmark_return": growth - 1,
+        "max_drawdown": worst,
+        "equity": last["equity"],
+        # Slippage is inside realized and unrealized; it is taken out of the price part so each cost is seen once.
+        "attribution": {
+            "price": (last["realized"] + last["unrealized"] + last["slippage"]) / cap,
+            "funding": last["funding"] / cap,
+            "fees": -last["fees"] / cap,
+            "slippage": -last["slippage"] / cap,
+        },
+        "realized": last["realized"],
+        "unrealized": last["unrealized"],
+        "orders": count,
+        "killed": killed(db, spec["id"]),
+        "positions": [
+            (r["market"], r["symbol"], r["qty"] * r["last"] / last["equity"])
+            for r in db.execute("SELECT * FROM positions WHERE book=? ORDER BY market, symbol", (spec["id"],))
+        ],
+        "returns": [b["equity"] / a["equity"] - 1 for a, b in pairwise(rows)],
+    }
+
+
+def load_books(path: str | Path) -> Sequence[Mapping]:
+    reg = json.loads(Path(path).read_text())
+    return [{**reg["defaults"], **b} for b in reg["books"]]

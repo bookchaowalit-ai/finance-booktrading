@@ -1,0 +1,43 @@
+{
+ "registry": "quant-desk-backlog",
+ "version": 1,
+ "updated": "2026-12-25",
+ "blockers": [
+  {
+   "id": "B-01",
+   "owner": true,
+   "th": "ยังไม่มีกลยุทธ์ผ่านเกณฑ์ จึงไม่มีอะไรให้เสนอใช้เงินจริง"
+  },
+  {
+   "id": "B-02",
+   "owner": true,
+   "th": "เงื่อนไข Binance TH ดูเหมือนห้ามเก็บข้อมูลโดยไม่ขออนุญาต แต่งาน sma-paper เดิมใช้อยู่ เจ้าของตัดสินใจว่าจะย้ายแหล่งข้อมูลไหม"
+  }
+ ],
+ "next": [
+  {
+   "id": "N-01",
+   "th": "รอบ 2: เก็บ funding เฉพาะ BTC กับ ETH แบบซื้อขายน้อยครั้ง ต้องลงทะเบียนกติกาก่อนรัน",
+   "hypothesis": "Round 1 lost carry to turnover (33 times a year). Holding BTC and ETH with a wide entry and exit band may clear the Treasury bill.",
+   "judge": "forward only: the holdout was already seen by S04"
+  },
+  {
+   "id": "N-02",
+   "th": "รอบ 2: ใช้เหรียญผันผวนต่ำเป็นตัวคัดเหรียญก่อนใช้กฎตามแนวโน้ม",
+   "hypothesis": "S10 loses less than the universe (p = 0.01). As a filter in front of S01 it may cut the drawdown.",
+   "judge": "forward only: the holdout was already seen by S01 and S10"
+  },
+  {
+   "id": "N-03",
+   "th": "เทียบค่าลื่นราคาที่ใช้กับสมุดคำสั่งจริงหลังเก็บครบ 30 วัน",
+   "hypothesis": "The 5, 10 and 25 bps tiers are conservative.",
+   "judge": "DS-04 after 30 snapshots"
+  },
+  {
+   "id": "N-04",
+   "th": "ทบทวนสมุดจำลองทุกเล่มเมื่อครบ 56 วัน",
+   "hypothesis": "Rejected strategies stay behind their benchmarks forward.",
+   "judge": "paper books on 2027-02-19"
+  }
+ ]
+}
