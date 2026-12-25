@@ -182,9 +182,11 @@ def kind(asset: str) -> str:
     return "IND" if asset.startswith("IND_") else asset if asset in FEE else "STYLE"
 
 
-def simulate(w: World, rule: Rule, start: int, end: int, lag: int = 0, cost_mult: float = 1.0) -> dict:
-    """Months start..end inclusive. The book begins in bills and pays for its first purchase."""
-    held: Weights = {}
+def simulate(
+    w: World, rule: Rule, start: int, end: int, lag: int = 0, cost_mult: float = 1.0, held: Weights | None = None
+) -> dict:
+    """Months start..end inclusive. The book begins with ``held`` (bills if none) and pays for its first purchase."""
+    held = held or {}
     rets, exposure, turnover, costs = [], 0.0, 0.0, 0.0
     for t in range(start, end + 1):
         want = rule(w, t - 1 - lag)
@@ -211,15 +213,23 @@ def simulate(w: World, rule: Rule, start: int, end: int, lag: int = 0, cost_mult
         costs += paid
         rets.append((1.0 - paid) * (1.0 + gross) - 1.0)
     n = len(rets)
-    return {"returns": rets, "exposure": exposure / n, "turnover": turnover / n * 12, "cost": costs / n * 12}
+    return {
+        "returns": rets,
+        "exposure": exposure / n,
+        "turnover": turnover / n * 12,
+        "cost": costs / n * 12,
+        "held": held,
+    }
 
 
-def simulate_tom(w: World, start: int, end: int, lag: int = 0, cost_mult: float = 1.0) -> dict:
+def simulate_tom(
+    w: World, start: int, end: int, lag: int = 0, cost_mult: float = 1.0, held: Weights | None = None
+) -> dict:
     """Turn of the month: in the market on the last trading day and the first three. ``lag`` shifts it by whole days.
 
     The exchange calendar is published in advance, so knowing which day is the last one is not a look into the future.
     """
-    rets, share, costs, trades, inside = [], 0.0, 0.0, 0, False
+    rets, share, costs, trades, inside = [], 0.0, 0.0, 0, bool(held)
     for t in range(start, end + 1):
         days = w.days[t]
         n = len(days)
@@ -235,7 +245,13 @@ def simulate_tom(w: World, start: int, end: int, lag: int = 0, cost_mult: float 
         costs += paid
         rets.append(x * (1.0 - paid) * (1.0 - FEE["MKT"] / 12 * cost_mult * len(held) / n) - 1.0)
     m = len(rets)
-    return {"returns": rets, "exposure": share / m, "turnover": trades / m * 12, "cost": costs / m * 12}
+    return {
+        "returns": rets,
+        "exposure": share / m,
+        "turnover": trades / m * 12,
+        "cost": costs / m * 12,
+        "held": {"TOM": 1.0} if inside else {},
+    }
 
 
 def run(w: World, key: str, variant: dict, start: int, end: int, lag: int = 0, cost_mult: float = 1.0) -> dict:

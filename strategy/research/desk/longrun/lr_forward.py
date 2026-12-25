@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import math
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -66,7 +68,9 @@ def append(path: Path, body: dict) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a") as f:
         f.write(json.dumps(row, sort_keys=True) + "\n")
-    path.with_suffix(".head").write_text(f"{len(rows) + 1} {row['sha']}\n")
+    head = path.with_suffix(".tmp")
+    head.write_text(f"{len(rows) + 1} {row['sha']}\n")
+    os.replace(head, path.with_suffix(".head"))
     return row
 
 
@@ -114,40 +118,36 @@ def decide(path: Path, w: lr_data.World, books: list[dict], now: dt.datetime) ->
 # ------------------------------------------------------------------ score
 
 
-def scores(w: lr_data.World, decisions: list[dict], books: list[dict]) -> dict:
-    """Net returns of every book and its benchmark over the decided months that the source has published.
-
-    A month nobody decided (the job was down) keeps the weights of the month before.
-    """
-    plan = {d["month"]: d["weights"] for d in decisions}
-    first = min(plan, default="9999-99")
-    if first not in w.index:
-        return {}
-    a, z = w.index[first], len(w.months) - 1
-    filled, last = {}, plan[first]
-    for m in w.months[a:]:
-        last = filled[m] = plan.get(m, last)
-    out = {}
-    for b in books:
-        if b["key"] == "tom":
-            run = eng.simulate_tom(w, a, z)
-        else:
-            run = eng.simulate(w, lambda _, i, k=b["id"]: filled[w.months[i + 1]].get(k, {}), a, z)
-        bench = eng.simulate(w, eng.benchmark_of(b["benchmark"], w), a, z)
-        out[b["id"]] = {"returns": run["returns"], "benchmark": bench["returns"]}
-    return {"months": w.months[a:], "bills": w.series["BILL"][a:], "books": out}
-
-
 def record_scores(path: Path, w: lr_data.World, books: list[dict]) -> list[str]:
-    """Write down each newly published month once, with the vintage it was scored on. Later revisions do not change it."""
+    """Write down each newly published month once: net returns of every book and its benchmark, and what they hold.
+
+    Later revisions of the source change neither the month nor the holdings the next one starts from. A month nobody
+    decided (the job was down) keeps the weights of the month before.
+    """
     entries = read(path)
-    s = scores(w, [r for r in entries if r["kind"] == "decision"], books)
-    done = {r["month"] for r in entries if r["kind"] == "score"}
-    new = [m for m in s.get("months", []) if m not in done]
+    plan = {r["month"]: r["weights"] for r in entries if r["kind"] == "decision"}
+    done = [r for r in entries if r["kind"] == "score"]
+    if not plan:
+        return []
+    first = next_month(dt.date.fromisoformat(done[-1]["month"] + "-01")) if done else min(plan)
+    held = done[-1]["held"] if done else {}
+    new = w.months[w.index[first] :] if first in w.index else []
     for m in new:
-        i = s["months"].index(m)
-        got = {k: [b["returns"][i], b["benchmark"][i]] for k, b in s["books"].items()}
-        append(path, {"kind": "score", "month": m, "vintage": w.vintage, "returns": got})
+        i = w.index[m]
+        weights = plan[max(d for d in plan if d <= m)]
+        returns, after = {}, {}
+        for b in books:
+            k = b["id"]
+            own, ref = held.get(k, [{}, {}])
+            if b["key"] == "tom":
+                run = eng.simulate_tom(w, i, i, held=own)
+            else:
+                run = eng.simulate(w, eng.always(weights.get(k, {})), i, i, held=own)
+            bench = eng.simulate(w, eng.benchmark_of(b["benchmark"], w), i, i, held=ref)
+            returns[k] = [run["returns"][0], bench["returns"][0]]
+            after[k] = [run["held"], bench["held"]]
+        held = after
+        append(path, {"kind": "score", "month": m, "vintage": w.vintage, "returns": returns, "held": held})
     return new
 
 
@@ -209,16 +209,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("; ".join(f"{q['check']}: {q['detail']}" for q in bad), file=sys.stderr)
         return 1
     books = json.loads((HERE / "registry/books.json").read_text())["books"]
-    journal = store / "forward/journal.jsonl"
-    if before and before[-1] != path:
-        append(journal, {"kind": "revision", **lr_data.revisions(lr_data.load(before[-1]), w)})
-    record_scores(journal, w, books)
-    made = decide(journal, w, books, dt.datetime.now(dt.UTC))
-    text = report(w, read(journal), books)
-    (store / "forward").mkdir(parents=True, exist_ok=True)
-    (store / "forward/status.md").write_text(text)
-    if made:
-        (store / f"forward/{made['month']}.md").write_text(text)
+    folder = store / "forward"
+    folder.mkdir(parents=True, exist_ok=True)
+    journal = folder / "journal.jsonl"
+    with (folder / "lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time, from the check for a decision to the last line written
+        if before and before[-1] != path:
+            append(journal, {"kind": "revision", **lr_data.revisions(lr_data.load(before[-1]), w)})
+        record_scores(journal, w, books)
+        made = decide(journal, w, books, dt.datetime.now(dt.UTC))
+        entries = read(journal)
+        text = report(w, entries, books)
+        (folder / "status.md").write_text(text)
+        decided = [r["month"] for r in entries if r["kind"] == "decision"]
+        if decided and not (folder / f"{decided[-1]}.md").exists():  # also after a run that stopped half way
+            (folder / f"{decided[-1]}.md").write_text(text)
     print(f"{'decided ' + made['month'] if made else 'nothing to decide'}; data through {w.months[-1]}")
     return 0
 

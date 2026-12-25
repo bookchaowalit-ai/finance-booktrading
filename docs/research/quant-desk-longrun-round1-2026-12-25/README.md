@@ -23,11 +23,12 @@ before costs. A century of one market is less evidence than it sounds.
    Asked after the result: a constant 68 % in the market is as volatile, and fell 69 %. After the papers' samples the
    average rule still fell less than its constant mix (18 % against 37 %), the momentum rule more (24 % against 17 %).
 4. **The bell curve understates bad days.** Over 25,323 days the normal model broke its 99 % limit twice as often as it
-   should. Filtered historical simulation did best. All four models cluster their breaches in crises.
+   should. Filtered historical simulation did best. The normal and the plain historical model fail most when it matters:
+   in 2008-09 and 2020 they broke that limit 20 and 33 times where 8 were expected.
 
 ## Limits
 
-- One country that won the century (Jorion and Goetzmann 1999). The two foreign checks start in 1990.
+- One country that won the century (Jorion and Goetzmann 1999). The two foreign checks start in 1990 and 1991.
 - Costs by era are estimates from papers. Tax is left out. Style and industry portfolios could not be bought as such for
   most of the sample.
 - The delay stress does nothing for L09, L10 and L11: their weight never changes, and the source gives no late version.
@@ -38,8 +39,8 @@ before costs. A century of one market is less evidence than it sounds.
 
 ## Checks
 
-- **Independent recomputation** in pandas with its own parser, without the engine (`tests/recompute.py`): L01, L04 and L05 agree in all months
-  (largest difference below 1e-12).
+- **Independent recomputation** in pandas with its own parser, without the engine (`tests/recompute.py`): L01, L04
+  and L05 agree in all months (largest difference below 1e-12).
 - **Look-ahead.** For each variant the data after month i is replaced; the answer must not change. A rule that peeks one
   month ahead is caught by the same test.
 - **Survivorship.** The source keeps delisted firms. Eight industries had fewer than five firms at some time.

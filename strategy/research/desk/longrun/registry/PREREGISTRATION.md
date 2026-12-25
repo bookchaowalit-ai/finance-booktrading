@@ -99,3 +99,4 @@ Known and left as registered:
 - L09 and L11 use breakpoints of NYSE stocks over all sizes, as the source builds them, not 30 % inside each size group.
 - L10 and L11 follow portfolios whose stocks the source picks again at each month end from data up to that day. That is no
   look into the future, but the delay stress and the forward delay reach only the weight, which never changes.
+- L08 takes its two trades a month off in one step (2.00 % instead of 1.99 % before 1976).

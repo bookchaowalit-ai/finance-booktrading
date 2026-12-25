@@ -444,21 +444,27 @@ class ForwardTest(unittest.TestCase):
             self.assertIsNotNone(fwd.decide(self.path, month, BOOKS, self.at(y, m, 21)))
         rows = [r for r in fwd.read(self.path) if r["kind"] == "decision"]
         self.assertEqual([r["month"] for r in rows], ["2026-08", "2026-09", "2026-11"])
-        got = fwd.scores(w, rows, BOOKS)
-        self.assertEqual(got["months"], ["2026-08", "2026-09", "2026-10", "2026-11"])
-        plan = {r["month"]: r["weights"]["L04"] for r in rows}
-        plan["2026-10"] = plan["2026-09"]
         a = w.index["2026-08"]
-        want = eng.simulate(w, lambda _, i: plan[w.months[i + 1]], a, a + 3)["returns"]
-        self.assertEqual(got["books"]["L04"]["returns"], want)
-        self.assertEqual(fwd.record_scores(self.path, w, BOOKS), got["months"])
+        self.assertEqual(fwd.record_scores(self.path, w.cut(a - 1), BOOKS), [])
+        # Published one or two months at a time, the scores equal one simulation from start to end.
+        self.assertEqual(fwd.record_scores(self.path, w.cut(a), BOOKS), ["2026-08"])
+        self.assertEqual(fwd.record_scores(self.path, w, BOOKS), ["2026-09", "2026-10", "2026-11"])
+        scored = [r for r in fwd.read(self.path) if r["kind"] == "score"]
+        for b in BOOKS:
+            plan = {r["month"]: r["weights"][b["id"]] for r in rows}
+            plan["2026-10"] = plan["2026-09"]
+            if b["key"] == "tom":
+                want = eng.simulate_tom(w, a, a + 3)["returns"]
+            else:
+                want = eng.simulate(w, lambda _, i, p=plan: p[w.months[i + 1]], a, a + 3)["returns"]
+            for x, y in zip(want, scored, strict=True):
+                self.assertAlmostEqual(x, y["returns"][b["id"]][0], places=14, msg=b["id"])
         old = fwd.read(self.path)
         w.series["MKT"][a + 1] += 0.05  # a later revision does not change what was written down
         self.assertEqual(fwd.record_scores(self.path, w, BOOKS), [])
         self.assertEqual(fwd.read(self.path), old)
         text = fwd.report(w, fwd.read(self.path), BOOKS)
         self.assertIn("scored: 4", text)
-        self.assertEqual(fwd.scores(w.cut(a - 1), rows, BOOKS), {})
 
     def test_month_arithmetic(self):
         self.assertEqual(fwd.next_month(dt.date(2026, 12, 25)), "2027-01")
