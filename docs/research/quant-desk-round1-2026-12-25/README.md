@@ -17,7 +17,7 @@ on that statistic alone. What is still useful:
    from 2018. The earlier work on five coins that survived showed a gain. Dates and basket size also differ, so the gap
    is not a measure of survivorship bias. The trend rule beat this weak benchmark in development and not in the holdout.
 2. **Carry is a cost problem.** Funding brought 60 % over the sample and trading took 32 %. In 2025 and 2026 the
-   funding no longer covered the turnover (33 times a year), and the book lost about 3 % a year while bills paid 4 %.
+   funding no longer covered the trading (33 times a year over the whole sample), and the book lost about 3 % a year while bills paid 4 %.
 3. **Daily reversal is a machine for paying fees.** It turned over 238 times a year.
 4. **Low-volatility coins lost less** than the universe (p = 0.01, one of ten comparisons, not corrected). They still
    lost 56 % in the holdout. That is a filter to test, not a strategy.
@@ -42,8 +42,8 @@ strategies without an edge did not create one.
 ## Kill switch drill
 
 Limit: 25 % below the peak. It latched in seven of ten books. Their drawdowns ended at 26 % to 39 %, not at 25 %, because
-the switch reads a daily close and the book closes one day later. Without the switch the worst were 98 % (S03), 86 %
-(S02) and 72 % (S10). In S05 it closed near the low: -24 % against -20 % without it. The switch limits a loss. It does
+the switch reads a daily close and the book closes one day later. Without the switch the worst were 98 % (S03), 85 %
+(S02) and 72 % (S10). In S05 it closed near the low: -24 % against -19 % without it. The switch limits a loss. It does
 not improve a strategy.
 
 ## Licence of this folder

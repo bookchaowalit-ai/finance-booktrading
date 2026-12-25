@@ -89,6 +89,8 @@ class NotServed(Exception):
 def _https_only() -> urllib.request.OpenerDirector:
     """An opener that knows https and nothing else: no file, ftp or plain http, also after a redirect."""
     opener = urllib.request.OpenerDirector()
+    proxies = {k: v for k, v in urllib.request.getproxies().items() if k == "https"}
+    opener.add_handler(urllib.request.ProxyHandler(proxies))
     for handler in (
         urllib.request.HTTPSHandler,
         urllib.request.HTTPRedirectHandler,
@@ -299,18 +301,12 @@ def _parallel(jobs: Sequence, work: Callable, workers: int) -> Iterable[tuple]:
         yield from pool.map(one, jobs)
 
 
-def collect_bars(db: sqlite3.Connection, market: str, symbols: Sequence[str], now_ms: int, workers: int = 6):
-    """Fetch what is missing. A pair with no new bar for 60 days is asked again only every 30 days.
-
-    A ticker that comes back needs 90 days of bars before any rule may use it, so nothing is missed.
-    """
+def collect_bars(
+    db: sqlite3.Connection, market: str, symbols: Sequence[str], now_ms: int, workers: int = 6, trading=frozenset()
+):
+    """Fetch what is missing. A pair with no new bar for 60 days is left alone unless it is in ``trading`` again."""
     have = last_bars(db, market)
-    gone = {
-        s
-        for (s,) in db.execute(
-            "SELECT symbol FROM gone WHERE market=? AND checked>?", (market, day_str(now_ms - 31 * DAY_MS))
-        )
-    }
+    gone = {s for (s,) in db.execute("SELECT symbol FROM gone WHERE market=?", (market,))} - set(trading)
     yesterday = day_str(now_ms - DAY_MS)
     jobs = [s for s in symbols if s not in gone and have.get(s, "") < yesterday]
     rows, failures = 0, {}
@@ -331,9 +327,11 @@ def collect_bars(db: sqlite3.Connection, market: str, symbols: Sequence[str], no
 def collect_funding(db: sqlite3.Connection, symbols: Sequence[str], now_ms: int, workers: int = 3):
     have = dict(db.execute("SELECT symbol, MAX(day) FROM funding GROUP BY symbol"))
     ends = dict(db.execute("SELECT symbol, MAX(day) FROM bars WHERE market='perp' GROUP BY symbol"))
-    jobs = [s for s in symbols if s in ends and have.get(s, "") < ends[s]]
+    # The last week is fetched again each time: a payment that came late completes its day.
+    week = day_str(now_ms - 8 * DAY_MS)
+    jobs = [s for s in symbols if s in ends and (have.get(s, "") < ends[s] or ends[s] >= week)]
     rows, failures = 0, {}
-    work = lambda s: fetch_funding(s, next_day(have[s]) if s in have else "2019-09-01", now_ms)  # noqa: E731
+    work = lambda s: fetch_funding(s, min(next_day(have[s]), week) if s in have else "2019-09-01", now_ms)  # noqa: E731
     for sym, days, err in _parallel(jobs, work, workers):
         if err:
             failures[sym] = err
@@ -405,11 +403,17 @@ def collect_quotes(db: sqlite3.Connection, now_ms: int, top: int = 20):
     return rows, failures
 
 
-def spot_symbols() -> list[str]:
-    names = listing("data/spot/monthly/klines/") + [
-        s["symbol"] for s in get_json(SPOT, "/api/v3/exchangeInfo", permissions="SPOT")["symbols"]
-    ]
+def pairs(names: Iterable[str]) -> list[str]:
     return sorted({n for n in names if n.endswith("USDT") and is_coin(n[:-4])})
+
+
+def trading_now(market: str) -> list[str]:
+    """Pairs open for trading today. The monthly archive lags: a new listing is not in it yet."""
+    if market == "spot":
+        rows = get_json(SPOT, "/api/v3/exchangeInfo", permissions="SPOT")["symbols"]
+    else:
+        rows = [s for s in get_json(PERP, "/fapi/v1/exchangeInfo")["symbols"] if s["contractType"] == "PERPETUAL"]
+    return pairs(s["symbol"] for s in rows if s["status"] == "TRADING")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -427,14 +431,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif part == "quotes":
             rows, failures = collect_quotes(db, now_ms)
         elif part == "spot":
-            rows, failures = collect_bars(db, "spot", spot_symbols(), now_ms)
+            now = trading_now("spot")
+            names = pairs(listing("data/spot/monthly/klines/") + now)
+            rows, failures = collect_bars(db, "spot", names, now_ms, trading=now)
         else:
             # All of them: choosing by later volume would let the future into the universe of S04.
             spot = [s for (s,) in db.execute("SELECT DISTINCT symbol FROM bars WHERE market='spot' ORDER BY 1")]
-            perps = set(listing("data/futures/um/monthly/klines/"))
+            now = trading_now("perp")
+            perps = {*listing("data/futures/um/monthly/klines/"), *now}
             symbols = [s for s in spot if s in perps]
             rows, failures = (
-                collect_bars(db, "perp", symbols, now_ms, 3) if part == "perp" else collect_funding(db, symbols, now_ms)
+                collect_bars(db, "perp", symbols, now_ms, 3, now)
+                if part == "perp"
+                else collect_funding(db, symbols, now_ms)
             )
         db.execute("INSERT INTO runs VALUES (?,?,?,?)", (day_str(now_ms), part, rows, json.dumps(failures)))
         db.commit()

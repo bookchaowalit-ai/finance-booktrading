@@ -8,8 +8,8 @@
    "id": "P-01",
    "name": "Offline backtest checker",
    "name_th": "เครื่องมือตรวจผลทดสอบย้อนหลังแบบออฟไลน์",
-   "state": "building",
-   "state_th": "กำลังทำ ยังไม่วางขาย",
+   "state": "ready_for_owner",
+   "state_th": "ทำและทดสอบแล้ว (Backtest Check) รอเจ้าของตัดสินราคาและการวางขาย",
    "evidence": "MM-01, MM-02, MM-03, MM-15, MM-16",
    "sales": []
   }

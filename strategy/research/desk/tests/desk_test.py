@@ -78,18 +78,28 @@ class CollectorTest(unittest.TestCase):
             self.assertRaises(ValueError, collect.http_get, url)
             self.assertRaises(urllib.error.URLError, collect.HTTPS.open, url)
 
-    def test_a_ticker_that_went_away_is_asked_again_after_a_month(self):
+    def test_a_ticker_is_asked_again_when_it_trades_again(self):
         db, asked, real = collect.connect(":memory:"), [], collect.fetch_bars
-        now = collect.day_ms("2026-06-01")
-        db.execute("INSERT INTO gone VALUES ('spot','OLD','2026-04-20')")
-        db.execute("INSERT INTO gone VALUES ('spot','NEW','2026-05-20')")
+        db.executemany("INSERT INTO gone VALUES ('perp',?,'2026-05-20')", [("BACK",), ("DEAD",)])
         collect.fetch_bars = lambda market, sym, since, now_ms: asked.append(sym) or []
         try:
-            collect.collect_bars(db, "spot", ["OLD", "NEW"], now, 1)
+            collect.collect_bars(db, "perp", ["BACK", "DEAD"], collect.day_ms("2026-06-01"), 1, {"BACK"})
         finally:
             collect.fetch_bars = real
-        self.assertEqual(asked, ["OLD"])
-        self.assertEqual(db.execute("SELECT checked FROM gone WHERE symbol='OLD'").fetchone()[0], "2026-05-31")
+        self.assertEqual(asked, ["BACK"])
+
+    def test_a_late_funding_payment_completes_its_day(self):
+        db, since, real = collect.connect(":memory:"), [], collect.fetch_funding
+        for d, n in (("2026-05-30", 3), ("2026-05-31", 1)):
+            db.execute("INSERT INTO bars VALUES ('perp','A',?,1,1,1,1,1)", (d,))
+            db.execute("INSERT INTO funding VALUES ('A',?,0.1,?)", (d, n))
+        collect.fetch_funding = lambda sym, first, now_ms: since.append(first) or {"2026-05-31": (0.3, 3)}
+        try:
+            collect.collect_funding(db, ["A"], collect.day_ms("2026-06-01"), 1)
+        finally:
+            collect.fetch_funding = real
+        self.assertEqual(since, ["2026-05-24"])
+        self.assertEqual(db.execute("SELECT rate, n FROM funding WHERE day='2026-05-31'").fetchone(), (0.3, 3))
 
     def test_zip_header_is_skipped(self):
         buf = io.BytesIO()
@@ -295,6 +305,7 @@ class RoundTest(unittest.TestCase):
             finally:
                 round1.judge = judge
             self.assertIn("error", res["families"]["S08"])
+            self.assertIn("**No verdict for any family:**", round1.report(res, self.reg))
             self.assertFalse(any("result" in v for v in res["families"].values()))
         finally:
             round1.DEFAULT_START, round1.STARTS = first, starts
