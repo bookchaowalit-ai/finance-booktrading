@@ -76,21 +76,32 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		}
 	}
 
-	// Never sell more than the tracked auto position (a partial exit may
-	// already have reduced it).
-	if side == "SELL" {
-		s.runningMu.RLock()
-		if pos := s.positions[symbol]; s.botMode == model.BotModeAuto && pos != nil && pos.quantity > 0 && pos.quantity < quantity {
-			quantity = pos.quantity
-		}
-		s.runningMu.RUnlock()
+	// An auto SELL closes the tracked position, which can be more (a buy that
+	// filled below its limit) or less (a partial exit) than the configured
+	// quantity. Nothing is bought into a position that is being closed: the
+	// lookup above may just have created one.
+	position, latched, provider := 0.0, false, ""
+	s.runningMu.RLock()
+	if pos := s.positions[symbol]; s.botMode == model.BotModeAuto && pos != nil {
+		position, latched, provider = pos.quantity, pos.exiting != "", pos.provider
 	}
-	provider := ""
-	if side == "SELL" {
-		provider = s.positionProvider(symbol)
+	s.runningMu.RUnlock()
+	if side == "BUY" {
+		if latched {
+			return false
+		}
+		provider = ""
 	}
 	if provider == "" {
 		provider = ex.currentProvider()
+	}
+	dust := 0.0
+	if side == "SELL" && position > 0 {
+		quantity, dust = exitSize(ctx, ex, provider, symbol, position)
+		if quantity <= 0 {
+			s.reportNothingSellable(symbol, "SELL signal", position)
+			return false
+		}
 	}
 
 	return s.submitSignalOrder(ctx, book, symbol, &gridPendingOrder{
@@ -100,6 +111,7 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		price:         currentPrice,
 		submittedAt:   book.now(),
 		provider:      provider,
+		dust:          dust,
 	}, ex)
 }
 
@@ -288,7 +300,7 @@ func (s *BotServiceImpl) recordSignalFill(ctx context.Context, book *signalOrder
 			pos.quantity += qty
 		case side == "SELL" && pos != nil:
 			pos.quantity -= qty
-			closed := order.exit && qty+positionEpsilon >= order.quantity && pos.quantity <= order.dust
+			closed := qty+positionEpsilon >= order.quantity && pos.quantity <= order.dust
 			if pos.quantity <= positionEpsilon || closed {
 				delete(s.positions, symbol)
 			}

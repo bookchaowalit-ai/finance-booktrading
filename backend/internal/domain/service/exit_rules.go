@@ -143,11 +143,12 @@ func (s *BotServiceImpl) watchExit(symbol string, book *gridBook, price float64)
 	if quantity <= positionEpsilon || price <= 0 {
 		return
 	}
-	book.peak = math.Max(book.peak, price)
+	entry := cost / quantity
+	// The price was at least the entry when it was bought.
+	book.peak = math.Max(math.Max(book.peak, entry), price)
 	if book.exiting != "" {
 		return
 	}
-	entry := cost / quantity
 	if reason := book.rule.ExitReason(entry, book.peak, price); reason != "" {
 		book.exiting = reason
 		s.reportExit(symbol, reason, entry, price)

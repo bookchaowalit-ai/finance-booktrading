@@ -112,6 +112,8 @@ type gridPendingOrder struct {
 	// executedQty and avgPrice are the latest the exchange reported.
 	executedQty float64
 	avgPrice    float64
+	// avgQty is the executed quantity avgPrice was reported for.
+	avgQty float64
 	// stopReason is the exit rule that triggered on a partly filled auto buy.
 	stopReason string
 	peak       float64
@@ -122,18 +124,22 @@ func (o *gridPendingOrder) note(report gridOrderReport) {
 	if report.executedQty > 0 {
 		o.executedQty = report.executedQty
 	}
-	if report.avgPrice > 0 {
-		o.avgPrice = report.avgPrice
+	if report.avgPrice > 0 && report.executedQty > 0 {
+		o.avgPrice, o.avgQty = report.avgPrice, report.executedQty
 	}
 }
 
 // fillPrice is what the fill really cost, or the submitted price when the
-// exchange did not say.
+// exchange did not say. Quantity filled since the last reported average is
+// estimated at the submitted price.
 func (o *gridPendingOrder) fillPrice() float64 {
-	if o.avgPrice > 0 {
-		return o.avgPrice
+	if o.avgPrice <= 0 {
+		return o.price
 	}
-	return o.price
+	if o.executedQty > o.avgQty {
+		return (o.avgPrice*o.avgQty + o.price*(o.executedQty-o.avgQty)) / o.executedQty
+	}
+	return o.avgPrice
 }
 
 // placePrice is the price to submit with; 0 makes it a MARKET order.

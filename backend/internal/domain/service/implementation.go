@@ -1201,9 +1201,11 @@ func (s *BotServiceImpl) handleAutoSignal(ctx context.Context, orders *signalOrd
 			return // keep tracking the position; the exit did not go through
 		}
 
-		s.runningMu.Lock()
-		delete(s.positions, symbol)
-		s.runningMu.Unlock()
+		// The fill removes the position; a rest that is still held stays
+		// tracked, and protected.
+		if s.hasPosition(symbol) {
+			return
+		}
 
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
