@@ -167,20 +167,26 @@ func gridStateFromStatus(status string) gridOrderState {
 // order is pending does it decide and (at most once) submit a new order. It
 // returns the side that was filled this tick, or "".
 func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gridBook, currentPrice float64, ex gridExchange) string {
-	s.watchExit(grid.symbol, book, currentPrice)
-	if book.pending != nil {
-		book.pending.cancelNow = book.exiting != "" && !book.pending.exit
+	if order := book.pending; order != nil {
+		order.cancelNow = book.exiting != "" && !order.exit
 		filled := s.reconcileGridOrder(ctx, grid, book, ex)
-		// The lookup may have just reported a (partial) fill.
+		// Only now, so that a trigger sees the fills the lookup just reported.
 		s.watchExit(grid.symbol, book, currentPrice)
+		if book.pending == order && book.exiting != "" && !order.exit && !order.unknown && !order.cancelNow {
+			order.cancelNow = true
+			s.cancelStaleGridOrder(ctx, grid, book, order, ex)
+		}
 		return filled
 	}
+	s.watchExit(grid.symbol, book, currentPrice)
 	if side, handled := s.gridExitStep(ctx, grid, book, currentPrice, ex); handled {
 		return side
 	}
 	// Inventory stays on the exchange it was bought on. Trading on another one
 	// would mix the two, and an exit would then sell the wrong coins.
-	if book.position > positionEpsilon && book.provider != "" && book.provider != ex.currentProvider() {
+	// Read once: the order below goes to the exchange checked here.
+	selected := ex.currentProvider()
+	if book.position > positionEpsilon && book.provider != "" && book.provider != selected {
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
 			Activity:  "WAITING",
@@ -232,7 +238,7 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		submittedAt:   book.now(),
 		// Pinned before the record: the record names the exchange the
 		// order goes to, even if the process dies mid-placement.
-		provider: ex.currentProvider(),
+		provider: selected,
 	}, ex)
 }
 

@@ -1514,7 +1514,12 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	currentPrice, err := fetchPriceOn(ctx, manager, client, book.holdingProvider(), grid.symbol)
 	if err != nil {
 		logger.Info("Error getting ticker", "error", err)
-		return
+		if book.pending == nil {
+			return
+		}
+		// An open order is still looked up and cancelled; price 0 triggers
+		// nothing and places nothing.
+		currentPrice = 0
 	}
 
 	s.gridStep(ctx, grid, book, currentPrice, s.liveExchange(ctx, grid.symbol, manager, client))

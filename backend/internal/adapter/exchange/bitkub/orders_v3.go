@@ -288,7 +288,11 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 				base += float64(h.Amount / h.Rate)
 			}
 		}
-		if base > 0 {
+		// Quantity and price must come from the same fills, and only when
+		// those cover everything filled (a limit order can fill below its
+		// rate, which gives more base than filled/rate).
+		if base > 0 && quote >= float64(r.Filled)*(1-1e-6) {
+			st.ExecutedBase = base
 			st.AvgPrice = quote / base
 		}
 	}

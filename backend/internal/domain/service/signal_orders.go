@@ -282,7 +282,7 @@ func (s *BotServiceImpl) recordSignalFill(ctx context.Context, book *signalOrder
 		pos := s.positions[symbol]
 		switch {
 		case side == "BUY" && pos == nil:
-			s.positions[symbol] = &positionInfo{entryPrice: price, quantity: qty, entryTime: time.Now(), provider: order.provider, exiting: order.stopReason}
+			s.positions[symbol] = &positionInfo{entryPrice: price, quantity: qty, entryTime: time.Now(), provider: order.provider, peakPrice: order.peak, exiting: order.stopReason}
 		case side == "BUY":
 			pos.entryPrice = (pos.entryPrice*pos.quantity + price*qty) / (pos.quantity + qty)
 			pos.quantity += qty
