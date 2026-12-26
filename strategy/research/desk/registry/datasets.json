@@ -1,0 +1,152 @@
+{
+ "registry": "quant-desk-datasets",
+ "version": 1,
+ "updated": "2026-12-25",
+ "note": "redistribute=false: never commit, publish or ship the rows. terms_checked: 'read' = the terms page was opened, 'reported' = checked by a research agent only.",
+ "datasets": [
+  {
+   "id": "DS-01",
+   "name": "Binance spot daily bars, all USDT pairs incl. delisted",
+   "source": "api.binance.com, data.binance.vision",
+   "start": "2017-08-17",
+   "size": "831,487 rows, 723 pairs",
+   "terms": "CC BY-NC-SA 4.0 on the archive; research and own-account use only, no commercial product or signal",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "read",
+   "status": "active"
+  },
+  {
+   "id": "DS-02",
+   "name": "Binance USDT perpetual daily bars",
+   "source": "fapi.binance.com, data.binance.vision",
+   "start": "2019-09-08",
+   "size": "470,731 rows, 373 pairs",
+   "terms": "as DS-01",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "read",
+   "status": "active"
+  },
+  {
+   "id": "DS-03",
+   "name": "Binance perpetual funding per day",
+   "source": "fapi.binance.com, data.binance.vision",
+   "start": "2019-09-10",
+   "size": "456,689 rows",
+   "terms": "as DS-01",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "read",
+   "status": "active"
+  },
+  {
+   "id": "DS-04",
+   "name": "Binance order-book snapshots, 20 pairs",
+   "source": "api.binance.com",
+   "start": "2026-12-25",
+   "size": "20 rows a day",
+   "terms": "as DS-01",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "read",
+   "status": "active"
+  },
+  {
+   "id": "DS-05",
+   "name": "US Treasury 13-week bill, coupon equivalent",
+   "source": "home.treasury.gov",
+   "start": "2017-01-03",
+   "size": "2,495 rows",
+   "terms": "US government work",
+   "redistribute": true,
+   "commercial_use": true,
+   "terms_checked": "reported",
+   "status": "active"
+  },
+  {
+   "id": "DS-06",
+   "name": "Federal Reserve Board broad dollar index (H.10)",
+   "source": "federalreserve.gov",
+   "start": "2017-08-01",
+   "size": "2,341 rows",
+   "terms": "US government work",
+   "redistribute": true,
+   "commercial_use": true,
+   "terms_checked": "reported",
+   "status": "active"
+  },
+  {
+   "id": "DS-07",
+   "name": "ECB reference rate USD/THB",
+   "source": "api.frankfurter.dev",
+   "start": "2017-08-01",
+   "size": "2,407 rows",
+   "terms": "reuse with attribution to the ECB",
+   "redistribute": true,
+   "commercial_use": true,
+   "terms_checked": "reported",
+   "status": "active"
+  },
+  {
+   "id": "DS-08",
+   "name": "Crypto Fear and Greed index",
+   "source": "alternative.me",
+   "start": "2018-02-01",
+   "size": "3,246 rows",
+   "terms": "free with attribution",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "reported",
+   "status": "active"
+  },
+  {
+   "id": "DS-09",
+   "name": "FRED series",
+   "source": "fred.stlouisfed.org",
+   "start": null,
+   "size": "0 rows",
+   "terms": "forbid storing, caching and use for software or machine learning",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "read",
+   "status": "not used, 9,434 rows deleted on 2026-12-25"
+  },
+  {
+   "id": "DS-10",
+   "name": "VIX index",
+   "source": "cboe.com",
+   "start": null,
+   "size": "0 rows",
+   "terms": "no clear permission to store found",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "reported",
+   "status": "not used"
+  },
+  {
+   "id": "DS-11",
+   "name": "Binance TH baht pairs",
+   "source": "api.binance.th",
+   "start": null,
+   "size": "used by sma-paper only",
+   "terms": "seem to forbid copying or storing without written consent",
+   "redistribute": false,
+   "commercial_use": false,
+   "terms_checked": "reported",
+   "status": "owner to decide, not collected by the desk"
+  },
+  {
+   "id": "DS-12",
+   "name": "Synthetic returns with a known edge",
+   "source": "generated in the tests",
+   "start": null,
+   "size": "generated",
+   "terms": "own work",
+   "redistribute": true,
+   "commercial_use": true,
+   "terms_checked": "read",
+   "status": "active"
+  }
+ ]
+}
