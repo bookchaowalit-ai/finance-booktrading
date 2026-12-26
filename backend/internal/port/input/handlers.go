@@ -42,6 +42,8 @@ type BotStartParams struct {
 	Investment   float64
 	BotMode      string       // "GRID", "SIGNAL", "AUTO"
 	SignalConfig SignalConfig // configuration for SIGNAL/AUTO modes
+	// StartedBy is the user whose stop-loss/take-profit rules apply to the run.
+	StartedBy string
 }
 
 // SignalConfig holds configuration for signal-driven and auto bot modes

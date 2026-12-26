@@ -71,5 +71,5 @@ func cancelBitkubByClientID(ctx context.Context, c *bitkub.Client, symbol, clien
 
 func bitkubReport(st *bitkub.OrderState, clientOrderID string) *OrderReport {
 	id, _ := strconv.ParseInt(st.ID, 10, 64)
-	return &OrderReport{ClientOrderID: clientOrderID, OrderID: id, Status: st.Status, ExecutedQty: st.ExecutedBase}
+	return &OrderReport{ClientOrderID: clientOrderID, OrderID: id, Status: st.Status, ExecutedQty: st.ExecutedBase, AvgPrice: st.AvgPrice}
 }

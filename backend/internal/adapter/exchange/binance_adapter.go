@@ -499,6 +499,10 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 	if price == 0 {
 		price = order.Price
 	}
+	// A fill can be better than the limit price: report what was really paid.
+	if avg := avgFillPrice(binanceResp.CumQuoteQty, executedQty); avg > 0 {
+		price = avg
+	}
 
 	result := &model.Order{
 		ID:        order.ID,

@@ -29,6 +29,10 @@ type signalOrderBook struct {
 	runID   string
 	seq     int
 	now     func() time.Time
+	// rules is the last exit rule read per symbol; exitRetryAt is when a
+	// refused exit may be tried again.
+	rules       map[string]model.StopLossTakeProfit
+	exitRetryAt map[string]time.Time
 }
 
 func newSignalOrderBook() *signalOrderBook {
@@ -36,6 +40,9 @@ func newSignalOrderBook() *signalOrderBook {
 		pending: make(map[string]*gridPendingOrder),
 		runID:   strconv.FormatInt(time.Now().UnixNano(), 36),
 		now:     time.Now,
+
+		rules:       make(map[string]model.StopLossTakeProfit),
+		exitRetryAt: make(map[string]time.Time),
 	}
 }
 
@@ -69,24 +76,49 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		}
 	}
 
-	// Never sell more than the tracked auto position (a partial exit may
-	// already have reduced it).
-	if side == "SELL" {
-		s.runningMu.RLock()
-		if pos := s.positions[symbol]; s.botMode == model.BotModeAuto && pos != nil && pos.quantity > 0 && pos.quantity < quantity {
-			quantity = pos.quantity
+	// An auto SELL closes the tracked position, which can be more (a buy that
+	// filled below its limit) or less (a partial exit) than the configured
+	// quantity. Nothing is bought into a position that is being closed: the
+	// lookup above may just have created one.
+	position, latched, provider := 0.0, false, ""
+	s.runningMu.RLock()
+	if pos := s.positions[symbol]; s.botMode == model.BotModeAuto && pos != nil {
+		position, latched, provider = pos.quantity, pos.exiting != "", pos.provider
+	}
+	s.runningMu.RUnlock()
+	if side == "BUY" {
+		if latched {
+			return false
 		}
-		s.runningMu.RUnlock()
+		provider = ""
+	}
+	if provider == "" {
+		provider = ex.currentProvider()
+	}
+	dust := 0.0
+	if side == "SELL" && position > 0 {
+		quantity, dust = exitSize(ctx, ex, provider, symbol, position)
+		if quantity <= 0 {
+			s.reportNothingSellable(symbol, "SELL signal", position)
+			return false
+		}
 	}
 
-	order := &gridPendingOrder{
+	return s.submitSignalOrder(ctx, book, symbol, &gridPendingOrder{
 		clientOrderID: book.nextClientOrderID(),
 		side:          side,
 		quantity:      quantity,
 		price:         currentPrice,
 		submittedAt:   book.now(),
-		provider:      ex.currentProvider(),
-	}
+		provider:      provider,
+		dust:          dust,
+	}, ex)
+}
+
+// submitSignalOrder records and submits one order and applies the answer. It
+// reports whether the order filled.
+func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, ex gridExchange) bool {
+	side, quantity, currentPrice := order.side, order.quantity, order.price
 	if err := s.noteSubmission(ctx, symbol, order); err != nil {
 		logger.Warn("Signal trade order not placed", "symbol", symbol, "side", side, "error", err)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
@@ -98,7 +130,7 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		})
 		return false
 	}
-	report, orderErr := ex.place(ctx, order.provider, order.clientOrderID, side, quantity, currentPrice)
+	report, orderErr := ex.place(ctx, order.provider, order.clientOrderID, side, quantity, order.placePrice())
 	order.provider = report.provider
 	s.settleSubmission(symbol, order, orderErr != nil && exchange.IsOrderStateUnknown(orderErr))
 	if orderErr != nil {
@@ -158,6 +190,7 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 // applySignalReport applies one order report. It returns the side that
 // fully filled ("" otherwise) and whether the order is final.
 func (s *BotServiceImpl) applySignalReport(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, report gridOrderReport) (string, bool) {
+	order.note(report)
 	switch report.state {
 	case gridOrderFilled:
 		delete(book.pending, symbol)
@@ -165,13 +198,13 @@ func (s *BotServiceImpl) applySignalReport(ctx context.Context, book *signalOrde
 		if qty <= 0 {
 			qty = order.quantity
 		}
-		s.recordSignalFill(ctx, symbol, order, qty)
+		s.recordSignalFill(ctx, book, symbol, order, qty)
 		return order.side, true
 
 	case gridOrderDone:
 		delete(book.pending, symbol)
 		if report.executedQty > 0 {
-			s.recordSignalFill(ctx, symbol, order, report.executedQty)
+			s.recordSignalFill(ctx, book, symbol, order, report.executedQty)
 			if report.executedQty+positionEpsilon >= order.quantity {
 				return order.side, true
 			}
@@ -219,7 +252,7 @@ func (s *BotServiceImpl) applySignalReport(ctx context.Context, book *signalOrde
 // final.
 func (s *BotServiceImpl) cancelStaleSignalOrder(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, ex gridExchange) {
 	now := book.now()
-	if now.Sub(order.submittedAt) < gridOrderMaxAge {
+	if now.Sub(order.submittedAt) < gridOrderMaxAge && !order.cancelNow {
 		return
 	}
 	if !order.cancelRequestedAt.IsZero() && now.Sub(order.cancelRequestedAt) < gridCancelRetry {
@@ -240,19 +273,19 @@ func (s *BotServiceImpl) cancelStaleSignalOrder(ctx context.Context, book *signa
 }
 
 // recordSignalFill counts a confirmed fill and updates the auto position.
-func (s *BotServiceImpl) recordSignalFill(ctx context.Context, symbol string, order *gridPendingOrder, qty float64) {
-	side := order.side
+func (s *BotServiceImpl) recordSignalFill(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, qty float64) {
+	side, price := order.side, order.fillPrice()
 	tradeType := fmt.Sprintf("SIGNAL_%s", side)
 	s.broadcaster.BroadcastTradeNotification(&model.TradeNotification{
 		ID:        fmt.Sprintf("signal_trade_%d", time.Now().UnixMilli()),
 		Symbol:    model.TradeSymbol(symbol),
 		Side:      model.OrderSide(side),
 		Quantity:  qty,
-		Price:     order.price,
-		Total:     qty * order.price,
+		Price:     price,
+		Total:     qty * price,
 		Type:      tradeType,
 		Timestamp: time.Now(),
-		Message:   fmt.Sprintf("[%s] %s %.4f @ %.2f", strings.ToUpper(tradeType), side, qty, order.price),
+		Message:   fmt.Sprintf("[%s] %s %.4f @ %.2f", strings.ToUpper(tradeType), side, qty, price),
 	})
 
 	s.runningMu.Lock()
@@ -261,14 +294,17 @@ func (s *BotServiceImpl) recordSignalFill(ctx context.Context, symbol string, or
 		pos := s.positions[symbol]
 		switch {
 		case side == "BUY" && pos == nil:
-			s.positions[symbol] = &positionInfo{entryPrice: order.price, quantity: qty, entryTime: time.Now()}
+			s.positions[symbol] = &positionInfo{entryPrice: price, quantity: qty, entryTime: time.Now(), provider: order.provider, peakPrice: order.peak, exiting: order.stopReason}
 		case side == "BUY":
+			pos.entryPrice = (pos.entryPrice*pos.quantity + price*qty) / (pos.quantity + qty)
 			pos.quantity += qty
 		case side == "SELL" && pos != nil:
 			pos.quantity -= qty
-			if pos.quantity <= positionEpsilon {
+			closed := qty+positionEpsilon >= order.quantity && pos.quantity <= order.dust
+			if pos.quantity <= positionEpsilon || closed {
 				delete(s.positions, symbol)
 			}
+			delete(book.exitRetryAt, symbol)
 		}
 	}
 	s.tradesCount++

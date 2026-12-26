@@ -159,7 +159,7 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if reqBody != nil {
-		params = &input.BotStartParams{}
+		params = &input.BotStartParams{StartedBy: getUserIDFromContext(r)}
 
 		if v, ok := reqBody["symbol"].(string); ok {
 			params.Symbol = v

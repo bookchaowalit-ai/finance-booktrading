@@ -14,82 +14,60 @@ import { useToast } from '@/components/ui/Toast';
 
 interface StopLossTakeProfitProps {
   symbol: string;
-  entryPrice: number;
-  onConfigChange?: (config: StopLossTakeProfitConfig) => void;
+  botMode?: 'GRID' | 'SIGNAL' | 'AUTO';
 }
 
-interface StopLossTakeProfitConfig {
-  enableStopLoss: boolean;
-  stopLossPercent: number;
-  stopLossPrice: number;
-  enableTakeProfit: boolean;
-  takeProfitPercent: number;
-  takeProfitPrice: number;
-  trailingStop: boolean;
-  trailingPercent: number;
-}
+const DEFAULTS = {
+  enableStopLoss: false,
+  stopLossPercent: 5,
+  enableTakeProfit: false,
+  takeProfitPercent: 10,
+  trailingStop: false,
+  trailingPercent: 3,
+};
 
-export default function StopLossTakeProfit({
-  symbol,
-  entryPrice,
-  onConfigChange,
-}: StopLossTakeProfitProps) {
+export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProfitProps) {
   const { success, error } = useToast();
   const [isSaving, setIsSaving] = useState(false);
-  const [config, setConfig] = useState<StopLossTakeProfitConfig>({
-    enableStopLoss: false,
-    stopLossPercent: 5,
-    stopLossPrice: entryPrice * 0.95,
-    enableTakeProfit: false,
-    takeProfitPercent: 10,
-    takeProfitPrice: entryPrice * 1.10,
-    trailingStop: false,
-    trailingPercent: 3,
-  });
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [config, setConfig] = useState(DEFAULTS);
 
-  // Load saved config from backend on mount
+  // Load the saved rule whenever the symbol changes
   useEffect(() => {
     if (!symbol) return;
-    api.getSLTP(symbol).then((remote: any) => {
-      if (!remote?.enabled) return;
-      setConfig((prev) => ({
-        ...prev,
-        enableStopLoss: (remote.stopLossPercent ?? 0) > 0,
-        stopLossPercent: remote.stopLossPercent ?? prev.stopLossPercent,
-        stopLossPrice: remote.stopLossPrice ?? prev.stopLossPrice,
-        enableTakeProfit: (remote.takeProfitPercent ?? 0) > 0,
-        takeProfitPercent: remote.takeProfitPercent ?? prev.takeProfitPercent,
-        takeProfitPrice: remote.takeProfitPrice ?? prev.takeProfitPrice,
-        trailingStop: remote.trailingStop ?? false,
-        trailingPercent: remote.trailingStopPercent ?? prev.trailingPercent,
-      }));
-    }).catch(() => { /* keep defaults if backend unavailable */ });
-  }, [symbol]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleStopLossPercentChange = (percent: number) => {
-    const price = entryPrice * (1 - percent / 100);
-    setConfig((prev) => ({
-      ...prev,
-      stopLossPercent: percent,
-      stopLossPrice: price,
-    }));
-  };
-
-  const handleTakeProfitPercentChange = (percent: number) => {
-    const price = entryPrice * (1 + percent / 100);
-    setConfig((prev) => ({
-      ...prev,
-      takeProfitPercent: percent,
-      takeProfitPrice: price,
-    }));
-  };
+    let current = true;
+    api.getSLTP(symbol).then((saved) => {
+      if (!current) return;
+      setLoadFailed(false);
+      setConfig({
+        enableStopLoss: saved.enabled && saved.stopLossPercent > 0,
+        stopLossPercent: saved.stopLossPercent || DEFAULTS.stopLossPercent,
+        enableTakeProfit: saved.enabled && saved.takeProfitPercent > 0,
+        takeProfitPercent: saved.takeProfitPercent || DEFAULTS.takeProfitPercent,
+        trailingStop: saved.enabled && saved.trailingStop,
+        trailingPercent: saved.trailingStopPercent || DEFAULTS.trailingPercent,
+      });
+    }).catch(() => {
+      if (!current) return;
+      setLoadFailed(true);
+      setConfig(DEFAULTS);
+    });
+    return () => { current = false; };
+  }, [symbol]);
 
   const handleSave = async () => {
-    if (config.enableStopLoss && config.enableTakeProfit) {
-      if (config.stopLossPrice >= config.takeProfitPrice) {
-        error('Stop-loss must be lower than take-profit');
-        return;
-      }
+    // An empty field is NaN: it must not be saved as "off".
+    if (config.enableStopLoss && !(config.stopLossPercent > 0 && config.stopLossPercent < 100)) {
+      error('Stop-loss must be more than 0% and less than 100%');
+      return;
+    }
+    if (config.enableTakeProfit && !(config.takeProfitPercent > 0)) {
+      error('Take-profit must be more than 0%');
+      return;
+    }
+    if (config.trailingStop && !(config.trailingPercent > 0 && config.trailingPercent < 100)) {
+      error('Trailing stop must be more than 0% and less than 100%');
+      return;
     }
 
     setIsSaving(true);
@@ -98,16 +76,14 @@ export default function StopLossTakeProfit({
         symbol,
         stopLossPercent: config.enableStopLoss ? config.stopLossPercent : 0,
         takeProfitPercent: config.enableTakeProfit ? config.takeProfitPercent : 0,
-        stopLossPrice: config.stopLossPrice,
-        takeProfitPrice: config.takeProfitPrice,
         trailingStop: config.trailingStop,
-        trailingStopPercent: config.trailingPercent,
-        enabled: config.enableStopLoss || config.enableTakeProfit,
+        trailingStopPercent: config.trailingStop ? config.trailingPercent : 0,
+        enabled: config.enableStopLoss || config.enableTakeProfit || config.trailingStop,
       });
-      onConfigChange?.(config);
+      setLoadFailed(false);
       success('Risk management settings saved');
     } catch {
-      error('Failed to save — backend unavailable');
+      error('The save was not confirmed. Reload the page to see which settings are in force.');
     } finally {
       setIsSaving(false);
     }
@@ -153,30 +129,15 @@ export default function StopLossTakeProfit({
                 </label>
                 <input
                   type="number"
-                  value={config.stopLossPercent}
+                  value={Number.isNaN(config.stopLossPercent) ? '' : config.stopLossPercent}
                   onChange={(e) =>
-                    handleStopLossPercentChange(parseFloat(e.target.value))
+                    setConfig((prev) => ({ ...prev, stopLossPercent: parseFloat(e.target.value) }))
                   }
                   className="w-full px-3 py-2 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
                   step="0.1"
                   min="0.1"
                   max="50"
                 />
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-600 dark:text-gray-400">
-                  Stop-Loss Price:
-                </span>
-                <span className="font-bold text-red-600">
-                  ${config.stopLossPrice.toFixed(2)}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400">
-                <AlertTriangle className="w-3 h-3" />
-                <span>
-                  Max loss: {(config.stopLossPercent * entryPrice).toFixed(2)} per
-                  unit
-                </span>
               </div>
             </div>
           )}
@@ -208,30 +169,15 @@ export default function StopLossTakeProfit({
                 </label>
                 <input
                   type="number"
-                  value={config.takeProfitPercent}
+                  value={Number.isNaN(config.takeProfitPercent) ? '' : config.takeProfitPercent}
                   onChange={(e) =>
-                    handleTakeProfitPercentChange(parseFloat(e.target.value))
+                    setConfig((prev) => ({ ...prev, takeProfitPercent: parseFloat(e.target.value) }))
                   }
                   className="w-full px-3 py-2 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
                   step="0.1"
                   min="0.1"
                   max="200"
                 />
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-600 dark:text-gray-400">
-                  Take-Profit Price:
-                </span>
-                <span className="font-bold text-green-600">
-                  ${config.takeProfitPrice.toFixed(2)}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-green-600">
-                <TrendingUp className="w-3 h-3" />
-                <span>
-                  Potential profit:{' '}
-                  {(config.takeProfitPercent * entryPrice).toFixed(2)} per unit
-                </span>
               </div>
             </div>
           )}
@@ -286,7 +232,7 @@ export default function StopLossTakeProfit({
               </label>
               <input
                 type="number"
-                value={config.trailingPercent}
+                value={Number.isNaN(config.trailingPercent) ? '' : config.trailingPercent}
                 onChange={(e) =>
                   setConfig((prev) => ({
                     ...prev,
@@ -304,6 +250,28 @@ export default function StopLossTakeProfit({
             </div>
           )}
         </div>
+
+        <div className="space-y-1 text-xs text-gray-600 dark:text-gray-400">
+          <p>
+            Applies to {symbol} in Grid and Auto mode, from the average price the bot bought at. When a level is hit, the
+            bot sells everything it bought in this run at the market price. After a stop, the grid buys nothing more until
+            you stop and start the bot.
+          </p>
+          <p>It works only while the bot is running, and does not cover coins bought before the last start.</p>
+        </div>
+
+        {botMode === 'SIGNAL' && (
+          <p role="status" className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+            <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
+            Signal mode does not track positions, so these settings are not used in it.
+          </p>
+        )}
+        {loadFailed && (
+          <p role="alert" className="flex items-start gap-2 text-xs text-red-700 dark:text-red-400">
+            <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
+            The saved settings could not be loaded. What is shown here may not be what the bot uses.
+          </p>
+        )}
 
         {/* Save Button */}
         <Button fullWidth onClick={handleSave} size="sm" disabled={isSaving}>

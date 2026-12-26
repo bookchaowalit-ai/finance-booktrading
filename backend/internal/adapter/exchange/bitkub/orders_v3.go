@@ -107,6 +107,8 @@ type OrderState struct {
 	Status string
 	// ExecutedBase is the filled quantity in the base asset.
 	ExecutedBase float64
+	// AvgPrice is the average rate of a buy's fills, 0 when not known.
+	AvgPrice float64
 }
 
 type v3Envelope struct {
@@ -275,6 +277,23 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 			if h.Rate > 0 {
 				st.ExecutedBase += float64(h.Amount / h.Rate)
 			}
+		}
+	}
+	if st.Side == "buy" {
+		// A bid's fills are THB amounts, each at its own rate.
+		var quote, base float64
+		for _, h := range r.History {
+			if h.Rate > 0 {
+				quote += float64(h.Amount)
+				base += float64(h.Amount / h.Rate)
+			}
+		}
+		// Quantity and price must come from the same fills, and only when
+		// those cover everything filled (a limit order can fill below its
+		// rate, which gives more base than filled/rate).
+		if base > 0 && quote >= float64(r.Filled)*(1-1e-6) {
+			st.ExecutedBase = base
+			st.AvgPrice = quote / base
 		}
 	}
 	return st, nil

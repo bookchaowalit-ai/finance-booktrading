@@ -166,6 +166,8 @@ func main() {
 
 	// Wire exchange manager to bot service for multi-exchange grid trading
 	botService.SetExchangeManager(exchangeManager)
+	sltpRepo := repositoryadapter.NewPostgresSLTPRepository(db.Pool)
+	botService.SetExitRules(sltpRepo)
 
 	portfolioService := service.NewPortfolioService(portfolioRepo)
 	tradeHistoryService := service.NewTradeHistoryService(tradeHistoryRepo)
@@ -385,7 +387,7 @@ func main() {
 	notificationHandler := httpadapter.NewNotificationHandler(db.Pool)
 	performanceHandler := httpadapter.NewPerformanceHandler(tradeHistoryService)
 	journalHandler := httpadapter.NewJournalHandler(db.Pool)
-	sltpHandler := httpadapter.NewSLTPHandler()
+	sltpHandler := httpadapter.NewSLTPHandler(sltpRepo)
 
 	// Initialize Finance handler
 	financeHandler := httpadapter.NewFinanceHandler(

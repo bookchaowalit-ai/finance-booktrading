@@ -130,6 +130,16 @@ async function apiFetch(
   throw lastError || new Error('Request failed after retries');
 }
 
+/** Stop-loss / take-profit rule for one symbol, in percent (0 = off). */
+export interface SLTPRule {
+  symbol: string;
+  stopLossPercent: number;
+  takeProfitPercent: number;
+  trailingStop: boolean;
+  trailingStopPercent: number;
+  enabled: boolean;
+}
+
 // ── API Client ─────────────────────────────────────────────────────────────────
 
 export const api = {
@@ -381,24 +391,22 @@ export const api = {
 
   // ── Stop Loss / Take Profit ────────────────────────────────────────────────
 
-  async getSLTP(symbol: string) {
-    try {
-      const response = await apiFetch(`${API_BASE_URL}/api/trading/slt/${symbol}`, {
-        headers: authHeaders(),
-      });
-      if (!response.ok) return null;
-      return response.json();
-    } catch {
-      return null;
+  /** The saved exit rule of the signed-in user. Throws when it cannot be read: "off" must never be a guess. */
+  async getSLTP(symbol: string): Promise<SLTPRule> {
+    const response = await apiFetch(`${API_BASE_URL}/api/sltp/${encodeURIComponent(symbol)}`, {
+      headers: authHeaders(),
+    });
+    if (!response.ok) {
+      throw new Error('Failed to load SL/TP');
     }
+    return response.json();
   },
 
-  async setSLTP(config: { symbol: string; [key: string]: any }): Promise<void> {
-    const { symbol, ...restConfig } = config;
-    const response = await apiFetch(`${API_BASE_URL}/api/trading/slt/${symbol}`, {
+  async setSLTP(rule: SLTPRule): Promise<void> {
+    const response = await apiFetch(`${API_BASE_URL}/api/sltp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify(restConfig),
+      body: JSON.stringify(rule),
     });
     if (!response.ok) {
       throw new Error('Failed to set SL/TP');

@@ -370,7 +370,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		case model.OrderStatusRejected:
 			status = "REJECTED"
 		}
-		return &OrderReport{ClientOrderID: clientOrderID, Status: status, ExecutedQty: placed.Quantity}, nil
+		return &OrderReport{ClientOrderID: clientOrderID, Status: status, ExecutedQty: placed.Quantity, AvgPrice: placed.Price}, nil
 	case config.ExchangeBinanceTH:
 		if thAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")

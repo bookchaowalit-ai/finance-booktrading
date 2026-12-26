@@ -68,11 +68,23 @@ type OrderReport struct {
 	// CANCELED, EXPIRED, REJECTED, ...
 	Status      string
 	ExecutedQty float64
+	// AvgPrice is the average price of the executed quantity, 0 when the
+	// exchange did not say.
+	AvgPrice float64
 }
 
 func reportFromOrder(o *Order) *OrderReport {
 	qty, _ := strconv.ParseFloat(o.ExecutedQty, 64)
-	return &OrderReport{ClientOrderID: o.ClientOrderID, OrderID: o.OrderID, Status: o.Status, ExecutedQty: qty}
+	return &OrderReport{ClientOrderID: o.ClientOrderID, OrderID: o.OrderID, Status: o.Status, ExecutedQty: qty, AvgPrice: avgFillPrice(o.CumQuote, qty)}
+}
+
+// avgFillPrice is Binance's cumulative quote quantity over the executed one.
+func avgFillPrice(cumQuote string, executed float64) float64 {
+	quote, _ := strconv.ParseFloat(cumQuote, 64)
+	if quote <= 0 || executed <= 0 {
+		return 0
+	}
+	return quote / executed
 }
 
 // classifyOrderResponse turns a Binance-style order submission response into

@@ -1239,7 +1239,7 @@ export default function TradingPage() {
         {activeTab === 'risk' && (
           <div className="h-full overflow-y-auto p-4">
             <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <StopLossTakeProfit symbol={gridConfig.symbol} entryPrice={gridConfig.lowerPrice} />
+              <StopLossTakeProfit symbol={botMode === 'GRID' ? gridConfig.symbol : signalConfig.symbol} botMode={botMode} />
               <PositionSizingCalculator
                 accountBalance={gridConfig.investmentAmount}
                 entryPrice={gridConfig.lowerPrice}
