@@ -62,6 +62,8 @@ const (
 type gridOrderReport struct {
 	state       gridOrderState
 	executedQty float64
+	// avgPrice is the average fill price, 0 when the exchange did not say.
+	avgPrice float64
 	// provider is the exchange place sent the order to, also set with an
 	// unknown-outcome error; "" means the current provider.
 	provider string
@@ -107,6 +109,31 @@ type gridPendingOrder struct {
 	// of the position may stay unsold and still count as closed.
 	exit bool
 	dust float64
+	// executedQty and avgPrice are the latest the exchange reported.
+	executedQty float64
+	avgPrice    float64
+	// stopReason is the exit rule that triggered on a partly filled auto buy.
+	stopReason string
+	peak       float64
+}
+
+// note keeps what a report says about the fill so far.
+func (o *gridPendingOrder) note(report gridOrderReport) {
+	if report.executedQty > 0 {
+		o.executedQty = report.executedQty
+	}
+	if report.avgPrice > 0 {
+		o.avgPrice = report.avgPrice
+	}
+}
+
+// fillPrice is what the fill really cost, or the submitted price when the
+// exchange did not say.
+func (o *gridPendingOrder) fillPrice() float64 {
+	if o.avgPrice > 0 {
+		return o.avgPrice
+	}
+	return o.price
 }
 
 // placePrice is the price to submit with; 0 makes it a MARKET order.
@@ -143,10 +170,25 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 	s.watchExit(grid.symbol, book, currentPrice)
 	if book.pending != nil {
 		book.pending.cancelNow = book.exiting != "" && !book.pending.exit
-		return s.reconcileGridOrder(ctx, grid, book, ex)
+		filled := s.reconcileGridOrder(ctx, grid, book, ex)
+		// The lookup may have just reported a (partial) fill.
+		s.watchExit(grid.symbol, book, currentPrice)
+		return filled
 	}
 	if side, handled := s.gridExitStep(ctx, grid, book, currentPrice, ex); handled {
 		return side
+	}
+	// Inventory stays on the exchange it was bought on. Trading on another one
+	// would mix the two, and an exit would then sell the wrong coins.
+	if book.position > positionEpsilon && book.provider != "" && book.provider != ex.currentProvider() {
+		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+			Timestamp: time.Now(),
+			Activity:  "WAITING",
+			Symbol:    grid.symbol,
+			Message:   fmt.Sprintf("Position is held on %s; the grid waits until that exchange is selected again (exit rules still apply)", book.provider),
+			Level:     "warning",
+		})
+		return ""
 	}
 
 	symbol := grid.symbol
@@ -317,6 +359,7 @@ func (s *BotServiceImpl) cancelStaleGridOrder(ctx context.Context, grid gridPara
 // applyGridReport applies one order report to the book and clears or keeps
 // the pending order.
 func (s *BotServiceImpl) applyGridReport(grid gridParams, book *gridBook, order *gridPendingOrder, report gridOrderReport) string {
+	order.note(report)
 	switch report.state {
 	case gridOrderFilled:
 		book.pending = nil
@@ -379,21 +422,22 @@ func (s *BotServiceImpl) recordGridFill(grid gridParams, book *gridBook, order *
 	} else {
 		book.record(order.side, order.level, qty)
 		if order.side == "BUY" {
-			book.addCost(qty, order.price, order.provider)
+			book.addCost(qty, order.fillPrice(), order.provider)
 		}
 	}
-	logger.Info("Grid "+order.side+" executed", "symbol", grid.symbol, "price", order.price, "qty", qty, "position", book.position)
+	price := order.fillPrice()
+	logger.Info("Grid "+order.side+" executed", "symbol", grid.symbol, "price", price, "qty", qty, "position", book.position)
 
 	s.broadcaster.BroadcastTradeNotification(&model.TradeNotification{
 		ID:        fmt.Sprintf("trade_%d", time.Now().UnixMilli()),
 		Symbol:    model.TradeSymbol(grid.symbol),
 		Side:      model.OrderSide(order.side),
 		Quantity:  qty,
-		Price:     order.price,
-		Total:     qty * order.price,
+		Price:     price,
+		Total:     qty * price,
 		Type:      "GRID_" + order.side,
 		Timestamp: time.Now(),
-		Message:   fmt.Sprintf("Grid %s %.4f @ %.2f (position %.8f)", order.side, qty, order.price, book.position),
+		Message:   fmt.Sprintf("Grid %s %.4f @ %.2f (position %.8f)", order.side, qty, price, book.position),
 	})
 
 	s.runningMu.Lock()
@@ -444,7 +488,7 @@ func lookupOnProvider(ctx context.Context, p providerOrders, provider, symbol, c
 	if err != nil {
 		return gridOrderReport{}, err
 	}
-	return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty}, nil
+	return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty, avgPrice: report.AvgPrice}, nil
 }
 
 func cancelOnProvider(ctx context.Context, p providerOrders, provider, symbol, clientOrderID string, submittedAt time.Time) error {
@@ -482,7 +526,7 @@ func placeOnPinnedProvider(ctx context.Context, p providerPlacer, record func(st
 	pinned := gridOrderReport{provider: string(provider)}
 	report, err := p.PlaceOrderWithClientIDOn(ctx, provider, symbol, side, quantity, price, clientOrderID)
 	if err == nil {
-		return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty, provider: pinned.provider}, nil
+		return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty, avgPrice: report.AvgPrice, provider: pinned.provider}, nil
 	}
 	if !errors.Is(err, exchange.ErrReconcileUnsupported) {
 		return pinned, err

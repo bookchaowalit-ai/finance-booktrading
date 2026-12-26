@@ -1217,25 +1217,29 @@ func (s *BotServiceImpl) handleAutoSignal(ctx context.Context, orders *signalOrd
 
 func (s *BotServiceImpl) checkStopLossTakeProfit(ctx context.Context, orders *signalOrderBook, cfg input.SignalConfig) {
 	s.runningMu.RLock()
-	positions := make(map[string]positionInfo)
-	for k, v := range s.positions {
-		positions[k] = *v
-	}
 	isRunning := s.isRunning
 	manager := s.exchangeManager
 	client := s.tradingClient
 	s.runningMu.RUnlock()
 
-	if !isRunning || len(positions) == 0 {
+	if !isRunning {
 		return
 	}
+	s.reconcileAutoOrders(ctx, orders, cfg, manager, client)
+
+	s.runningMu.RLock()
+	positions := make(map[string]positionInfo)
+	for k, v := range s.positions {
+		positions[k] = *v
+	}
+	s.runningMu.RUnlock()
 
 	for symbol, pos := range positions {
 		if pos.entryPrice <= 0 {
 			continue // cannot compute PnL against a zero/negative entry
 		}
 		rule := s.autoExitRule(ctx, orders, symbol, cfg.StopLossPct, cfg.TakeProfitPct)
-		price, err := fetchPrice(ctx, manager, client, symbol)
+		price, err := fetchPriceOn(ctx, manager, client, pos.provider, symbol)
 		if err != nil {
 			logger.Warn("Stop-loss check without a price", "symbol", symbol, "error", err)
 			continue
@@ -1294,7 +1298,12 @@ func (s *BotServiceImpl) executeSignalTrade(ctx context.Context, orders *signalO
 		return false
 	}
 
-	currentPrice, err := fetchPrice(ctx, manager, client, symbol)
+	// An auto SELL goes to the exchange the position is on, so price it there.
+	provider := ""
+	if side == "SELL" {
+		provider = s.positionProvider(symbol)
+	}
+	currentPrice, err := fetchPriceOn(ctx, manager, client, provider, symbol)
 	if err != nil {
 		logger.Info("Error getting ticker for signal trade", "error", err)
 		return false
@@ -1502,7 +1511,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	}
 
 	s.refreshExitRule(ctx, grid.symbol, book)
-	currentPrice, err := fetchPrice(ctx, manager, client, grid.symbol)
+	currentPrice, err := fetchPriceOn(ctx, manager, client, book.holdingProvider(), grid.symbol)
 	if err != nil {
 		logger.Info("Error getting ticker", "error", err)
 		return

@@ -6,8 +6,11 @@ import (
 	"math"
 	"time"
 
+	"trading-bot-system/backend/internal/adapter/exchange"
+	"trading-bot-system/backend/internal/adapter/exchange/bitkub"
 	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/domain/model"
+	"trading-bot-system/backend/internal/domain/port/input"
 	"trading-bot-system/backend/internal/domain/repository"
 	"trading-bot-system/backend/internal/logger"
 )
@@ -136,16 +139,105 @@ func (s *BotServiceImpl) refreshExitRule(ctx context.Context, symbol string, boo
 
 // watchExit updates the highest price and latches an exit when a rule triggers.
 func (s *BotServiceImpl) watchExit(symbol string, book *gridBook, price float64) {
-	if book.position <= positionEpsilon || price <= 0 {
+	quantity, cost := book.held()
+	if quantity <= positionEpsilon || price <= 0 {
 		return
 	}
 	book.peak = math.Max(book.peak, price)
 	if book.exiting != "" {
 		return
 	}
-	entry := book.cost / book.position
+	entry := cost / quantity
 	if reason := book.rule.ExitReason(entry, book.peak, price); reason != "" {
 		book.exiting = reason
+		s.reportExit(symbol, reason, entry, price)
+	}
+}
+
+// held is what was bought so far and its cost, including the filled part of a
+// buy that is still open.
+func (b *gridBook) held() (quantity, cost float64) {
+	quantity, cost = b.position, b.cost
+	if p := b.pending; p != nil && p.side == "BUY" && p.executedQty > 0 {
+		quantity += p.executedQty
+		cost += p.executedQty * p.fillPrice()
+	}
+	return quantity, cost
+}
+
+// holdingProvider is the exchange whose price matters for the exit rule: the
+// one the coins are on, or "" for the selected one.
+func (b *gridBook) holdingProvider() string {
+	if b.position > positionEpsilon {
+		return b.provider
+	}
+	if p := b.pending; p != nil && p.side == "BUY" {
+		return p.provider
+	}
+	return ""
+}
+
+// fetchPriceOn is fetchPrice on the named exchange ("" = the selected one).
+func fetchPriceOn(ctx context.Context, manager *exchange.ExchangeManager, client *bitkub.Client, provider, symbol string) (float64, error) {
+	if manager == nil || provider == "" {
+		return fetchPrice(ctx, manager, client, symbol)
+	}
+	ticker, err := manager.GetTickerOn(ctx, config.ExchangeProvider(provider), symbol)
+	if err != nil {
+		return 0, err
+	}
+	if ticker == nil || ticker.LastPrice <= 0 {
+		return 0, fmt.Errorf("no valid price for %s on %s", symbol, provider)
+	}
+	return ticker.LastPrice, nil
+}
+
+// positionProvider is the exchange an auto position was bought on.
+func (s *BotServiceImpl) positionProvider(symbol string) string {
+	s.runningMu.RLock()
+	defer s.runningMu.RUnlock()
+	if pos := s.positions[symbol]; s.botMode == model.BotModeAuto && pos != nil {
+		return pos.provider
+	}
+	return ""
+}
+
+// reconcileAutoOrders looks up every open auto order, so that a fill is
+// protected without waiting for another signal. A rule that triggers on a
+// partly filled buy cancels the rest; the exit follows once the order is final.
+func (s *BotServiceImpl) reconcileAutoOrders(ctx context.Context, orders *signalOrderBook, cfg input.SignalConfig, manager *exchange.ExchangeManager, client *bitkub.Client) {
+	for symbol, order := range orders.pending {
+		if ctx.Err() != nil {
+			return
+		}
+		ex := s.liveExchange(ctx, symbol, manager, client)
+		if _, final := s.reconcileSignalOrder(ctx, orders, symbol, order, ex); final {
+			continue
+		}
+		if order.side != "BUY" || order.executedQty <= 0 {
+			continue
+		}
+		if order.stopReason == "" {
+			price, err := fetchPriceOn(ctx, manager, client, order.provider, symbol)
+			if err != nil {
+				logger.Warn("Stop-loss check without a price", "symbol", symbol, "error", err)
+				continue
+			}
+			s.watchAutoPartialFill(symbol, order, s.autoExitRule(ctx, orders, symbol, cfg.StopLossPct, cfg.TakeProfitPct), price)
+		}
+		if order.stopReason != "" {
+			order.cancelNow = true
+			s.cancelStaleSignalOrder(ctx, orders, symbol, order, ex)
+		}
+	}
+}
+
+// watchAutoPartialFill latches an exit on the filled part of an open buy.
+func (s *BotServiceImpl) watchAutoPartialFill(symbol string, order *gridPendingOrder, rule model.StopLossTakeProfit, price float64) {
+	entry := order.fillPrice()
+	order.peak = math.Max(math.Max(order.peak, entry), price)
+	if reason := rule.ExitReason(entry, order.peak, price); reason != "" {
+		order.stopReason = reason
 		s.reportExit(symbol, reason, entry, price)
 	}
 }
