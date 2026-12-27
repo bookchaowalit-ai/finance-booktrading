@@ -4,7 +4,7 @@ Analyzes prices, volumes, spreads, and orderbook depth to find mispricings.
 """
 import logging
 from typing import List, Optional, Dict, Any
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import statistics
 
 from app.polymarket.models import (
@@ -39,7 +39,7 @@ class PolymarketAnalyzer:
         """Fetch fresh market data from Polymarket."""
         events = await self.client.get_events(limit=limit, active=True, closed=False)
         self._cached_events = events
-        self._last_fetch = datetime.utcnow()
+        self._last_fetch = datetime.now(timezone.utc).replace(tzinfo=None)
         logger.info(f"Refreshed {len(events)} Polymarket events")
         return events
 
