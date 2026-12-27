@@ -11,6 +11,7 @@ import AssetsPage from '@/app/[lang]/dashboard/finance/assets/page';
 import BudgetsPage from '@/app/[lang]/dashboard/finance/budgets/page';
 import DiaryPage from '@/app/[lang]/dashboard/finance/diary/page';
 import GoalsPage from '@/app/[lang]/dashboard/finance/goals/page';
+import { api } from '@/services/api';
 import { financeApi } from '@/services/financeApi';
 
 const pages = { accounts: AccountsPage, assets: AssetsPage, budgets: BudgetsPage, diary: DiaryPage, goals: GoalsPage };
@@ -68,5 +69,24 @@ describe('finance pages keep what is entered on the server', () => {
     expect(await financeApi.getDashboard()).toEqual({ netWorth: 5, spendingByCategory: [{ categoryName: 'Food' }] });
     await financeApi.createAccount({ name: 'A', type: 'cash', currency: 'THB', balance: 1, includeInNetWorth: true });
     expect(calls.at(-1)?.body).toEqual({ name: 'A', type: 'cash', currency: 'THB', balance: 1, include_in_net_worth: true });
+  });
+});
+
+describe('calls to the API', () => {
+  // A 401 signs the user out, so a call that forgets the session does too.
+  it('carry the session even when the caller names no headers', async () => {
+    localStorage.setItem('auth_token', 'signed-in');
+    const sent: Array<{ url: string; headers: Headers }> = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      sent.push({ url: String(url), headers: new Headers(init?.headers) });
+      return answer([]);
+    });
+    await Promise.all([api.getPaperPortfolio(), api.getPaperOpenOrders(), api.getPaperHistory(), api.getPriceAlerts(), api.getNotifications()]);
+    localStorage.removeItem('auth_token');
+    expect(sent).toHaveLength(5);
+    for (const { url, headers } of sent) {
+      expect(headers.get('authorization'), url).toBe('Bearer signed-in');
+      expect(headers.get('content-type'), url).toBe('application/json');
+    }
   });
 });

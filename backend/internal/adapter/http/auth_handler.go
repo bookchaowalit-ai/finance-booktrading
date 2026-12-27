@@ -363,11 +363,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.mu.Lock()
-	if err := h.sessions.SetSession(r.Context(), token, found.ID, sessionTTL); err != nil {
-		logger.Error("Failed to set session", "error", err)
-		// Continue anyway - token is still valid, just won't be tracked in session store
-	}
+	err = h.sessions.SetSession(r.Context(), token, found.ID, sessionTTL)
 	h.mu.Unlock()
+	if err != nil {
+		// Every request looks the token up in the store: one that is not there is refused.
+		logger.Error("Failed to set session", "error", err)
+		http.Error(w, "Sign-in is not available right now", http.StatusServiceUnavailable)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(LoginResponse{
@@ -585,6 +588,8 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.sessions.SetSession(r.Context(), token, newUser.ID, sessionTTL); err != nil {
 		logger.Error("Failed to set session", "error", err)
+		http.Error(w, "The account was created, but sign-in is not available right now", http.StatusServiceUnavailable)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

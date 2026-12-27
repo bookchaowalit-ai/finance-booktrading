@@ -45,10 +45,10 @@ async function fetchWithTimeout(url: string, options: FetchOptions = {}): Promis
   }
 
   try {
-    const response = await fetch(url, {
-      ...fetchOptions,
-      signal: controller.signal,
-    });
+    // Every call carries the session: one 401 signs the user out (see apiFetch).
+    const headers = new Headers(authHeaders());
+    new Headers(fetchOptions.headers).forEach((value, name) => headers.set(name, value));
+    const response = await fetch(url, { ...fetchOptions, headers, signal: controller.signal });
     return response;
   } finally {
     clearTimeout(timeoutId);

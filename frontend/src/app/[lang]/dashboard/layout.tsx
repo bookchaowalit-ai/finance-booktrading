@@ -151,12 +151,12 @@ export default function DashboardLayout({
 
           {/* Main Content */}
           <main
-            className={`min-h-screen transition-all duration-300 ${isSidebarCollapsed ? 'ml-20' : 'ml-72'
+            className={`min-h-screen transition-all duration-300 ${isSidebarCollapsed ? 'lg:ml-20' : 'lg:ml-72'
               }`}
           >
             {/* Top Navigation */}
             <nav className="sticky top-0 z-40 border-b border-gray-200/80 bg-white/90 backdrop-blur dark:border-gray-800 dark:bg-gray-950/85">
-              <div className="flex h-14 items-center justify-between px-5">
+              <div className="flex h-14 items-center justify-between px-3 sm:px-5">
                 {/* Mobile menu button */}
                 <button
                   onClick={() => setIsMobileSidebarOpen(true)}
@@ -178,7 +178,7 @@ export default function DashboardLayout({
 
                 <div className="flex-1"></div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1 sm:gap-3">
                   {/* WebSocket Status */}
                   <WSStatusIndicator />
 
@@ -187,7 +187,7 @@ export default function DashboardLayout({
 
                   {/* Language Switcher */}
                   <div className="flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-gray-500" />
+                    <Globe className="hidden w-4 h-4 text-gray-500 sm:block" />
                     <Dropdown
                       options={[
                         { value: 'en', label: '🇬🇧 English' },
@@ -200,7 +200,9 @@ export default function DashboardLayout({
                   </div>
 
                   {/* Command Palette Trigger */}
-                  <KeyboardShortcutsHelp />
+                  <div className="hidden sm:block">
+                    <KeyboardShortcutsHelp />
+                  </div>
                   <button
                     onClick={() => setIsCommandPaletteOpen(true)}
                     className="hidden items-center gap-2 rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 sm:flex"
@@ -227,8 +229,8 @@ export default function DashboardLayout({
                   </button>
 
                   {/* User Profile */}
-                  <div className="flex items-center gap-3 pl-3 border-l border-gray-200 dark:border-gray-800">
-                    <div className="w-8 h-8 bg-gray-900 dark:bg-white rounded-full flex items-center justify-center text-white dark:text-gray-900 font-semibold">
+                  <div className="flex items-center gap-3 pl-2 border-l border-gray-200 dark:border-gray-800 sm:pl-3">
+                    <div className="hidden w-8 h-8 bg-gray-900 dark:bg-white rounded-full items-center sm:flex justify-center text-white dark:text-gray-900 font-semibold">
                       U
                     </div>
                     <button

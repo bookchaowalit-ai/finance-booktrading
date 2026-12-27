@@ -228,7 +228,7 @@ export default function DexLiquidity({ loadedWallet }: DexLiquidityProps) {
                   const val = e.target.value;
                   if (val === '' || /^\d*\.?\d*$/.test(val)) setAddAmount0(val);
                 }}
-                className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="min-w-0 flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
               />
             </div>
             <div className="flex gap-2">
@@ -254,7 +254,7 @@ export default function DexLiquidity({ loadedWallet }: DexLiquidityProps) {
                   const val = e.target.value;
                   if (val === '' || /^\d*\.?\d*$/.test(val)) setAddAmount1(val);
                 }}
-                className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+                className="min-w-0 flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
               />
             </div>
             <Button
