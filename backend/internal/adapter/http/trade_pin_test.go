@@ -36,7 +36,7 @@ func TestTradeRequestsGoToTheNamedExchange(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.GetOpenOrders(rec, httptest.NewRequest(http.MethodGet, "/api/trade/open-orders?symbol=BTCUSDT&exchange=binance", nil))
-	if !strings.Contains(errorOf(t, rec), "Binance open orders") {
+	if !strings.Contains(errorOf(t, rec), "Binance executor") {
 		t.Fatalf("open orders went elsewhere: %d %s", rec.Code, rec.Body)
 	}
 

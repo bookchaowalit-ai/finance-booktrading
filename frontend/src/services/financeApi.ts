@@ -27,6 +27,7 @@ import {
   AssetAllocationResult,
 } from '@/types/finance';
 
+import { toCamel, toSnake } from './fieldNames';
 import { errorMessageFromResponse } from './forbidden';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
@@ -42,7 +43,8 @@ async function handleResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
     throw new Error(await errorMessageFromResponse(response, `HTTP ${response.status}`));
   }
-  return response.json();
+  // An empty list arrives as null.
+  return (toCamel(await response.json()) ?? []) as T;
 }
 
 export const financeApi = {
@@ -72,7 +74,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/accounts`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceAccount>(response);
   },
@@ -81,7 +83,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/accounts/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceAccount>(response);
   },
@@ -120,7 +122,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/transactions`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceTransaction>(response);
   },
@@ -129,7 +131,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/transactions/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceTransaction>(response);
   },
@@ -158,7 +160,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/categories`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceCategory>(response);
   },
@@ -178,7 +180,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/budgets`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceBudget>(response);
   },
@@ -187,7 +189,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/budgets/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceBudget>(response);
   },
@@ -215,7 +217,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/goals`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceGoal>(response);
   },
@@ -224,7 +226,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/goals/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceGoal>(response);
   },
@@ -233,7 +235,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/goals/${id}/add`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({ amount }),
+      body: JSON.stringify(toSnake({ amount })),
     });
     return handleResponse<FinanceGoal>(response);
   },
@@ -261,7 +263,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/assets`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceAsset>(response);
   },
@@ -270,7 +272,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/assets/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceAsset>(response);
   },
@@ -298,7 +300,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/liabilities`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceLiability>(response);
   },
@@ -307,7 +309,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/liabilities/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceLiability>(response);
   },
@@ -316,7 +318,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/liabilities/${id}/payment`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({ amount }),
+      body: JSON.stringify(toSnake({ amount })),
     });
     return handleResponse<FinanceLiability>(response);
   },
@@ -351,7 +353,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/subscriptions`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceSubscription>(response);
   },
@@ -360,7 +362,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/subscriptions/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceSubscription>(response);
   },
@@ -399,7 +401,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/diary`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceDiaryEntry>(response);
   },
@@ -408,7 +410,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/diary/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<FinanceDiaryEntry>(response);
   },
@@ -455,7 +457,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/compound-interest`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<CompoundInterestResult>(response);
   },
@@ -464,7 +466,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/loan`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<LoanCalculatorResult>(response);
   },
@@ -478,7 +480,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/savings-goal`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<{ monthsToGoal: number; yearsToGoal: number }>(response);
   },
@@ -490,7 +492,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/roi`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<{ roi: number }>(response);
   },
@@ -502,7 +504,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/asset-allocation`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(data),
+      body: JSON.stringify(toSnake(data)),
     });
     return handleResponse<AssetAllocationResult>(response);
   },

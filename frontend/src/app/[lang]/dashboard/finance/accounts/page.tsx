@@ -12,29 +12,16 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import EmptyState from '@/components/EmptyState';
+import LoadFailed from '@/components/LoadFailed';
+import { financeApi } from '@/services/financeApi';
+import type { AccountType, FinanceAccount } from '@/types/finance';
 import {
   Plus, Edit2, Trash2, CreditCard, Wallet, Building2,
   PiggyBank, Banknote, TrendingUp, Landmark, DollarSign,
   X, Check
 } from 'lucide-react';
 
-// Simple types to avoid import issues
-interface AccountData {
-  id?: string;
-  name: string;
-  type: string;
-  institution?: string;
-  accountNumber?: string;
-  currency: string;
-  balance: number;
-  creditLimit?: number;
-  interestRate?: number;
-  color?: string;
-  includeInNetWorth: boolean;
-  notes?: string;
-  created_at?: string;
-  updated_at?: string;
-}
+type AccountData = FinanceAccount;
 
 const ACCOUNT_TYPES = [
   { value: 'checking', label: 'Checking', icon: <Banknote className="w-5 h-5" /> },
@@ -47,15 +34,6 @@ const ACCOUNT_TYPES = [
 ];
 
 const ACCOUNT_COLORS = ['#8B5CF6', '#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#6366F1', '#EC4899', '#14B8A6'];
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
-
-function authHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-  const base: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) base['Authorization'] = `Bearer ${token}`;
-  return base;
-}
 
 export default function AccountsPage() {
   const { t } = useTranslation();
@@ -91,19 +69,10 @@ export default function AccountsPage() {
   const loadAccounts = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/api/finance/accounts`, {
-        headers: authHeaders(),
-      });
-      if (!response.ok) {
-        // Endpoint may not exist yet - show empty state
-        setAccounts([]);
-        return;
-      }
-      const data = await response.json();
-      setAccounts(Array.isArray(data) ? data : []);
-    } catch (err) {
-      // API not available - show empty state
-      setAccounts([]);
+      setAccounts(await financeApi.getAccounts());
+      setHasError(false);
+    } catch {
+      setHasError(true);
     } finally {
       setLoading(false);
     }
@@ -151,25 +120,21 @@ export default function AccountsPage() {
       return;
     }
 
+    const values = {
+      ...formData,
+      type: formData.type as AccountType,
+      creditLimit: formData.type === 'credit_card' ? formData.creditLimit : undefined,
+      interestRate: formData.interestRate || undefined,
+    };
     try {
-      // For now, just store locally - backend endpoint may not exist
-      const newAccount: AccountData = {
-        id: editingAccount?.id || `acc_${Date.now()}`,
-        ...formData,
-        creditLimit: formData.type === 'credit_card' ? formData.creditLimit : undefined,
-        interestRate: formData.interestRate || undefined,
-      };
-
       if (editingAccount) {
-        // Update existing
-        setAccounts(accounts.map(a => a.id === editingAccount.id ? { ...a, ...formData } : a));
-        success('Account updated');
+        await financeApi.updateAccount(editingAccount.id, { ...editingAccount, ...values });
       } else {
-        // Add new
-        setAccounts([...accounts, newAccount]);
-        success('Account added');
+        await financeApi.createAccount(values);
       }
+      success(editingAccount ? 'Account updated' : 'Account added');
       setShowModal(false);
+      await loadAccounts();
     } catch (err: any) {
       showError(err.message || 'Failed to save account');
     }
@@ -178,8 +143,9 @@ export default function AccountsPage() {
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this account?')) return;
     try {
-      setAccounts(accounts.filter(a => a.id !== id));
+      await financeApi.deleteAccount(id);
       success('Account deleted');
+      await loadAccounts();
     } catch (err: any) {
       showError(err.message || 'Failed to delete account');
     }
@@ -219,6 +185,7 @@ export default function AccountsPage() {
 
   return (
     <div className="space-y-6">
+      {hasError && <LoadFailed onRetry={loadAccounts} />}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

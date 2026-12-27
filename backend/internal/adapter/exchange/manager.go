@@ -624,14 +624,19 @@ func (m *ExchangeManager) GetOpenOrdersOn(ctx context.Context, provider config.E
 
 	switch provider {
 	case config.ExchangeBinance:
-		return nil, fmt.Errorf("Binance open orders not yet implemented")
+		if m.binanceExecutor == nil {
+			return nil, fmt.Errorf("Binance executor not initialized")
+		}
+		return m.binanceExecutor.GetOpenOrders(ctx, symbol)
 	case config.ExchangeBinanceTH:
 		if m.binanceTHAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
 		}
 		return m.binanceTHAdapter.GetOpenOrders(ctx, symbol)
 	case config.ExchangeBitkub:
-		return nil, fmt.Errorf("Bitkub open orders not yet implemented")
+		// Bitkub order ids are not always numbers, and callers match orders by a
+		// numeric id: an id read as 0 would look like an order that is gone.
+		return nil, fmt.Errorf("open orders are not supported on Bitkub")
 	default:
 		return nil, fmt.Errorf("unsupported exchange: %s", provider)
 	}

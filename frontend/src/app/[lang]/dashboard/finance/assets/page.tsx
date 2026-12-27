@@ -10,25 +10,17 @@ import { useToast } from '@/components/ui/Toast';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
+import LoadFailed from '@/components/LoadFailed';
+import { dayToTime } from '@/services/fieldNames';
+import { financeApi } from '@/services/financeApi';
+import type { AssetType, FinanceAsset } from '@/types/finance';
 import {
   Plus, Edit2, Trash2, Home, Car, Gem, Briefcase, Building2,
   TrendingUp, TrendingDown, DollarSign, X, Check
 } from 'lucide-react';
 
 // Simple types
-interface AssetData {
-  id?: string;
-  name: string;
-  type: string;
-  description?: string;
-  purchasePrice: number;
-  currentValue: number;
-  currency: string;
-  purchaseDate?: string;
-  location?: string;
-  created_at?: string;
-  updated_at?: string;
-}
+type AssetData = FinanceAsset;
 
 const ASSET_TYPES = [
   { value: 'real_estate', label: 'Real Estate', icon: <Home className="w-5 h-5" />, color: '#8B5CF6' },
@@ -39,21 +31,13 @@ const ASSET_TYPES = [
   { value: 'other', label: 'Other', icon: <DollarSign className="w-5 h-5" />, color: '#6366F1' },
 ];
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
-
-function authHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-  const base: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) base['Authorization'] = `Bearer ${token}`;
-  return base;
-}
-
 export default function AssetsPage() {
   const { t } = useTranslation();
   const { success, error: showError, warning } = useToast();
 
   const [assets, setAssets] = useState<AssetData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState<AssetData | null>(null);
 
@@ -75,19 +59,10 @@ export default function AssetsPage() {
   const loadAssets = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/api/finance/assets`, {
-        headers: authHeaders(),
-      });
-      if (!response.ok) {
-        // Endpoint may not exist yet
-        setAssets([]);
-        return;
-      }
-      const data = await response.json();
-      setAssets(Array.isArray(data) ? data : []);
+      setAssets(await financeApi.getAssets());
+      setHasError(false);
     } catch {
-      // API not available
-      setAssets([]);
+      setHasError(true);
     } finally {
       setLoading(false);
     }
@@ -117,7 +92,7 @@ export default function AssetsPage() {
       purchasePrice: asset.purchasePrice || 0,
       currentValue: asset.currentValue || 0,
       currency: asset.currency || 'THB',
-      purchaseDate: asset.purchaseDate || '',
+      purchaseDate: asset.purchaseDate?.slice(0, 10) || '',
       location: asset.location || '',
     });
     setShowModal(true);
@@ -129,20 +104,16 @@ export default function AssetsPage() {
       return;
     }
 
+    const values = { ...formData, type: formData.type as AssetType, purchaseDate: dayToTime(formData.purchaseDate) };
     try {
-      const newAsset: AssetData = {
-        id: editingAsset?.id || `asset_${Date.now()}`,
-        ...formData,
-      };
-
       if (editingAsset) {
-        setAssets(assets.map(a => a.id === editingAsset.id ? { ...a, ...formData } : a));
-        success('Asset updated');
+        await financeApi.updateAsset(editingAsset.id, { ...editingAsset, ...values });
       } else {
-        setAssets([...assets, newAsset]);
-        success('Asset added');
+        await financeApi.createAsset({ ...values, isActive: true });
       }
+      success(editingAsset ? 'Asset updated' : 'Asset added');
       setShowModal(false);
+      await loadAssets();
     } catch (err: any) {
       showError(err.message || 'Failed to save asset');
     }
@@ -151,8 +122,9 @@ export default function AssetsPage() {
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this asset?')) return;
     try {
-      setAssets(assets.filter(a => a.id !== id));
+      await financeApi.deleteAsset(id);
       success('Asset deleted');
+      await loadAssets();
     } catch (err: any) {
       showError(err.message || 'Failed to delete asset');
     }
@@ -188,6 +160,7 @@ export default function AssetsPage() {
 
   return (
     <div className="space-y-6">
+      {hasError && <LoadFailed onRetry={loadAssets} />}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
