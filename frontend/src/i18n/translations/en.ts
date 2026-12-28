@@ -779,7 +779,7 @@ export const en = {
   'form.field-optional': 'Optional',
 
   // Brand
-  'brand.name': 'TradeBot Pro',
+  'brand.name': 'BookFinance',
   'brand.mode': 'AI Command Center',
   'brand.tagline': 'Capital Protection',
 

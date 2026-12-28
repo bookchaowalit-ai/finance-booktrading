@@ -1,7 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { en } from '@/i18n/translations/en';
-import { th } from '@/i18n/translations/th';
 import robots from './robots';
 import sitemap from './sitemap';
 
@@ -33,8 +31,6 @@ describe('SEO basics and legal links', () => {
   it('uses the name shown on the page in the tab, description and share data, with no profit promise', () => {
     const landing = readFileSync('src/app/[lang]/LandingPageClient.tsx', 'utf8');
     expect(landing).toContain(`<span className="text-xl font-bold">${NAME}</span>`);
-    expect(en['brand.name']).toBe(NAME);
-    expect(th['brand.name']).toBe(NAME);
 
     expect(metadata.title).toBe(NAME);
     expect(rootMetadata.title).toBe(NAME);

@@ -887,7 +887,7 @@ export const th = {
   'form.field-optional': 'ไม่บังคับ',
 
   // Brand
-  'brand.name': 'TradeBot Pro',
+  'brand.name': 'BookFinance',
   'brand.mode': 'ศูนย์บัญชาการ AI',
   'brand.tagline': 'ปกป้องเงินทุน',
 
