@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { fontClassName } from '@/lib/fonts';
 
 export const metadata = {
-  title: 'BookFinance: 404',
+  title: 'TradeBot Pro: 404',
 };
 
 export default function RootNotFound() {
