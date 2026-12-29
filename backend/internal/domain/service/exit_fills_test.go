@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"trading-bot-system/backend/internal/domain/model"
-	"trading-bot-system/backend/internal/domain/port/input"
+	"trading-bot-system/backend/internal/port/input"
 )
 
 func TestGridStopLossSeesAPartlyFilledBuy(t *testing.T) {

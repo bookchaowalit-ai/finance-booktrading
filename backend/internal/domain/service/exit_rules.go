@@ -10,9 +10,9 @@ import (
 	"trading-bot-system/backend/internal/adapter/exchange/bitkub"
 	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/domain/model"
-	"trading-bot-system/backend/internal/domain/port/input"
 	"trading-bot-system/backend/internal/domain/repository"
 	"trading-bot-system/backend/internal/logger"
+	"trading-bot-system/backend/internal/port/input"
 )
 
 // Stop-loss, take-profit and trailing-stop exits.
