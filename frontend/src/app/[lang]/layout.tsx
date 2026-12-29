@@ -2,7 +2,7 @@
  * Locale Layout - Dynamic [lang] route
  */
 import { notFound } from 'next/navigation';
-import { fontClassName } from '@/lib/fonts';
+import { fontClassName, inter, preloadFonts } from '@/lib/fonts';
 import '../globals.css';
 
 const supportedLocales = ['en', 'th'];
@@ -32,6 +32,7 @@ export default async function LocaleLayout({
   children,
   params,
 }: LocaleLayoutProps) {
+  preloadFonts(inter);
   const { lang } = await params;
 
   if (!supportedLocales.includes(lang)) {
