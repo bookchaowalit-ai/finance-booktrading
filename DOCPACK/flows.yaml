@@ -29,6 +29,7 @@ modules:
     - อีเมลถูกแปลงเป็นตัวเล็ก
     - หน้าเว็บตัดคำขอที่ 10 วินาที
     - 'ฟังก์ชัน Go: Login (ใน auth_handler.go)'
+    - 'การทดสอบ Go: TestSameIPBruteForceLocks, TestLoginUnknownEmailParity (ใน backend/internal/adapter/http/login_lockout_test.go)'
     rules: []
     data:
     - users (อ่าน)
@@ -38,9 +39,7 @@ modules:
     - POST /api/auth/login
     code:
     - backend/internal/adapter/http/auth_handler.go::AuthHandler
-    tests:
-    - backend/internal/adapter/http/login_lockout_test.go::func TestSameIPBruteForceLocks(
-    - backend/internal/adapter/http/login_lockout_test.go::func TestLoginUnknownEmailParity(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-002
     name: สมัครบัญชีใหม่
@@ -64,6 +63,7 @@ modules:
     - 'ไม่ตั้งค่า: production ปิด, โหมดอื่นเปิด'
     - ค่าที่อ่านไม่ได้ถือว่าปิด
     - 'ฟังก์ชัน Go: Register, SetRegistrationPolicy (ใน auth_handler.go)'
+    - 'การทดสอบ Go: TestRegisterClosedByDefaultInProduction, TestRegisterInviteCode (ใน backend/internal/adapter/http/registration_test.go)'
     rules: []
     data:
     - users (เขียน)
@@ -74,8 +74,6 @@ modules:
     code:
     - backend/internal/adapter/http/auth_handler.go::AuthHandler
     tests:
-    - backend/internal/adapter/http/registration_test.go::func TestRegisterClosedByDefaultInProduction(
-    - backend/internal/adapter/http/registration_test.go::func TestRegisterInviteCode(
     - frontend/src/components/LoginModal.test.tsx::hides sign-up when registration is closed
     status: ใช้งานในโค้ด
   - id: FL-003
@@ -91,6 +89,7 @@ modules:
     exceptions: []
     details:
     - 'ฟังก์ชัน Go: Logout (ใน auth_handler.go)'
+    - 'การทดสอบ Go: TestMemorySessionLifecycle (ใน backend/internal/adapter/http/auth_boundary_test.go)'
     rules: []
     data:
     - Redis session (เขียน)
@@ -99,8 +98,7 @@ modules:
     - POST /api/auth/logout
     code:
     - backend/internal/adapter/http/auth_handler.go::AuthHandler
-    tests:
-    - backend/internal/adapter/http/auth_boundary_test.go::func TestMemorySessionLifecycle(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-004
     name: ตรวจว่า session ยังใช้ได้
@@ -117,8 +115,9 @@ modules:
     - token หมดอายุ → Invalid or expired token (401)
     - ไม่พบผู้ใช้ → User not found (401)
     details:
-    - คำขออื่นที่ได้ 401 ก็ล้าง session เช่นกัน ยกเว้น indicators, health, status
+    - คำขออื่นที่เรียกผ่าน api.ts แล้วได้ 401 ก็ล้าง session เช่นกัน ยกเว้น /api/indicators, /api/health, /api/status
     - 'ฟังก์ชัน Go: Me (ใน auth_handler.go)'
+    - 'การทดสอบ Go: TestSensitiveRoutesRequireSession (ใน backend/internal/adapter/http/auth_boundary_test.go)'
     rules: []
     data:
     - Redis session (อ่าน)
@@ -129,8 +128,7 @@ modules:
     code:
     - backend/internal/adapter/http/auth_handler.go::AuthHandler
     - frontend/src/app/[lang]/dashboard/layout.tsx::DashboardLayout
-    tests:
-    - backend/internal/adapter/http/auth_boundary_test.go::func TestSensitiveRoutesRequireSession(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-005
     name: คุมสิทธิ์และจำกัดความถี่ทุกคำขอ
@@ -154,6 +152,7 @@ modules:
     - body ไม่เกิน 1MB
     - origin ค่าเริ่มต้น http://localhost:3000
     - 'ฟังก์ชัน Go: ServeHTTP (ใน handler.go)'
+    - 'การทดสอบ Go: TestRouteAccessMatrix, TestServiceTokenScope (ใน backend/internal/adapter/http/routes_access_test.go)'
     rules: []
     data:
     - audit_logs (เขียน)
@@ -163,8 +162,6 @@ modules:
     - backend/internal/adapter/http/handler.go::Router
     - frontend/src/services/forbidden.ts::installForbiddenWatcher
     tests:
-    - backend/internal/adapter/http/routes_access_test.go::func TestRouteAccessMatrix(
-    - backend/internal/adapter/http/routes_access_test.go::func TestServiceTokenScope(
     - frontend/src/services/forbidden.test.ts::deduplicates polling and installs only once
     status: ใช้งานในโค้ด
   - id: FL-006
@@ -181,6 +178,7 @@ modules:
     details:
     - admin ตัวแรกใช้ id "1" ถ้าว่าง ไม่ว่างจะใช้ id ใหม่
     - 'ฟังก์ชัน Go: NewAuthHandler (ใน auth_handler.go)'
+    - 'การทดสอบ Go: TestFirstAdminBootstrapIsIdempotentAndFollowsEnvPassword, TestFirstAdminBootstrapNeverPromotesSelfRegisteredEmail (ใน backend/internal/adapter/http/auth_persistence_test.go)'
     rules: []
     data:
     - users (เขียน)
@@ -188,9 +186,7 @@ modules:
     api: []
     code:
     - backend/internal/adapter/http/auth_handler.go::sessionStore
-    tests:
-    - backend/internal/adapter/http/auth_persistence_test.go::func TestFirstAdminBootstrapIsIdempotentAndFollowsEnvPassword(
-    - backend/internal/adapter/http/auth_persistence_test.go::func TestFirstAdminBootstrapNeverPromotesSelfRegisteredEmail(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-007
     name: ดูหน้าแรกพร้อมตัวเลขสด
@@ -263,9 +259,10 @@ modules:
     - ดึง command center, grid จำลอง, grid จริง, paper, poly-paper, arb-paper
     - ดึงรายงานวันของ BTCTHB
     - รวมเป็นหน้าเดียว
-    result: เห็นสรุปของวัน
+    result: ตั้งใจให้เห็นสรุปของวัน แต่ตอนนี้ถูกพากลับหน้าแรก
     exceptions:
-    - แหล่งใดล้มเหลว → ส่วนนั้นว่าง
+    - แหล่งใดล้มเหลว (ไม่ใช่ 401) → ส่วนนั้นว่าง
+    - api.getPaperPortfolio ไม่ส่ง token → (401) api.ts ล้าง session แล้วพากลับหน้าแรก จึงดูหน้านี้ต่อไม่ได้
     details:
     - รายงานวันใช้ symbol เริ่มต้น BTCTHB
     rules: []
@@ -364,9 +361,9 @@ modules:
     - ดึงสถานะ grid, สุขภาพ grid จริง, ความเสี่ยง
     - ดึง price alert และคำสั่งจำลอง
     - แสดงรวม
-    result: เห็นว่าส่วนไหนทำงานอยู่
+    result: ตั้งใจให้เห็นว่าส่วนไหนทำงานอยู่ แต่ตอนนี้ถูกพากลับหน้าแรก
     exceptions:
-    - คำขอ paper และ price alert จาก api.ts บางตัวไม่ส่ง token → ได้ 401 และส่วนนั้นว่าง
+    - คำขอ paper และ price alert จาก api.ts บางตัวไม่ส่ง token → (401) api.ts ล้าง session แล้วพากลับหน้าแรก จึงดูหน้านี้ต่อไม่ได้
     details: []
     rules: []
     data:
@@ -427,6 +424,7 @@ modules:
     details:
     - สองเส้นทาง health ไม่ต้องเข้าระบบ
     - 'ฟังก์ชัน Go: RegisterHealthRoute (ใน handler.go)'
+    - 'การทดสอบ Go: TestStrategyProxyHealthIsPublicGetOnly (ใน backend/internal/adapter/http/strategy_proxy_test.go)'
     rules: []
     data: []
     screens:
@@ -440,7 +438,6 @@ modules:
     - frontend/src/components/SystemHealthCheck.tsx::SystemHealthCheck
     tests:
     - frontend/src/components/SystemHealthCheck.test.tsx::shows "System Degraded" when some services fail
-    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyHealthIsPublicGetOnly(
     status: ใช้งานในโค้ด
 - id: M03
   name: บอตเทรดบนกระดาน (Go)
@@ -469,6 +466,8 @@ modules:
     - ค่าเริ่มต้น BINANCE_USE_TESTNET=true ใน config แต่ compose production ตั้ง false
     - 'ฟังก์ชัน Go: Start, StartBot (ใน implementation.go, handler.go, trading_handler.go)'
     - 'เกี่ยวกับกฎใน SRS: BR-01'
+    - 'การทดสอบ Go: TestStartRejectsUnsafeGridParams, TestResolveBotMode (ใน backend/internal/domain/service/bot_safety_test.go)'
+    - 'การทดสอบ Go: TestBotServiceCannotStartTwice (ใน backend/internal/domain/service/service_test.go)'
     rules: []
     data:
     - bot status (เขียน)
@@ -482,10 +481,7 @@ modules:
     - backend/internal/domain/service/implementation.go::BotServiceImpl
     - backend/internal/adapter/http/handler.go::BotHandler
     - backend/internal/adapter/http/trading_handler.go::TradingHandler
-    tests:
-    - backend/internal/domain/service/bot_safety_test.go::func TestStartRejectsUnsafeGridParams(
-    - backend/internal/domain/service/bot_safety_test.go::func TestResolveBotMode(
-    - backend/internal/domain/service/service_test.go::func TestBotServiceCannotStartTwice(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-017
     name: หยุดบอต
@@ -504,6 +500,8 @@ modules:
     details:
     - เส้นทางนี้รับ service token
     - 'ฟังก์ชัน Go: Stop, StopBot (ใน implementation.go, handler.go, trading_handler.go)'
+    - 'การทดสอบ Go: TestStopWaitsForTradingLoopToExit, TestStartBlockedUntilStopFinalizes (ใน backend/internal/domain/service/bot_stop_test.go)'
+    - 'การทดสอบ Go: TestStopWhenNotRunningIsConflict (ใน backend/internal/adapter/http/bot_stop_test.go)'
     rules: []
     data:
     - bot status (เขียน)
@@ -516,10 +514,7 @@ modules:
     - backend/internal/domain/service/implementation.go::BotServiceImpl
     - backend/internal/adapter/http/handler.go::BotHandler
     - backend/internal/adapter/http/trading_handler.go::TradingHandler
-    tests:
-    - backend/internal/domain/service/bot_stop_test.go::func TestStopWaitsForTradingLoopToExit(
-    - backend/internal/domain/service/bot_stop_test.go::func TestStartBlockedUntilStopFinalizes(
-    - backend/internal/adapter/http/bot_stop_test.go::func TestStopWhenNotRunningIsConflict(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-018
     name: ดูสถานะบอต
@@ -536,6 +531,7 @@ modules:
     details:
     - หน้า bot เป็นหน้าแนะนำที่มีปุ่มพาไปหน้าอื่น
     - 'ฟังก์ชัน Go: GetBotStatus (ใน handler.go, trading_handler.go)'
+    - 'การทดสอบ Go: TestStatusFailsWhenTradedSymbolsUnreadable (ใน backend/internal/domain/service/bot_reconcile_test.go)'
     rules: []
     data:
     - bot status (อ่าน)
@@ -548,8 +544,7 @@ modules:
     code:
     - backend/internal/adapter/http/handler.go::BotHandler
     - backend/internal/adapter/http/trading_handler.go::TradingHandler
-    tests:
-    - backend/internal/domain/service/bot_reconcile_test.go::func TestStatusFailsWhenTradedSymbolsUnreadable(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-019
     name: บอตโหมด SIGNAL เทรดตามสัญญาณ
@@ -571,6 +566,7 @@ modules:
     - ขายไม่เกินจำนวนที่บอตถืออยู่
     - 'ฟังก์ชัน Go: resolveBotMode, Start (ใน implementation.go)'
     - 'เกี่ยวกับกฎใน SRS: BR-01'
+    - 'การทดสอบ Go: TestSignalTradeSuccessIsCountedAndTracked, TestSignalExitWithUnknownOutcomeIsNeverResentBlindly, TestSignalSellIsCappedToTrackedPosition (ใน backend/internal/domain/service/signal_trade_test.go)'
     rules: []
     data:
     - orders (เขียน)
@@ -580,10 +576,7 @@ modules:
     code:
     - backend/internal/domain/service/implementation.go::OrderServiceImpl
     - backend/internal/domain/service/implementation.go::BotServiceImpl
-    tests:
-    - backend/internal/domain/service/signal_trade_test.go::func TestSignalTradeSuccessIsCountedAndTracked(
-    - backend/internal/domain/service/signal_trade_test.go::func TestSignalExitWithUnknownOutcomeIsNeverResentBlindly(
-    - backend/internal/domain/service/signal_trade_test.go::func TestSignalSellIsCappedToTrackedPosition(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-020
     name: บอตโหมด GRID วางคำสั่งตามช่องราคา
@@ -604,6 +597,8 @@ modules:
     - มีเพดานจำนวน position และยอดรวม
     - 'ฟังก์ชัน Go: Start (ใน implementation.go)'
     - 'เกี่ยวกับกฎใน SRS: BR-01'
+    - 'การทดสอบ Go: TestGridSellRequiresInventoryAndReleasesLevel (ใน backend/internal/domain/service/grid_position_test.go)'
+    - 'การทดสอบ Go: TestGridUnknownOrderThatFilledIsNeverResubmitted (ใน backend/internal/domain/service/grid_reconcile_test.go)'
     rules: []
     data:
     - orders (เขียน)
@@ -612,9 +607,7 @@ modules:
     api: []
     code:
     - backend/internal/domain/service/implementation.go::BotServiceImpl
-    tests:
-    - backend/internal/domain/service/grid_position_test.go::func TestGridSellRequiresInventoryAndReleasesLevel(
-    - backend/internal/domain/service/grid_reconcile_test.go::func TestGridUnknownOrderThatFilledIsNeverResubmitted(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-021
     name: บอตโหมด AUTO
@@ -681,6 +674,7 @@ modules:
     - ไม่ได้เข้าระบบจะไม่เปิด socket
     - ราคาที่ส่งคือ BTCUSDT, ETHUSDT
     - 'ฟังก์ชัน Go: HandleWebSocket (ใน broadcaster.go)'
+    - 'การทดสอบ Go: TestWSFirstMessageAuth (ใน backend/internal/adapter/websocket/ws_auth_test.go)'
     rules: []
     data: []
     screens:
@@ -691,7 +685,6 @@ modules:
     - backend/internal/adapter/websocket/broadcaster.go::WSHandler
     - frontend/src/components/ActivityFeed.tsx::ActivityFeed
     tests:
-    - backend/internal/adapter/websocket/ws_auth_test.go::func TestWSFirstMessageAuth(
     - frontend/src/services/websocket.test.ts::sends the session token as the first message, never in the URL
     status: ใช้งานในโค้ด
   - id: FL-024
@@ -705,12 +698,13 @@ modules:
     - server เก็บต่อผู้ใช้
     result: ค่า SL/TP ถูกเก็บ (ผ่าน API ตรง)
     exceptions:
-    - หน้าเว็บเรียก /api/trading/slt/{symbol} ซึ่งไม่มี → (404) จากหน้าจอจึงบันทึกไม่ได้
+    - หน้าเว็บเรียก /api/trading/slt/{symbol} ซึ่งไม่มี → (404) หรือ (403) เมื่อผู้ใช้ที่ไม่ใช่ admin กดบันทึก จากหน้าจอจึงบันทึกไม่ได้
     details:
     - เก็บในหน่วยความจำ หายเมื่อ restart
     - ค่าเริ่มต้นปิด
     - ไม่พบโค้ดที่นำค่าไปสั่งขายจริง
     - 'ฟังก์ชัน Go: SetSLTP, GetSLTP (ใน sltp_handler.go)'
+    - 'การทดสอบ Go: TestSLTPIgnoresSpoofedUserHeader (ใน backend/internal/adapter/http/routes_access_test.go)'
     rules: []
     data: []
     screens:
@@ -722,8 +716,7 @@ modules:
     code:
     - backend/internal/adapter/http/sltp_handler.go::SLTPHandler
     - frontend/src/components/StopLossTakeProfit.tsx::StopLossTakeProfit
-    tests:
-    - backend/internal/adapter/http/routes_access_test.go::func TestSLTPIgnoresSpoofedUserHeader(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-025
     name: คำนวณขนาด position
@@ -772,6 +765,8 @@ modules:
     - บันทึก status FILLED สำหรับ market, NEW สำหรับ limit
     - 'ฟังก์ชัน Go: PlaceOrder (ใน trade_handler.go)'
     - 'เกี่ยวกับกฎใน SRS: BR-01'
+    - 'การทดสอบ Go: TestPlaceOrderRecordsItsExchangeFirst, TestPlaceOrderRefusedWhenNotRecorded, TestPlaceOrderRefusesMalformedSymbol (ใน backend/internal/adapter/http/trade_pin_test.go)'
+    - 'การทดสอบ Go: TestPlaceOrderErrorStatus (ใน backend/internal/adapter/http/order_outcome_test.go)'
     rules: []
     data:
     - real_trades (เขียน)
@@ -781,11 +776,7 @@ modules:
     - POST /api/trade/order
     code:
     - backend/internal/adapter/http/trade_handler.go::TradeHandler
-    tests:
-    - backend/internal/adapter/http/trade_pin_test.go::func TestPlaceOrderRecordsItsExchangeFirst(
-    - backend/internal/adapter/http/trade_pin_test.go::func TestPlaceOrderRefusedWhenNotRecorded(
-    - backend/internal/adapter/http/trade_pin_test.go::func TestPlaceOrderRefusesMalformedSymbol(
-    - backend/internal/adapter/http/order_outcome_test.go::func TestPlaceOrderErrorStatus(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-027
     name: ส่งคำสั่งแบบเดิมผ่าน /api/orders
@@ -828,6 +819,7 @@ modules:
     details:
     - open-orders ไม่ระบุคู่ใช้ BTCTHB
     - 'ฟังก์ชัน Go: GetOpenOrders, GetOrderStatus, GetAllOrders, GetOrder (ใน trade_handler.go, handler.go)'
+    - 'การทดสอบ Go: TestTradeRequestsGoToTheNamedExchange, TestTradeRequestRejectsUnknownExchange (ใน backend/internal/adapter/http/trade_pin_test.go)'
     rules: []
     data:
     - orders (อ่าน)
@@ -844,9 +836,7 @@ modules:
     - backend/internal/adapter/http/trade_handler.go::TradeHandler
     - backend/internal/adapter/http/handler.go::OrderHandler
     - frontend/src/components/OrderTracking.tsx::OrderTracking
-    tests:
-    - backend/internal/adapter/http/trade_pin_test.go::func TestTradeRequestsGoToTheNamedExchange(
-    - backend/internal/adapter/http/trade_pin_test.go::func TestTradeRequestRejectsUnknownExchange(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-029
     name: ยกเลิกคำสั่ง
@@ -863,6 +853,7 @@ modules:
     - ยกเลิกไม่สำเร็จ → error
     details:
     - 'ฟังก์ชัน Go: CancelOrder (ใน trade_handler.go, handler.go)'
+    - 'การทดสอบ Go: TestTradeRequestsGoToTheNamedExchange (ใน backend/internal/adapter/http/trade_pin_test.go)'
     rules: []
     data:
     - real_trades (เขียน)
@@ -876,8 +867,7 @@ modules:
     code:
     - backend/internal/adapter/http/trade_handler.go::TradeHandler
     - backend/internal/adapter/http/handler.go::OrderHandler
-    tests:
-    - backend/internal/adapter/http/trade_pin_test.go::func TestTradeRequestsGoToTheNamedExchange(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-030
     name: ดูยอดคงเหลือและความพร้อมเทรด
@@ -1026,7 +1016,7 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-035
     name: จดบันทึกการเทรดด้วยมือ
-    actor: ผู้ใช้
+    actor: ผู้ใช้ (เขียนต้อง admin)
     trigger: เรียก API จดบันทึก
     steps:
     - สร้าง แก้ หรือลบบันทึก
@@ -1035,6 +1025,7 @@ modules:
     result: บันทึกส่วนตัวถูกเก็บ
     exceptions:
     - แก้หรือลบ id ที่ไม่มี → (404)
+    - ไม่ใช่ admin สร้าง แก้ หรือลบ → (403)
     details:
     - ตารางไม่แยกตามผู้ใช้
     - การเขียนต้องเป็น admin
@@ -1220,6 +1211,7 @@ modules:
     exceptions: []
     details:
     - ที่ตัวบริการ Python เส้นทางอ่านไม่ต้องใช้ token แต่เข้าจากเว็บต้องเข้าระบบผ่าน proxy
+    - 'การทดสอบ Go: TestStrategyProxyReadRoutesOpenToAnyUser (ใน backend/internal/adapter/http/strategy_proxy_test.go)'
     rules: []
     data:
     - Redis real_grid state (อ่าน)
@@ -1236,8 +1228,7 @@ modules:
     - strategy/infrastructure/api/app.py::real_grid_status
     - strategy/infrastructure/api/app.py::real_grid_performance
     - strategy/infrastructure/api/app.py::real_grid_notifications
-    tests:
-    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyReadRoutesOpenToAnyUser(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-042
     name: แก้ค่า grid
@@ -1456,6 +1447,7 @@ modules:
     result: เห็นผลจำลองของค่าต่างๆ
     exceptions:
     - ดึงราคาไม่ได้ → error
+    - หน้า backtest เรียก api.getPaperPortfolio ตอนเปิด ซึ่งไม่ส่ง token → (401) api.ts ล้าง session แล้วพากลับหน้าแรก
     details:
     - ค่าเริ่มต้น 30 วัน แท่ง 1 ชม. ช่อง 1.5% 2 ช่อง
     - compare 11 ชุด
@@ -1542,7 +1534,7 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-052
     name: ส่งคำสั่งจำลอง (paper)
-    actor: ผู้ใช้
+    actor: admin หรือบริการภายใน
     trigger: ส่งคำสั่งจากหน้า paper-trading
     steps:
     - เลือก BUY/SELL จำนวน ราคา
@@ -1553,12 +1545,14 @@ modules:
     result: พอร์ตจำลองเปลี่ยน (201 ที่ Go)
     exceptions:
     - หน้าจอเรียก /strategy-api/api/paper/* ซึ่งบริการ Python ไม่มี → (404) จึงใช้จากหน้านี้ไม่ได้
+    - ไม่ใช่ admin → (403)
     - เงินหรือของไม่พอ → (400)
     details:
     - ทางที่ใช้ได้คือ /api/paper/* ของ Go
     - เงินจำลองเริ่มต้นในโค้ด เก็บลง PostgreSQL
     - การเขียนต้อง admin หรือ service token
     - 'ฟังก์ชัน Go: PlaceOrder, RegisterRoutes (ใน paper_engine.go, feature_handler.go)'
+    - 'การทดสอบ Go: TestPaperPendingBuyCannotOverspend, TestPaperMarketableLimitFillsAtMarket (ใน backend/internal/domain/service/paper_engine_fill_test.go)'
     rules: []
     data:
     - paper portfolio/orders (เขียน)
@@ -1570,9 +1564,7 @@ modules:
     code:
     - backend/internal/domain/service/paper_engine.go::PaperEngine
     - backend/internal/adapter/http/feature_handler.go::FeatureHandler
-    tests:
-    - backend/internal/domain/service/paper_engine_fill_test.go::func TestPaperPendingBuyCannotOverspend(
-    - backend/internal/domain/service/paper_engine_fill_test.go::func TestPaperMarketableLimitFillsAtMarket(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-053
     name: ดูพอร์ตและประวัติจำลอง
@@ -1585,7 +1577,7 @@ modules:
     result: เห็นผลการเทรดจำลอง
     exceptions:
     - หน้า paper-trading เรียกผ่าน proxy → (404)
-    - api.getPaperPortfolio ไม่ส่ง token → (401) หน้า backtest และ system จึงว่าง
+    - api.getPaperPortfolio ไม่ส่ง token → (401) เมื่อเปิดหน้า backtest, system หรือ daily-report api.ts จึงล้าง session แล้วพากลับหน้าแรก
     details:
     - snapshot สูงสุด 200 รายการ
     - 'ฟังก์ชัน Go: GetPortfolio, RegisterRoutes (ใน paper_engine.go, feature_handler.go)'
@@ -1679,6 +1671,7 @@ modules:
     details:
     - เห็นเฉพาะบอตของตัวเอง
     - 'ฟังก์ชัน Go: CreateBot, GetBots (ใน dca_handler.go)'
+    - 'การทดสอบ Go: TestDCABotOwnership (ใน backend/internal/adapter/http/dca_auth_test.go)'
     rules: []
     data:
     - dca_bots (เขียน)
@@ -1689,8 +1682,7 @@ modules:
     - GET /api/dca/bots
     code:
     - backend/internal/adapter/http/dca_handler.go::DCABotHandler
-    tests:
-    - backend/internal/adapter/http/dca_auth_test.go::func TestDCABotOwnership(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-057
     name: เริ่ม หยุด ลบ และดูคำสั่งของบอต DCA
@@ -1703,10 +1695,11 @@ modules:
     - ทำตามคำสั่ง
     result: ตั้งใจให้สถานะบอตเปลี่ยน แต่เส้นทางเข้าไม่ถึง
     exceptions:
-    - RegisterRoutes ลงทะเบียนเฉพาะ /api/dca/bots ไม่มี / ท้าย → เส้นทางที่มี id ได้ (404)
+    - RegisterRoutes ลงทะเบียนเฉพาะ /api/dca/bots ไม่มี / ท้าย → เส้นทางที่มี id ได้ (404) หรือ (403) เมื่อผู้ใช้ที่ไม่ใช่ admin สั่ง start, stop หรือ delete
     details:
     - บอตสถานะ completed เริ่มใหม่ไม่ได้
     - 'ฟังก์ชัน Go: RegisterRoutes, StartBot, StopBot, DeleteBot, GetBotOrders (ใน dca_handler.go)'
+    - 'การทดสอบ Go: TestDCABotOwnership (ใน backend/internal/adapter/http/dca_auth_test.go)'
     rules: []
     data:
     - dca_bots (เขียน)
@@ -1720,8 +1713,7 @@ modules:
     - GET /api/dca/bots/{id}/orders
     code:
     - backend/internal/adapter/http/dca_handler.go::DCABotHandler
-    tests:
-    - backend/internal/adapter/http/dca_auth_test.go::func TestDCABotOwnership(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-058
     name: รอบซื้อของบอต DCA
@@ -2011,7 +2003,7 @@ modules:
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-068
     name: ค้นดูตลาด Polymarket
-    actor: ผู้ใช้
+    actor: บริการภายใน
     trigger: เรียก API ค้นตลาด
     steps:
     - ดึง events, markets, tags
@@ -2103,13 +2095,16 @@ modules:
     trigger: ถูกเริ่มพร้อมบริการ (ตอนนี้ไม่ถูกเริ่ม)
     steps:
     - อ่านราคา
-    - ตัดสินซื้อ
+    - ตัดสินซื้อหรือขาย
+    - จำลองคำสั่ง หรือส่งคำสั่งจริงเมื่อ BINANCE_TH_USE_TESTNET=false
     - บันทึกสถานะใน Redis
     - เปิดให้อ่านสถานะ
-    result: มีสถานะจำลองให้หน้าเงินรวมอ่าน
+    result: มีสถานะให้หน้าเงินรวมอ่าน เป็นผลจำลองตามค่าเริ่มต้น หรือผลจากคำสั่งจริงเมื่อเปิดเงินจริง
     exceptions: []
     details:
     - คำสั่งเริ่มบอตใน lifespan ของ app.py ถูกคอมเมนต์ไว้ ต้องเปิดบรรทัดนั้นก่อน
+    - ค่าเริ่มต้น BINANCE_TH_USE_TESTNET=true จำลองคำสั่งในบอต ไม่ส่งไปกระดาน
+    - 'คำเตือน: ถ้าเปิดบอตขณะ BINANCE_TH_USE_TESTNET=false ทั้งสองบอตส่งคำสั่งซื้อขายเงินจริงผ่าน POST /api/trade/order'
     rules: []
     data:
     - Redis dca_bot, trend_bot (เขียน)
@@ -2117,6 +2112,7 @@ modules:
     api:
     - GET /api/dca/status
     - GET /api/trend/status
+    - POST /api/trade/order
     code:
     - strategy/infrastructure/api/app.py::dca_status
     - strategy/infrastructure/api/app.py::trend_status
@@ -2137,7 +2133,8 @@ modules:
     - ตั้งโหมด mainnet → ถูกปฏิเสธ
     - leverage เกินเพดาน → ถูกปฏิเสธ
     details:
-    - ค่าเริ่มต้น FUTURES_ENABLED=false
+    - ค่าเริ่มต้น FUTURES_ENABLED=false และ FUTURES_EXECUTION_MODE=paper
+    - โหมด testnet ส่งคำสั่งไป Binance Futures Testnet (ไม่ใช่เงินจริง) และต้องมีคีย์ testnet
     - proxy ไม่อนุญาต /api/futures/* จากเว็บ
     rules: []
     data: []
@@ -2172,6 +2169,7 @@ modules:
     - กุญแจเก็บแบบเข้ารหัสใน dex_wallets
     - คีย์เข้ารหัสมาจาก env
     - 'ฟังก์ชัน Go: CreateWallet, ImportWallet, GetWallets, LoadWallet (ใน dex_handler.go)'
+    - 'การทดสอบ Go: TestDexWalletKeyMissingFailsClosed, TestDexWalletKeyComesFromEnv (ใน backend/internal/domain/service/wallet_key_test.go)'
     rules: []
     data:
     - dex_wallets (เขียน)
@@ -2185,9 +2183,7 @@ modules:
     code:
     - backend/internal/adapter/http/dex_handler.go::DexHandler
     - frontend/src/components/dex/DexWallet.tsx::DexWallet
-    tests:
-    - backend/internal/domain/service/wallet_key_test.go::func TestDexWalletKeyMissingFailsClosed(
-    - backend/internal/domain/service/wallet_key_test.go::func TestDexWalletKeyComesFromEnv(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-074
     name: ส่งออกกุญแจกระเป๋า
@@ -2199,8 +2195,10 @@ modules:
     - ส่งกลับให้เจ้าของ
     result: เจ้าของได้กุญแจของตัวเอง
     exceptions:
-    - ไม่พบกระเป๋า → error
+    - ไม่พบกระเป๋า → (404)
+    - หน้าเว็บเรียก /api/dex/wallets/{id}/export ซึ่งไม่มี route → (404) จากหน้าจอจึงส่งออกไม่ได้
     details:
+    - route จริงรับ id ทาง query (?id=)
     - เป็นข้อมูลลับสูง ส่งกลับในคำตอบ API
     - 'ฟังก์ชัน Go: ExportWallet (ใน dex_handler.go)'
     rules: []
@@ -2209,7 +2207,7 @@ modules:
     screens:
     - frontend/src/app/[lang]/dashboard/dex/page.tsx
     api:
-    - POST /api/dex/wallets/export
+    - GET /api/dex/wallets/export
     code:
     - backend/internal/adapter/http/dex_handler.go::DexHandler
     tests: []
@@ -2257,6 +2255,7 @@ modules:
     - swap/approve ใช้ได้เมื่อ DEX_ENABLED=true และมี DEX_WALLET_ENCRYPTION_KEY ยาว ≥32 ตัว (ค่าเริ่มต้น false)
     - เพดาน price impact ค่าเริ่มต้น 3%
     - 'ฟังก์ชัน Go: GetQuote, Approve, Swap (ใน dex_handler.go)'
+    - 'การทดสอบ Go: TestPriceImpact (ใน backend/internal/adapter/dex/dex_test.go)'
     rules: []
     data: []
     screens:
@@ -2268,8 +2267,7 @@ modules:
     code:
     - backend/internal/adapter/http/dex_handler.go::DexHandler
     - frontend/src/components/dex/DexSwap.tsx::DexSwap
-    tests:
-    - backend/internal/adapter/dex/dex_test.go::func TestPriceImpact(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-077
     name: เพิ่มและถอนสภาพคล่อง
@@ -2311,16 +2309,16 @@ modules:
     exceptions: []
     details:
     - 'ฟังก์ชัน Go: CalculateIL (ใน dex_handler.go)'
+    - 'การทดสอบ Go: TestImpermanentLossCalculation (ใน backend/internal/domain/service/impermanent_loss_test.go)'
     rules: []
     data: []
     screens:
     - frontend/src/app/[lang]/dashboard/dex/page.tsx
     api:
-    - GET /api/dex/impermanent-loss
+    - POST /api/dex/impermanent-loss
     code:
     - backend/internal/adapter/http/dex_handler.go::DexHandler
-    tests:
-    - backend/internal/domain/service/impermanent_loss_test.go::func TestImpermanentLossCalculation(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-079
     name: ดูค่าตั้ง DEX และสลับผู้ให้บริการ
@@ -2427,7 +2425,7 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-083
     name: ดูกระเป๋ารวมทุกกระดาน
-    actor: ผู้ใช้
+    actor: ผู้ใช้ (กดรีเฟรชต้อง admin)
     trigger: เปิดหน้า wallet หรือกดรีเฟรช
     steps:
     - อ่านคีย์ที่ตั้งไว้
@@ -2437,6 +2435,7 @@ modules:
     result: เห็นยอดรวมและกระดานที่ต่อไม่ได้
     exceptions:
     - กระดานใดล้มเหลว → connected:false เฉพาะอันนั้น
+    - ไม่ใช่ admin กดรีเฟรช (POST) → (403)
     details:
     - แคช 5 นาที POST ล้างแคช
     - ระหว่างดึงจะสลับ provider ปัจจุบันชั่วคราว อาจชนกับคำสั่งที่เกิดพร้อมกัน
@@ -2500,6 +2499,7 @@ modules:
     - rsi_oversold ไม่น้อยกว่า rsi_overbought → ปฏิเสธ
     details:
     - การบันทึกสร้างกลยุทธ์หลายคู่ใหม่ทั้งตัว ค่าไม่ถูกเก็บถาวร
+    - 'การทดสอบ Go: TestStrategyProxyReadRoutesOpenToAnyUser (ใน backend/internal/adapter/http/strategy_proxy_test.go)'
     rules: []
     data: []
     screens:
@@ -2516,8 +2516,7 @@ modules:
     - strategy/infrastructure/api/app.py::update_strategy_config
     - strategy/infrastructure/api/app.py::reset_strategy
     - strategy/infrastructure/api/app.py::get_available_strategies
-    tests:
-    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyReadRoutesOpenToAnyUser(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-086
     name: ดูสัญญาณรวม
@@ -2631,20 +2630,22 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-090
     name: ทดสอบกลยุทธ์ด้วยข้อมูลสังเคราะห์
-    actor: ผู้ใช้
+    actor: admin
     trigger: เรียก /api/backtest ของ Python
     steps:
     - สร้างราคาสุ่มแบบ GBM
     - รันกลยุทธ์
     - คืนผล
     result: ผลจากข้อมูลจำลอง ไม่ใช่ราคาจริง
-    exceptions: []
+    exceptions:
+    - ไม่ใช่ admin เรียกผ่านเว็บ → Admin role required (403)
     details:
-    - proxy อนุญาตส่วน backtest
+    - proxy อนุญาตส่วน backtest แต่ทุก POST ต้องเป็น admin
     rules: []
     data: []
     screens: []
     api:
+    - POST /strategy-api/api/backtest
     - POST /api/backtest
     code:
     - strategy/infrastructure/api/app.py::run_backtest
@@ -2653,7 +2654,7 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-091
     name: เครื่องมือพยากรณ์และหาความผิดปกติ
-    actor: ผู้ใช้
+    actor: บริการภายใน
     trigger: เรียก API /api/ai/*
     steps:
     - ส่งชุดราคา
@@ -3131,6 +3132,7 @@ modules:
     details:
     - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
     - 'ฟังก์ชัน Go: GetAccounts, CreateAccount, UpdateAccount, DeleteAccount (ใน finance_handler.go)'
+    - 'การทดสอบ Go: TestAccountMutationsRequireOwnership (ใน backend/internal/adapter/http/finance_account_auth_test.go)'
     rules: []
     data:
     - finance accounts (เขียน)
@@ -3143,8 +3145,7 @@ modules:
     - DELETE /api/finance/accounts/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/adapter/http/finance_account_auth_test.go::func TestAccountMutationsRequireOwnership(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-108
     name: บันทึกรายการรับจ่าย
@@ -3163,6 +3164,7 @@ modules:
     - ค่าเริ่มต้น 50 รายการ เลือกช่วงวันได้
     - ไม่มีหน้าจอ
     - 'ฟังก์ชัน Go: GetTransactions, CreateTransaction, UpdateTransaction, DeleteTransaction (ใน finance_handler.go)'
+    - 'การทดสอบ Go: TestFinanceTransactionAuthorization (ใน backend/internal/adapter/http/finance_transaction_auth_test.go)'
     rules: []
     data:
     - finance transactions (เขียน)
@@ -3175,8 +3177,7 @@ modules:
     - DELETE /api/finance/transactions/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/adapter/http/finance_transaction_auth_test.go::func TestFinanceTransactionAuthorization(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-109
     name: จัดการหมวดรายการ
@@ -3216,6 +3217,7 @@ modules:
     details:
     - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
     - 'ฟังก์ชัน Go: GetBudgets, CreateBudget, UpdateBudget, DeleteBudget (ใน finance_handler.go)'
+    - 'การทดสอบ Go: TestFinanceResourceMutationsRequireOwnership (ใน backend/internal/adapter/http/finance_resource_auth_test.go)'
     rules: []
     data:
     - budgets (เขียน)
@@ -3228,8 +3230,7 @@ modules:
     - DELETE /api/finance/budgets/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-111
     name: จัดการเป้าหมายออม
@@ -3247,6 +3248,7 @@ modules:
     - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
     - ร้อยละถูกจำกัดขอบเขต
     - 'ฟังก์ชัน Go: GetGoals, CreateGoal, UpdateGoal, AddToGoal, DeleteGoal (ใน finance_handler.go)'
+    - 'การทดสอบ Go: TestGoalOnTrackWithinFirstMonth (ใน backend/internal/domain/service/finance_percent_test.go)'
     rules: []
     data:
     - goals (เขียน)
@@ -3260,8 +3262,7 @@ modules:
     - DELETE /api/finance/goals/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/domain/service/finance_percent_test.go::func TestGoalOnTrackWithinFirstMonth(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-112
     name: จัดการสินทรัพย์
@@ -3276,6 +3277,7 @@ modules:
     details:
     - หน้าจอเก็บการเพิ่ม/แก้/ลบในหน่วยความจำของหน้าเท่านั้น ไม่เรียก API รีเฟรชแล้วหาย ส่วน API ด้านล่างบันทึกจริง
     - 'ฟังก์ชัน Go: GetAssets, CreateAsset, UpdateAsset, DeleteAsset (ใน finance_handler.go)'
+    - 'การทดสอบ Go: TestFinanceResourceMutationsRequireOwnership (ใน backend/internal/adapter/http/finance_resource_auth_test.go)'
     rules: []
     data:
     - assets (เขียน)
@@ -3288,8 +3290,7 @@ modules:
     - DELETE /api/finance/assets/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-113
     name: จัดการหนี้และบันทึกการชำระ
@@ -3307,6 +3308,7 @@ modules:
     - ยอดต่ำสุดคือ 0
     - ไม่มีหน้าจอ
     - 'ฟังก์ชัน Go: GetLiabilities, CreateLiability, UpdateLiability, MakePayment, DeleteLiability (ใน finance_handler.go)'
+    - 'การทดสอบ Go: TestFinanceResourceMutationsRequireOwnership (ใน backend/internal/adapter/http/finance_resource_auth_test.go)'
     rules: []
     data:
     - liabilities (เขียน)
@@ -3319,8 +3321,7 @@ modules:
     - DELETE /api/finance/liabilities/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-114
     name: จัดการค่าสมาชิกและบิลใกล้ถึง
@@ -3336,6 +3337,7 @@ modules:
     - ไม่พบงานที่แจ้งเตือนอัตโนมัติหรือสร้างรายการซ้ำ
     - 'ฟังก์ชัน Go: GetSubscriptions, GetUpcomingBills, CreateSubscription, UpdateSubscription, DeleteSubscription
       (ใน finance_handler.go)'
+    - 'การทดสอบ Go: TestFinanceResourceMutationsRequireOwnership (ใน backend/internal/adapter/http/finance_resource_auth_test.go)'
     rules: []
     data:
     - subscriptions (เขียน)
@@ -3348,8 +3350,7 @@ modules:
     - DELETE /api/finance/subscriptions/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-115
     name: เขียนไดอารีการเงิน
@@ -3368,6 +3369,7 @@ modules:
     - API คืน 30 รายการต่อหน้า
     - 'ฟังก์ชัน Go: GetDiaryEntries, GetDiaryEntryByDate, CreateDiaryEntry, UpdateDiaryEntry, DeleteDiaryEntry (ใน
       finance_handler.go)'
+    - 'การทดสอบ Go: TestFinanceResourceMutationsRequireOwnership (ใน backend/internal/adapter/http/finance_resource_auth_test.go)'
     rules: []
     data:
     - diary (เขียน)
@@ -3381,8 +3383,7 @@ modules:
     - DELETE /api/finance/diary/{id}
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
-    tests:
-    - backend/internal/adapter/http/finance_resource_auth_test.go::func TestFinanceResourceMutationsRequireOwnership(
+    tests: []
     status: ปิดไว้ / รอเงื่อนไข
   - id: FL-116
     name: ใช้เครื่องคิดเลขการเงิน
@@ -3406,11 +3407,11 @@ modules:
     screens:
     - frontend/src/app/[lang]/dashboard/finance/calculators/page.tsx
     api:
-    - /api/finance/calculators/compound-interest
-    - /api/finance/calculators/loan
-    - /api/finance/calculators/savings-goal
-    - /api/finance/calculators/roi
-    - /api/finance/calculators/asset-allocation
+    - POST /api/finance/calculators/compound-interest
+    - POST /api/finance/calculators/loan
+    - POST /api/finance/calculators/savings-goal
+    - POST /api/finance/calculators/roi
+    - POST /api/finance/calculators/asset-allocation
     code:
     - backend/internal/adapter/http/finance_handler.go::FinanceHandler
     tests: []
@@ -3485,9 +3486,10 @@ modules:
     - ลบหรือรีเซ็ตได้
     result: รายการเตือนถูกเก็บในฐานข้อมูล
     exceptions:
-    - อ่านจาก api.ts ไม่ส่ง token → (401) หน้า system จึงว่าง
+    - api.getPriceAlerts ไม่ส่ง token → (401) เมื่อเปิดหน้า system api.ts จึงล้าง session แล้วพากลับหน้าแรก
     details:
     - การเขียนต้อง admin
+    - ลบโดยส่ง id ใน body
     - 'ฟังก์ชัน Go: AddAlert, RegisterRoutes (ใน price_alert_monitor.go, feature_handler.go)'
     rules: []
     data:
@@ -3497,7 +3499,7 @@ modules:
     api:
     - GET /api/price-alerts
     - POST /api/price-alerts
-    - DELETE /api/price-alerts/{id}
+    - DELETE /api/price-alerts
     - POST /api/price-alerts/reset
     code:
     - backend/internal/domain/service/price_alert_monitor.go::PriceAlertMonitor
@@ -3558,7 +3560,7 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-122
     name: ทำเครื่องหมายอ่านและลบแจ้งเตือน
-    actor: ผู้ใช้
+    actor: admin
     trigger: เรียก API หรือคอมโพเนนต์ NotificationCenter
     steps:
     - อ่านแล้วรายตัว
@@ -3566,7 +3568,7 @@ modules:
     - ลบ
     result: รายการอัปเดต
     exceptions:
-    - คอมโพเนนต์เรียก POST /{id}/read, /read-all, /clear-all ซึ่งไม่ตรง route → (405) และไม่มีหน้าไหนใช้คอมโพเนนต์นี้
+    - คอมโพเนนต์เรียก POST /{id}/read, /read-all, /clear-all ซึ่งไม่ตรง route → (405) สำหรับ admin และ (403) สำหรับผู้ใช้อื่น และไม่มีหน้าไหนใช้คอมโพเนนต์นี้
     details:
     - 'route จริง: PUT /{id}, PUT /read-all, DELETE'
     - 'ฟังก์ชัน Go: MarkRead, MarkAllRead, DeleteNotification (ใน notification_handler.go)'
@@ -3717,7 +3719,7 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-128
     name: ดูบันทึกตรวจสอบและตัวชี้วัด
-    actor: admin
+    actor: admin (metrics ผู้ใช้อ่านได้)
     trigger: เรียก API audit หรือ metrics
     steps:
     - กรองตามผู้ใช้และการกระทำ
@@ -3725,8 +3727,9 @@ modules:
     - ดู metrics
     result: ตรวจย้อนหลังได้
     exceptions:
-    - ไม่ใช่ admin → (403)
+    - ไม่ใช่ admin เรียก audit → (403)
     details:
+    - /api/metrics ผู้ใช้ที่เข้าระบบอ่านได้ ไม่ต้องเป็น admin
     - audit ค่าเริ่มต้น 50 รายการ สถิติจาก 1000 ล่าสุด
     - บันทึกเข้าคิว 1000 เขียนทุก 2 วินาที
     - 'ฟังก์ชัน Go: RegisterRoutes, GetAuditLogs, GetAuditStats (ใน feature_handler.go)'
@@ -3763,16 +3766,14 @@ modules:
     - health เป็นสาธารณะ
     - บริการ Python จำกัด 60 คำขอต่อนาทีต่อ IP ซึ่งผู้ใช้ทุกคนใช้ IP เดียวกันของ proxy
     - 'ฟังก์ชัน Go: ServeHTTP (ใน strategy_proxy.go)'
+    - 'การทดสอบ Go: TestStrategyProxyForwardsServiceTokenNotUserToken, TestStrategyProxyRejectsTraversalAndUnlistedPaths, TestStrategyProxyPrivilegedRoutesRequireAdmin (ใน backend/internal/adapter/http/strategy_proxy_test.go)'
     rules: []
     data: []
     screens: []
     api: []
     code:
     - backend/internal/adapter/http/strategy_proxy.go::StrategyProxy
-    tests:
-    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyForwardsServiceTokenNotUserToken(
-    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyRejectsTraversalAndUnlistedPaths(
-    - backend/internal/adapter/http/strategy_proxy_test.go::func TestStrategyProxyPrivilegedRoutesRequireAdmin(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-130
     name: สั่งงานผ่าน gRPC
@@ -3791,14 +3792,14 @@ modules:
     - Python ส่งคำสั่งผ่านทางนี้เมื่อ SIGNAL_ORDER_EXECUTION_ENABLED=true (ค่าเริ่มต้น false, จำนวน 0.001)
     - 'ฟังก์ชัน Go: ExecuteOrder, StartBot (ใน grpc_server.go)'
     - 'เกี่ยวกับกฎใน SRS: BR-01'
+    - 'การทดสอบ Go: TestUnaryRequiresServiceToken (ใน backend/internal/adapter/grpcserver/grpc_auth_test.go)'
     rules: []
     data: []
     screens: []
     api: []
     code:
     - backend/internal/adapter/grpcserver/grpc_server.go::GRPCServer
-    tests:
-    - backend/internal/adapter/grpcserver/grpc_auth_test.go::func TestUnaryRequiresServiceToken(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-131
     name: ดึงราคาและกระจายข้อมูลสด
@@ -3884,14 +3885,14 @@ modules:
     - ให้สำรองฐานข้อมูลก่อน
     - 'ฟังก์ชัน Go: main (ใน main.go)'
     - โค้ดอยู่ที่ backend/cmd/rekey-dex-wallets/main.go
+    - 'การทดสอบ Go: TestReencryptLegacyWalletCiphertext (ใน backend/internal/domain/service/wallet_key_test.go)'
     rules: []
     data:
     - dex_wallets (เขียน)
     screens: []
     api: []
     code: []
-    tests:
-    - backend/internal/domain/service/wallet_key_test.go::func TestReencryptLegacyWalletCiphertext(
+    tests: []
     status: ใช้งานในโค้ด
   - id: FL-135
     name: ติดตั้งขึ้น production
@@ -3962,3 +3963,4 @@ open_questions:
 - หน้า finance (บัญชี งบ เป้าหมาย สินทรัพย์ ไดอารี) ไม่บันทึกลง API ตั้งใจหรือค้างพัฒนา
 - หน้า paper-trading เรียกบริการ Python ที่ไม่มี /api/paper ควรชี้ไป Go หรือไม่
 - เส้นทาง DCA ที่มี id และ copy/{id} เข้าไม่ถึง ต้องการเปิดใช้หรือไม่
+- ศูนย์รวมแอปยังตรวจจุดอ้างอิงฟังก์ชัน Go (func) ไม่ได้ การทดสอบ Go จึงอยู่ใน details ไม่ใช่ tests ย้ายกลับได้เมื่อรองรับ
