@@ -12,7 +12,6 @@ function stripAiOptOut<T extends { rules?: unknown }>(result: T): T {
 
 
 // next/font only works inside a Next build; the metadata needs none of it.
-vi.mock('next/font/google', () => ({ Inter: () => ({ className: 'f', variable: 'v' }) }));
 vi.mock('next/font/local', () => ({ default: () => ({ className: 'f', variable: 'v' }) }));
 const { metadata } = await import('./[lang]/layout');
 
