@@ -1546,7 +1546,7 @@ modules:
     result: พอร์ตจำลองเปลี่ยน (201 ที่ Go)
     exceptions:
     - หน้าจอเรียก /strategy-api/api/paper/* ซึ่งบริการ Python ไม่มี → (404) จึงใช้จากหน้านี้ไม่ได้
-    - ไม่ใช่ admin → (403)
+    - เข้าระบบด้วยผู้ใช้ที่ไม่ใช่ admin → (403) ส่วน service token ที่ถูกต้องใช้ได้
     - เงินหรือของไม่พอ → (400)
     details:
     - ทางที่ใช้ได้คือ /api/paper/* ของ Go
@@ -2643,8 +2643,9 @@ modules:
     result: ผลจากข้อมูลจำลอง ไม่ใช่ราคาจริง
     exceptions:
     - ไม่ใช่ admin เรียกผ่านเว็บ → Admin role required (403)
-    - เรียกบริการ Python ตรงโดย token ไม่ถูกต้อง → (401)
+    - เรียกบริการ Python ตรงโดย token ไม่ถูกต้อง → (401) เมื่อตั้ง AUTH_TOKEN ไว้ หรือเป็น production
     details:
+    - ไม่ตั้ง AUTH_TOKEN และไม่ใช่ production บริการ Python รับการเรียกตรงโดยไม่ตรวจ token
     - proxy อนุญาตส่วน backtest แต่ทุก POST ต้องเป็น admin
     rules: []
     data: []
@@ -3703,12 +3704,15 @@ modules:
     - ส่งออกเป็นไฟล์
     - นำเข้าจากไฟล์
     - หรือรีเซ็ตเป็นค่าเริ่มต้น
-    result: ผ่าน API การตั้งค่าเป็นตามไฟล์หรือค่าเริ่ม ผ่านหน้าจอยังทำไม่ได้
+    result: Export Config ได้ไฟล์ และ Import Config ใช้ค่าจากไฟล์ที่รูปแบบถูก ส่วนรีเซ็ตทำได้ผ่าน API เท่านั้น
     exceptions:
-    - ปุ่มส่งออกและรีเซ็ตในหน้า settings ไม่ส่ง token → (401) ขึ้นข้อความล้มเหลว
+    - ปุ่ม Database Backup และ Reset All Settings ไม่ส่ง token → (401) ขึ้นข้อความล้มเหลว
+    - นำเข้าไฟล์ที่ส่งออกมาโดยไม่แก้ → ตอบสำเร็จแต่ค่าไม่เปลี่ยน เพราะไฟล์ห่อ preferences ไว้ใต้ data
+    - ไม่ใช่ admin → (403)
     - ไฟล์ผิดรูป → (400)
     details:
     - ครอบคลุมเฉพาะ preferences ไม่รวมข้อมูลอื่น
+    - ไฟล์นำเข้าต้องมี preferences อยู่ชั้นนอกสุด
     - 'ฟังก์ชัน Go: ExportData, ImportData, ResetSettings (ใน settings_handler.go)'
     rules: []
     data:
