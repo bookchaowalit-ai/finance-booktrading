@@ -286,8 +286,9 @@ modules:
     - อ่านสถานะบอตจาก Redis
     - อ่านพอร์ตจำลอง
     - แสดงกำไรขาดทุนแยกบอต
-    result: เห็นผลของบอตทุกตัวที่มีสถานะใน Redis
+    result: ตั้งใจให้เห็นผลของบอตทุกตัวที่มีสถานะใน Redis แต่ตอนนี้หน้าเว็บโหลดไม่ได้
     exceptions:
+    - หน้า money เรียก /api/dashboard/money โดยไม่ส่ง token → (401) หน้าแสดง error HTTP 401 ส่วน API ใช้ได้เมื่อส่ง token
     - Redis ไม่มีคีย์ → ไม่แสดงบอตนั้น
     details:
     - อ่าน arbitrage_paper:state, poly_paper:state, real_grid (10 คู่ เฉพาะที่เคยมีเทรด), dca_bot, trend_bot, futures_bot
@@ -2096,15 +2097,18 @@ modules:
     steps:
     - อ่านราคา
     - ตัดสินซื้อหรือขาย
-    - จำลองคำสั่ง หรือส่งคำสั่งจริงเมื่อ BINANCE_TH_USE_TESTNET=false
+    - จำลองคำสั่ง หรือส่งคำสั่งให้ Go backend เมื่อ BINANCE_TH_USE_TESTNET=false
     - บันทึกสถานะใน Redis
     - เปิดให้อ่านสถานะ
-    result: มีสถานะให้หน้าเงินรวมอ่าน เป็นผลจำลองตามค่าเริ่มต้น หรือผลจากคำสั่งจริงเมื่อเปิดเงินจริง
-    exceptions: []
+    result: มีสถานะที่ /api/dashboard/money อ่านได้เมื่อส่ง token เป็นผลจำลองตามค่าเริ่มต้น หรือผลจากคำสั่งที่ส่งผ่าน Go backend
+    exceptions:
+    - หน้า money ไม่ส่ง token → (401) จึงยังไม่แสดงผลของสองบอตนี้
     details:
     - คำสั่งเริ่มบอตใน lifespan ของ app.py ถูกคอมเมนต์ไว้ ต้องเปิดบรรทัดนั้นก่อน
     - ค่าเริ่มต้น BINANCE_TH_USE_TESTNET=true จำลองคำสั่งในบอต ไม่ส่งไปกระดาน
-    - 'คำเตือน: ถ้าเปิดบอตขณะ BINANCE_TH_USE_TESTNET=false ทั้งสองบอตส่งคำสั่งซื้อขายเงินจริงผ่าน POST /api/trade/order'
+    - BINANCE_TH_USE_TESTNET=false ปิดการจำลองในบอตเท่านั้น คำสั่งส่งผ่าน POST /api/trade/order และไปกระดานที่ Go backend เลือกอยู่ (EXCHANGE_PROVIDER
+      หรือที่เลือกในหน้าเว็บ)
+    - 'คำเตือน: ถ้า Go backend ตั้งกระดานเป็น mainnet คำสั่งเหล่านี้ใช้เงินจริง'
     rules: []
     data:
     - Redis dca_bot, trend_bot (เขียน)
@@ -2630,7 +2634,7 @@ modules:
     status: ใช้งานในโค้ด
   - id: FL-090
     name: ทดสอบกลยุทธ์ด้วยข้อมูลสังเคราะห์
-    actor: admin
+    actor: admin (ผ่านเว็บ) หรือบริการภายในที่มี service token (เรียกตรง)
     trigger: เรียก /api/backtest ของ Python
     steps:
     - สร้างราคาสุ่มแบบ GBM
@@ -2639,6 +2643,7 @@ modules:
     result: ผลจากข้อมูลจำลอง ไม่ใช่ราคาจริง
     exceptions:
     - ไม่ใช่ admin เรียกผ่านเว็บ → Admin role required (403)
+    - เรียกบริการ Python ตรงโดย token ไม่ถูกต้อง → (401)
     details:
     - proxy อนุญาตส่วน backtest แต่ทุก POST ต้องเป็น admin
     rules: []
@@ -3670,9 +3675,10 @@ modules:
     - อ่านค่า
     - แก้ภาษา ธีม การแจ้งเตือน
     - บันทึก
-    result: ค่าถูกเก็บ
+    result: ผ่าน API ค่าถูกเก็บ ผ่านหน้าจอยังบันทึกไม่ได้
     exceptions:
-    - ไม่ใช่ admin บันทึก → (403)
+    - หน้า settings อ่านและบันทึกโดยไม่ส่ง token → (401) อ่านไม่ได้ใช้ค่าในเบราว์เซอร์ บันทึกขึ้น Failed to save settings
+    - ไม่ใช่ admin บันทึกผ่าน API → (403)
     details:
     - ใช้แถว user_id "default" ร่วมกันทุกคน
     - 'ค่าเริ่มต้น: ภาษา en, ธีม system, แจ้งเทรด บอต error เปิด, เตือนราคาปิด'
@@ -3697,8 +3703,9 @@ modules:
     - ส่งออกเป็นไฟล์
     - นำเข้าจากไฟล์
     - หรือรีเซ็ตเป็นค่าเริ่มต้น
-    result: การตั้งค่าตามไฟล์หรือค่าเริ่ม
+    result: ผ่าน API การตั้งค่าเป็นตามไฟล์หรือค่าเริ่ม ผ่านหน้าจอยังทำไม่ได้
     exceptions:
+    - ปุ่มส่งออกและรีเซ็ตในหน้า settings ไม่ส่ง token → (401) ขึ้นข้อความล้มเหลว
     - ไฟล์ผิดรูป → (400)
     details:
     - ครอบคลุมเฉพาะ preferences ไม่รวมข้อมูลอื่น
