@@ -49,7 +49,7 @@ export default function ActivityFeed({
       if (message.type === 'bot_activity') {
         const activity = message.data as BotActivity;
         const newItem: ActivityItem = {
-          id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          id: `activity_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
           timestamp: new Date(activity.timestamp),
           type: 'activity',
           data: activity,
@@ -65,7 +65,7 @@ export default function ActivityFeed({
       } else if (message.type === 'trade_notification') {
         const trade = message.data as TradeNotification;
         const newItem: ActivityItem = {
-          id: `trade_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          id: `trade_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`,
           timestamp: new Date(trade.timestamp),
           type: 'trade',
           data: trade,

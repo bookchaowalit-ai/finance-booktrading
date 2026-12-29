@@ -5,7 +5,7 @@ Uses free APIs: exchangerate-api.com for forex, and metals.live / open exchange 
 import logging
 from typing import List, Optional, Dict, Any
 import httpx
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 
 from app.market_intel.sources.base import BaseSource
@@ -247,5 +247,5 @@ class MacroSource(BaseSource):
             "base": "USD",
             "rates": {q.symbol: q.price for q in quotes},
             "count": len(quotes),
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
