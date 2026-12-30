@@ -81,7 +81,7 @@ export default function SettingsPage() {
         setPreferences({
           ...data,
           language: savedLang || data.language,
-          theme: savedTheme || data.theme,
+          theme: localStorage.getItem('theme') || data.theme, // read now: the header can change it meanwhile
         });
       }
     } catch {

@@ -1008,7 +1008,8 @@ func (s *DashboardService) GetDashboardSummary(ctx context.Context, userID strin
 		// Over the budget's own period, as the Budgets page shows it.
 		status, err := budgetService.GetBudgetStatus(ctx, budget)
 		if err != nil {
-			continue
+			// The budget still exists: show it without spending instead of dropping it.
+			status = &model.BudgetStatus{BudgetID: budget.ID, BudgetName: budget.Name, BudgetAmount: budget.Amount, Remaining: budget.Amount}
 		}
 		budgetStatus = append(budgetStatus, *status)
 	}
