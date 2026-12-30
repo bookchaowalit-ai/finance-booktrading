@@ -192,6 +192,9 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 	if side, handled := s.gridExitStep(ctx, grid, book, currentPrice, ex); handled {
 		return side
 	}
+	if currentPrice <= 0 {
+		return "" // no price: nothing but an exit is placed
+	}
 	// Inventory stays on the exchange it was bought on. Trading on another one
 	// would mix the two, and an exit would then sell the wrong coins.
 	// Read once: the order below goes to the exchange checked here.

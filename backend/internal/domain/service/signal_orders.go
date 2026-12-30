@@ -62,7 +62,8 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		return false
 	}
 
-	if pending := book.pending[symbol]; pending != nil {
+	pending := book.pending[symbol]
+	if pending != nil {
 		filledSide, final := s.reconcileSignalOrder(ctx, book, symbol, pending, ex)
 		if !final {
 			return false
@@ -83,17 +84,22 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 	// lookup above may just have created one.
 	position, fees, latched, provider := 0.0, 0.0, false, ""
 	s.runningMu.RLock()
-	if pos := s.positions[symbol]; s.botMode == model.BotModeAuto && pos != nil {
+	auto := s.botMode == model.BotModeAuto
+	if pos := s.positions[symbol]; auto && pos != nil {
 		position, fees, latched, provider = pos.quantity, pos.fees, pos.exiting != "", pos.provider
 	}
 	s.runningMu.RUnlock()
 	if latched {
 		return false
 	}
+	if pending != nil && pending.side == "SELL" && side == "SELL" && auto && position <= positionEpsilon {
+		return false // that order just sold all there was to sell
+	}
+	selected := ex.currentProvider() // read once: the check and the order must agree
 	if side == "BUY" {
 		// One position is on one exchange: a buy on another would be sold,
 		// later, on the first.
-		if selected := ex.currentProvider(); position > positionEpsilon && provider != "" && provider != selected {
+		if position > positionEpsilon && provider != "" && provider != selected {
 			s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 				Timestamp: time.Now(),
 				Activity:  "WAITING",
@@ -106,7 +112,7 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		provider = ""
 	}
 	if provider == "" {
-		provider = ex.currentProvider()
+		provider = selected
 	}
 	dust := 0.0
 	if side == "SELL" && position > 0 {

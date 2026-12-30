@@ -114,3 +114,36 @@ func TestAutoDoesNotBuyOnAnotherExchangeWhileHolding(t *testing.T) {
 		t.Fatalf("sells = %+v", s)
 	}
 }
+
+func TestAutoSellSignalAfterThePositionIsGoneSellsNothing(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	signalClock(orders)
+	ex := newExitExchange()
+	ctx := context.Background()
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
+	ex.leaveNew, ex.step = true, 0.01
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "SELL", 1, 99, ex)
+	ex.leaveNew = false
+	ex.status[ex.sells()[0].id] = gridOrderReport{state: gridOrderDone, executedQty: 0.995}
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "SELL", 1, 99, ex)
+	if len(ex.sells()) != 1 || svc.hasPosition("BTCUSDT") {
+		t.Fatalf("sells = %+v", ex.sells())
+	}
+}
+
+// Without a price a triggered exit still sells, and nothing else is placed.
+func TestGridWithoutAPriceOnlyExits(t *testing.T) {
+	svc, _, book, ex, _ := exitGrid(stopAt(5))
+	svc.gridStep(context.Background(), testGrid, book, 0, ex)
+	if len(ex.orders) != 0 {
+		t.Fatalf("orders without a price: %+v", ex.orders)
+	}
+	book.record("BUY", 1, 1)
+	book.addCost(1, 130, "")
+	book.exiting = model.ExitStopLoss
+	svc.gridStep(context.Background(), testGrid, book, 0, ex)
+	if s := ex.sells(); len(s) != 1 || s[0].price != 0 || len(ex.orders) != 1 || book.position != 0 {
+		t.Fatalf("orders = %+v", ex.orders)
+	}
+}

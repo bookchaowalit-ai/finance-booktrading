@@ -27,6 +27,9 @@ type ExchangeManager struct {
 	apiKeys          map[string]*config.ExchangeAPIKey
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
+	// networks is testnet (true) or live per provider, fixed by the first
+	// order the bot places there. Guarded by mu.
+	networks map[config.ExchangeProvider]bool
 }
 
 // Balance represents exchange balance
@@ -110,6 +113,29 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	}
 
 	return manager
+}
+
+// checkNetwork refuses bot orders, lookups and cancels on a provider whose
+// keys moved between testnet and live since the bot's first order there: a
+// testnet position must never be sold on the live account. A restart, which
+// also forgets the positions, clears it. pin fixes the network. The caller
+// holds mu, for writing when pin is set.
+func (m *ExchangeManager) checkNetwork(provider config.ExchangeProvider, pin bool) error {
+	key, ok := m.apiKeys[string(provider)]
+	if !ok || key == nil {
+		return nil // no client either
+	}
+	testnet, pinned := m.networks[provider]
+	if pinned && testnet != key.UseTestnet {
+		return errOtherNetwork
+	}
+	if pin && !pinned {
+		if m.networks == nil {
+			m.networks = map[config.ExchangeProvider]bool{}
+		}
+		m.networks[provider] = key.UseTestnet
+	}
+	return nil
 }
 
 // GetCurrentProvider returns the current exchange provider
@@ -388,11 +414,15 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	if !ValidClientOrderID(clientOrderID) {
 		return nil, fmt.Errorf("invalid client order ID %q", clientOrderID)
 	}
-	m.mu.RLock()
+	m.mu.Lock()
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	m.mu.RUnlock()
+	err := m.checkNetwork(provider, true)
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 
 	switch provider {
 	case config.ExchangeBinance:
@@ -471,7 +501,11 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
+	err := m.checkNetwork(provider, false)
 	m.mu.RUnlock()
+	if err != nil {
+		return nil, err
+	}
 
 	if provider == config.ExchangeBitkub && bk != nil {
 		return lookupBitkubByClientID(ctx, bk, symbol, clientOrderID, since)
@@ -479,7 +513,6 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 
 	var (
 		order *Order
-		err   error
 		fee   func(ctx context.Context, symbol string, order *Order) float64
 	)
 	switch {
@@ -514,7 +547,11 @@ func (m *ExchangeManager) CancelOrderByClientIDOn(ctx context.Context, provider 
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
+	err := m.checkNetwork(provider, false)
 	m.mu.RUnlock()
+	if err != nil {
+		return err
+	}
 
 	switch {
 	case provider == config.ExchangeBinance && executor != nil:

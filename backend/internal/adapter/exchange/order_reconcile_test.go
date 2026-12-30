@@ -254,3 +254,45 @@ func TestPartialFillIsFoundAfterACancel(t *testing.T) {
 		})
 	}
 }
+
+// New keys for the other network must not carry a testnet position to the
+// live account: no order, lookup or cancel until a restart.
+func TestBotOrdersStayOnTheNetworkTheyStartedOn(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Write([]byte(`{"orderId":5,"status":"FILLED","executedQty":"1"}`))
+	}))
+	defer srv.Close()
+	m := &ExchangeManager{
+		currentProvider: config.ExchangeBinance,
+		apiKeys:         map[string]*config.ExchangeAPIKey{"binance": {APIKey: "k", UseTestnet: true}},
+		binanceExecutor: NewBinanceOrderExecutorWithBaseURL("k", "s", srv.URL),
+	}
+	ctx := context.Background()
+	place := func(id string) error {
+		_, err := m.PlaceOrderWithClientIDOn(ctx, config.ExchangeBinance, "BTCUSDT", "SELL", 1, 0, id)
+		return err
+	}
+	if err := place("grid-net-1"); err != nil {
+		t.Fatal(err)
+	}
+	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "live", UseTestnet: false}
+	before := calls
+	if err := place("grid-net-2"); !errors.Is(err, errOtherNetwork) || IsOrderStateUnknown(err) {
+		t.Fatalf("place = %v", err)
+	}
+	if _, err := m.LookupOrderByClientID(ctx, "BTCUSDT", "grid-net-1"); err == nil || errors.Is(err, ErrOrderNotFound) {
+		t.Fatalf("lookup = %v", err)
+	}
+	if err := m.CancelOrderByClientID(ctx, "BTCUSDT", "grid-net-1", time.Now()); err == nil || errors.Is(err, ErrOrderNotFound) {
+		t.Fatalf("cancel = %v", err)
+	}
+	if calls != before {
+		t.Fatal("the live account was contacted")
+	}
+	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k2", UseTestnet: true}
+	if err := place("grid-net-3"); err != nil {
+		t.Fatalf("new keys of the same network must work: %v", err)
+	}
+}

@@ -1246,7 +1246,10 @@ func (s *BotServiceImpl) checkStopLossTakeProfit(ctx context.Context, orders *si
 		price, err := fetchPriceOn(ctx, manager, client, pos.provider, symbol)
 		if err != nil {
 			logger.Warn("Stop-loss check without a price", "symbol", symbol, "error", err)
-			continue
+			if pos.exiting == "" {
+				continue
+			}
+			price = 0 // already triggered: a market exit needs no price
 		}
 		s.autoExitStep(ctx, orders, symbol, rule, price, s.liveExchange(ctx, symbol, manager, client))
 	}
@@ -1521,11 +1524,12 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	currentPrice, err := fetchPriceOn(ctx, manager, client, book.holdingProvider(), grid.symbol)
 	if err != nil {
 		logger.Info("Error getting ticker", "error", err)
-		if book.pending == nil {
+		if book.pending == nil && book.exiting == "" {
 			return
 		}
-		// An open order is still looked up and cancelled; price 0 triggers
-		// nothing and places nothing.
+		// An open order is still looked up and cancelled, and an exit that
+		// already triggered still sells (at market); price 0 triggers nothing
+		// and places nothing else.
 		currentPrice = 0
 	}
 
