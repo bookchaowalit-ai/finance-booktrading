@@ -54,7 +54,7 @@ func TestSellableQuantityFollowsTheMarketLotSize(t *testing.T) {
 		{1.29, false, 1.29, 0.01},
 	}
 	for _, c := range cases {
-		qty, smallest, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "BTCTHB", c.quantity, c.market)
+		qty, smallest, _, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "BTCTHB", c.quantity, c.market)
 		if err != nil || qty != c.want || smallest != c.smallest {
 			t.Errorf("%v market=%v: qty=%v smallest=%v err=%v; want %v, %v", c.quantity, c.market, qty, smallest, err, c.want, c.smallest)
 		}
@@ -105,20 +105,20 @@ func TestSellableQuantityOnBinanceTH(t *testing.T) {
 				{"symbol":"BTCTHB","baseAsset":"BTC","filters":[{"filterType":"PRICE_FILTER"},{"filterType":"LOT_SIZE","stepSize":"0.000010"}]}]}`))
 			return
 		}
-		w.Write([]byte(`{"balances":[{"asset":"THB","free":"900","locked":"0"},{"asset":"BTC","free":"` + free + `","locked":"0"}]}`))
+		w.Write([]byte(`{"balances":[{"asset":"THB","free":"900","locked":"0"},{"asset":"BTC","free":"` + free + `","locked":"0.001"}]}`))
 	})
 	m := &ExchangeManager{binanceTHAdapter: a}
 	ctx := context.Background()
 
-	qty, step, err := m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, true)
-	if err != nil || qty != 0.00999 || step != 0.00001 {
+	qty, step, owned, err := m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, true)
+	if err != nil || qty != 0.00999 || step != 0.00001 || math.Abs(owned-0.01099001) > 1e-12 {
 		t.Fatalf("after the fee: qty=%v step=%v err=%v", qty, step, err)
 	}
 	free = "5"
-	if qty, _, _ = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, true); qty != 0.01 {
+	if qty, _, _, _ = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, true); qty != 0.01 {
 		t.Fatalf("the owner's other coins must not be sold: qty=%v", qty)
 	}
-	if _, _, err = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "ETHTHB", 1, true); err == nil {
+	if _, _, _, err = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "ETHTHB", 1, true); err == nil {
 		t.Fatal("a symbol without a lot size must be an error")
 	}
 }

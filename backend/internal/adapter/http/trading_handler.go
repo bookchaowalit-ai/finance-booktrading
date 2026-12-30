@@ -39,6 +39,8 @@ type StartBotRequest struct {
 	LowerPrice float64 `json:"lowerPrice"`
 	UpperPrice float64 `json:"upperPrice"`
 	Investment float64 `json:"investment"`
+	// CheckedOrders: see input.BotStartParams.
+	CheckedOrders []string `json:"checkedOrders"`
 }
 
 // StartBot starts the trading bot (delegates to BotService)
@@ -73,9 +75,14 @@ func (h *TradingHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 		UpperPrice: req.UpperPrice,
 		Investment: req.Investment,
 		StartedBy:  getUserIDFromContext(r),
+
+		CheckedOrders: req.CheckedOrders,
 	}
 
 	err := h.botService.Start(r.Context(), params)
+	if writeStartConflict(w, err) {
+		return
+	}
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)

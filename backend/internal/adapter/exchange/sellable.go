@@ -29,11 +29,13 @@ type sellRules struct {
 // the exchange accepts: a rest below it can never be sold. A minimum order
 // value is not part of it, because that changes with the price.
 //
+// owned is all of the coin on the account, free or locked, -1 when not known.
+//
 // It is never more than quantity. It can be less: part of the coins can be
 // locked in another order, an order has a maximum size, and quantities have to
 // be a multiple of the lot step. When the free balance cannot be read, all of
 // quantity counts as free.
-func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest float64, err error) {
+func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest, owned float64, err error) {
 	m.mu.RLock()
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
@@ -42,41 +44,45 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 	var rules sellRules
 	var balances []Balance
 	free := 0.0
+	owned = -1
 	switch provider {
 	case config.ExchangeBinance:
 		if executor == nil {
-			return 0, 0, fmt.Errorf("Binance order executor not initialized")
+			return 0, 0, -1, fmt.Errorf("Binance order executor not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, executor.httpClient, executor.baseURL+executor.apiRoot()+"/exchangeInfo", symbol, market); err != nil {
-			return 0, 0, err
+			return 0, 0, -1, err
 		}
 		balances, err = m.getBinanceBalances(ctx)
 	case config.ExchangeBinanceTH:
 		if thAdapter == nil {
-			return 0, 0, fmt.Errorf("Binance TH adapter not initialized")
+			return 0, 0, -1, fmt.Errorf("Binance TH adapter not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, thAdapter.httpClient, thAdapter.baseURL+"/api/v1/exchangeInfo", symbol, market); err != nil {
-			return 0, 0, err
+			return 0, 0, -1, err
 		}
 		balances, err = thAdapter.GetBalances(ctx)
 	case config.ExchangeBitkub:
-		return quantity, 0, nil // no exit rules there (see exit_rules.go)
+		return quantity, 0, -1, nil // no exit rules there (see exit_rules.go)
 	default:
-		return 0, 0, fmt.Errorf("unsupported exchange: %s", provider)
+		return 0, 0, -1, fmt.Errorf("unsupported exchange: %s", provider)
 	}
 	if err != nil {
 		// The lot rules still hold: an exit that ignores them is refused on
 		// every retry for as long as the balance cannot be read.
 		logger.Warn("Free balance not known, sizing the exit by the position", "symbol", symbol, "provider", provider, "error", withoutURL(err))
 		free = quantity
+	} else {
+		owned = 0
 	}
 	for _, b := range balances {
 		if strings.EqualFold(b.Currency, rules.base) {
 			free += b.Free
+			owned += b.Free + b.Locked
 		}
 	}
 
-	return rules.fit(math.Min(quantity, free)), math.Max(rules.step, rules.minQty), nil
+	return rules.fit(math.Min(quantity, free)), math.Max(rules.step, rules.minQty), owned, nil
 }
 
 // fit returns the largest quantity up to quantity that the rules allow.

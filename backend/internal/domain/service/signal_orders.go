@@ -129,9 +129,16 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 	}
 	dust := 0.0
 	if side == "SELL" && position > 0 {
-		quantity, dust = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
+		var missing float64
+		quantity, dust, missing = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
+		position -= s.dropMissing(book, symbol, missing, dust)
 		if quantity <= 0 {
 			s.reportNothingSellable(symbol, "SELL signal", position)
+			if exitClosed(position-fees, dust) {
+				s.runningMu.Lock()
+				delete(s.positions, symbol)
+				s.runningMu.Unlock()
+			}
 			return false
 		}
 	}
@@ -150,7 +157,22 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 // submitSignalOrder records and submits one order and applies the answer. It
 // reports whether the order filled.
 func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, ex gridExchange) bool {
-	s.tagAccount(order)
+	var proof *buyProof
+	s.runningMu.RLock()
+	pos := s.positions[symbol]
+	if pos != nil && pos.quantity > positionEpsilon {
+		known := pos.proof
+		proof = &known
+	}
+	s.runningMu.RUnlock()
+	if !s.useAccount(ctx, symbol, order, proof, ex) {
+		return false
+	}
+	if proof != nil {
+		s.runningMu.Lock()
+		pos.proof = *proof
+		s.runningMu.Unlock()
+	}
 	side, quantity, currentPrice := order.side, order.quantity, order.price
 	if err := s.noteSubmission(ctx, symbol, order); err != nil {
 		logger.Warn("Signal trade order not placed", "symbol", symbol, "side", side, "error", err)
@@ -202,6 +224,7 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 	report, err := ex.lookup(lookupCtx, order.provider, order.clientOrderID, order.submittedAt)
 	cancel()
 	if err != nil {
+		order.missingSince = time.Time{} // only answers in a row count
 		logger.Warn("Signal order reconciliation failed", "symbol", symbol, "clientOrderId", order.clientOrderID, "error", err)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
@@ -294,7 +317,7 @@ func (s *BotServiceImpl) cancelStaleSignalOrder(ctx context.Context, book *signa
 	if now.Sub(order.submittedAt) < gridOrderMaxAge && !order.cancelNow {
 		return
 	}
-	if !order.cancelRequestedAt.IsZero() && now.Sub(order.cancelRequestedAt) < gridCancelRetry {
+	if !order.cancelRequestedAt.IsZero() && now.Sub(order.cancelRequestedAt) < order.cancelRetry() {
 		return
 	}
 	order.cancelRequestedAt = now
@@ -333,11 +356,12 @@ func (s *BotServiceImpl) recordSignalFill(ctx context.Context, book *signalOrder
 		pos := s.positions[symbol]
 		switch {
 		case side == "BUY" && pos == nil:
-			s.positions[symbol] = &positionInfo{entryPrice: price, quantity: qty, entryTime: time.Now(), provider: order.provider, peakPrice: order.peak, exiting: order.stopReason, fees: order.baseFee}
+			s.positions[symbol] = &positionInfo{entryPrice: price, quantity: qty, entryTime: time.Now(), provider: order.provider, peakPrice: order.peak, exiting: order.stopReason, fees: order.baseFee, proof: proofOf(order), boughtAt: book.now()}
 		case side == "BUY":
 			pos.entryPrice = (pos.entryPrice*pos.quantity + price*qty) / (pos.quantity + qty)
 			pos.quantity += qty
 			pos.fees += order.baseFee
+			pos.proof, pos.boughtAt = proofOf(order), book.now()
 			pos.peakPrice = math.Max(pos.peakPrice, order.peak)
 			if pos.exiting == "" {
 				pos.exiting = order.stopReason // triggered while the buy was open

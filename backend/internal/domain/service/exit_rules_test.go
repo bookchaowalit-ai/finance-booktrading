@@ -24,6 +24,7 @@ type exitExchange struct {
 	step     float64
 	fee      float64 // baseFee reported for a filled buy
 	noFree   bool
+	gone     bool // free is all there is on the account
 	sizeErr  error
 	leaveNew bool
 }
@@ -48,17 +49,21 @@ func (e *exitExchange) place(ctx context.Context, provider, id, side string, qua
 	return report, nil
 }
 
-func (e *exitExchange) sellable(ctx context.Context, provider string, quantity float64, market bool) (float64, float64, error) {
+func (e *exitExchange) sellable(ctx context.Context, provider string, quantity float64, market bool) (float64, float64, float64, error) {
+	owned := -1.0
+	if e.gone {
+		owned = e.free
+	}
 	if e.sizeErr != nil {
-		return 0, 0, e.sizeErr
+		return 0, 0, -1, e.sizeErr
 	}
 	if e.noFree {
-		return 0, e.step, nil
+		return 0, e.step, owned, nil
 	}
 	if e.free > 0 {
 		quantity = math.Min(quantity, e.free)
 	}
-	return quantity, e.step, nil
+	return quantity, e.step, owned, nil
 }
 
 func (e *exitExchange) sells() (out []placedOrder) {

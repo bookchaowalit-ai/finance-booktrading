@@ -174,6 +174,15 @@ func (o *gridPendingOrder) placePrice() float64 {
 	return o.price
 }
 
+// cancelRetry is the minimum time between two cancel requests: short when an
+// exit waits for it.
+func (o *gridPendingOrder) cancelRetry() time.Duration {
+	if o.cancelNow {
+		return exitRetryDelay
+	}
+	return gridCancelRetry
+}
+
 // nextClientOrderID returns a new client order ID for this run.
 func (b *gridBook) nextClientOrderID() string {
 	b.seq++
@@ -200,6 +209,7 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 	if order := book.pending; order != nil {
 		order.cancelNow = book.exiting != "" && !order.exit
 		before, costBefore := book.held()
+		peakBefore := book.peak // a fill found below raises it
 		filled := s.reconcileGridOrder(ctx, grid, book, ex)
 		// The price was read before the lookup, so it says nothing about coins
 		// the lookup just found: those wait for the next price. The coins held
@@ -208,14 +218,14 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 			s.watchExit(grid.symbol, book, currentPrice)
 		} else if before > positionEpsilon && currentPrice > 0 && book.exiting == "" {
 			entry := costBefore / before
-			reason := book.exitReason(entry, math.Max(math.Max(book.peak, entry), currentPrice), currentPrice)
+			reason := book.exitReason(entry, math.Max(math.Max(peakBefore, entry), currentPrice), currentPrice)
 			if reason != "" && reason != model.ExitTakeProfit {
 				book.exiting = reason
 				s.reportExit(grid.symbol, reason, entry, currentPrice)
 			}
 		}
-		if book.pending == order && book.exiting != "" && !order.exit && !order.unknown && !order.cancelNow {
-			order.cancelNow = true
+		if book.pending == order && book.exiting != "" && !order.exit && !order.unknown {
+			order.cancelNow = true // also when the lookup failed
 			s.cancelStaleGridOrder(ctx, grid, book, order, ex)
 		}
 		return filled
@@ -302,7 +312,13 @@ func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, b
 	if ctx.Err() != nil {
 		return ""
 	}
-	s.tagAccount(order)
+	var proof *buyProof
+	if book.position > positionEpsilon {
+		proof = &book.proof
+	}
+	if !s.useAccount(ctx, grid.symbol, order, proof, ex) {
+		return ""
+	}
 	symbol, side, quantity, currentPrice, clientOrderID := grid.symbol, order.side, order.quantity, order.price, order.clientOrderID
 	if err := s.noteSubmission(ctx, symbol, order); err != nil {
 		logger.Warn("Grid order not placed", "symbol", symbol, "side", side, "error", err)
@@ -358,6 +374,7 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 	}
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if err != nil {
+		order.missingSince = time.Time{} // only answers in a row count
 		level, msg := "warning", "lookup failed, will retry"
 		if errors.Is(err, exchange.ErrReconcileUnsupported) {
 			level, msg = "error", "this exchange cannot look orders up; the grid is paused until the order is reconciled manually and the bot restarted"
@@ -390,7 +407,7 @@ func (s *BotServiceImpl) cancelStaleGridOrder(ctx context.Context, grid gridPara
 	if now.Sub(order.submittedAt) < gridOrderMaxAge && !order.cancelNow {
 		return
 	}
-	if !order.cancelRequestedAt.IsZero() && now.Sub(order.cancelRequestedAt) < gridCancelRetry {
+	if !order.cancelRequestedAt.IsZero() && now.Sub(order.cancelRequestedAt) < order.cancelRetry() {
 		return
 	}
 	order.cancelRequestedAt = now
@@ -488,6 +505,7 @@ func (s *BotServiceImpl) recordGridFill(grid gridParams, book *gridBook, order *
 		if order.side == "BUY" {
 			book.addCost(qty, order.fillPrice(), order.provider)
 			book.fees += order.baseFee
+			book.proof, book.boughtAt = proofOf(order), book.now()
 		}
 	}
 	price := order.fillPrice()

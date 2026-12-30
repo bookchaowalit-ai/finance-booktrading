@@ -217,17 +217,7 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.botHandler.Start(r.Context(), params); err != nil {
-		var left *input.OrdersLeftError
-		if errors.As(err, &left) {
-			ids := make([]string, len(left.Orders))
-			for i, o := range left.Orders {
-				ids[i] = o.ClientOrderID
-			}
-			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "orders_left", "orders": ids})
-			return
-		}
-		if errors.Is(err, input.ErrLateFills) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "late_fills"})
+		if writeStartConflict(w, err) {
 			return
 		}
 		respondError(w, "Internal server error", err, http.StatusInternalServerError)
@@ -1159,4 +1149,23 @@ func Logger(next http.Handler) http.Handler {
 		logger.Info("HTTP request", "method", r.Method, "path", r.URL.Path)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// writeStartConflict answers a start that waits for the user, and reports
+// whether err was one.
+func writeStartConflict(w http.ResponseWriter, err error) bool {
+	var left *input.OrdersLeftError
+	if errors.As(err, &left) {
+		ids := make([]string, len(left.Orders))
+		for i, o := range left.Orders {
+			ids[i] = o.ClientOrderID
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "orders_left", "orders": ids})
+		return true
+	}
+	if errors.Is(err, input.ErrLateFills) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "late_fills"})
+		return true
+	}
+	return false
 }

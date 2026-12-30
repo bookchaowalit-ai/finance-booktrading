@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 	"trading-bot-system/backend/internal/adapter/database"
@@ -30,12 +31,6 @@ type ExchangeManager struct {
 	apiKeys          map[string]*config.ExchangeAPIKey
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
-	// botRun says whether a bot run uses the keys, keyChanges how many saves or
-	// removals are under way, removedKeys which account's keys were removed
-	// during the run. Guarded by mu.
-	botRun      bool
-	keyChanges  int
-	removedKeys map[string]config.ExchangeAPIKey
 }
 
 // Balance represents exchange balance
@@ -143,57 +138,24 @@ func (m *ExchangeManager) accountTagLocked(provider string) string {
 	return accountTag(key.APIKey, key.UseTestnet)
 }
 
-// BeginBotRun keeps the saved keys as they are until EndBotRun: with others
-// (another account, testnet) the bot would lose sight of its orders and coins.
-func (m *ExchangeManager) BeginBotRun() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.keyChanges > 0 {
-		return errors.New("exchange keys are being changed: try again in a moment")
+// OrderAccount is the account tag in a bot's client order ID
+// (kind-run-number-tag), "" without one.
+func OrderAccount(clientOrderID string) string {
+	if parts := strings.Split(clientOrderID, "-"); len(parts) == 4 {
+		return parts[3]
 	}
-	m.botRun, m.removedKeys = true, map[string]config.ExchangeAPIKey{}
-	return nil
+	return ""
 }
 
-// EndBotRun allows every change of keys again.
-func (m *ExchangeManager) EndBotRun() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.botRun, m.removedKeys = false, nil
-}
+// errOtherKeys: the order belongs to the account of other keys than those in use.
+var errOtherKeys = errors.New("the exchange keys are not the ones this order belongs to")
 
-// ErrKeysInUse refuses other keys while a bot runs.
-var ErrKeysInUse = errors.New("the bot is running with the saved exchange keys: stop the bot first, or confirm that the new keys belong to the same account")
-
-// beginKeyChange starts a save of keys (tag names their account) or, with an
-// empty tag, a removal. Removing is always possible: it is what one does when a
-// key leaked. During a run keys are replaced only when the user says they are of
-// the same account (sameAccount; the network must match), or when they are the
-// ones removed during it. The caller calls endKeyChange when it is done.
-func (m *ExchangeManager) beginKeyChange(provider, tag string, testnet, sameAccount bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.botRun && tag != "" {
-		last := m.apiKeys[provider]
-		if removed, ok := m.removedKeys[provider]; last == nil && ok {
-			last = &removed
-			sameAccount = sameAccount || accountTag(removed.APIKey, removed.UseTestnet) == tag
-		}
-		if last != nil && last.UseTestnet != testnet {
-			sameAccount = false
-		}
-		if !sameAccount {
-			return ErrKeysInUse
-		}
-	}
-	m.keyChanges++
-	return nil
-}
-
-func (m *ExchangeManager) endKeyChange() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.keyChanges--
+// otherKeysLocked reports whether clientOrderID names other keys than those in
+// use on provider. Read under the lock the client is taken under, so a change
+// of keys cannot come in between.
+func (m *ExchangeManager) otherKeysLocked(provider config.ExchangeProvider, clientOrderID string) bool {
+	account := OrderAccount(clientOrderID)
+	return account != "" && account != m.accountTagLocked(string(provider))
 }
 
 // GetCurrentProvider returns the current exchange provider
@@ -219,23 +181,8 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 
 // ConfigureExchange configures API keys for an exchange provider
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
-	return m.configureExchange(provider, apiKey, apiSecret, useTestnet, false)
-}
-
-// RotateKeys is ConfigureExchange with keys the user says are of the account in
-// use, which a running bot can go on with.
-func (m *ExchangeManager) RotateKeys(provider, apiKey, apiSecret string, useTestnet bool) error {
-	return m.configureExchange(provider, apiKey, apiSecret, useTestnet, true)
-}
-
-func (m *ExchangeManager) configureExchange(provider, apiKey, apiSecret string, useTestnet, sameAccount bool) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
-
-	if err := m.beginKeyChange(provider, accountTag(apiKey, useTestnet), useTestnet, sameAccount); err != nil {
-		return err
-	}
-	defer m.endKeyChange()
 
 	// Save to database
 	if m.dbRepo != nil {
@@ -278,10 +225,6 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
-	if err := m.beginKeyChange(provider, "", false, false); err != nil {
-		return err
-	}
-	defer m.endKeyChange()
 	m.dropClients(provider)
 
 	// A provider without stored keys is not an error for the database.
@@ -303,9 +246,6 @@ func (m *ExchangeManager) dropClients(provider string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.botRun && m.apiKeys[provider] != nil {
-		m.removedKeys[provider] = *m.apiKeys[provider]
-	}
 	delete(m.apiKeys, provider)
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:
@@ -499,7 +439,11 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
+	otherKeys := m.otherKeysLocked(provider, clientOrderID)
 	m.mu.RUnlock()
+	if otherKeys {
+		return nil, errOtherKeys // not sent
+	}
 
 	switch provider {
 	case config.ExchangeBinance:
@@ -573,15 +517,23 @@ func (m *ExchangeManager) LookupOrderByClientIDSince(ctx context.Context, symbol
 
 // LookupOrderByClientIDOn is LookupOrderByClientIDSince on the given provider:
 // an order is looked up where it was placed, whatever the current provider.
+// Found with other keys than it was placed with, it proves that both are of one
+// account; not found, it proves nothing and that is an error, never
+// ErrOrderNotFound.
 func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, clientOrderID string, since time.Time) (*OrderReport, error) {
 	m.mu.RLock()
+	otherKeys := m.otherKeysLocked(provider, clientOrderID)
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
 	m.mu.RUnlock()
 
 	if provider == config.ExchangeBitkub && bk != nil {
-		return lookupBitkubByClientID(ctx, bk, symbol, clientOrderID, since)
+		report, err := lookupBitkubByClientID(ctx, bk, symbol, clientOrderID, since)
+		if otherKeys && errors.Is(err, ErrOrderNotFound) {
+			return nil, errOtherKeys
+		}
+		return report, err
 	}
 
 	var (
@@ -598,6 +550,9 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 		fee = thAdapter.buyFee
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrReconcileUnsupported, provider)
+	}
+	if otherKeys && errors.Is(err, ErrOrderNotFound) {
+		return nil, errOtherKeys
 	}
 	if err != nil {
 		return nil, err

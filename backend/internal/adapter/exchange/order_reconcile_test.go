@@ -264,43 +264,33 @@ func (to redirectTo) RoundTrip(r *http.Request) (*http.Response, error) {
 	return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
 }
 
-func TestKeysStayAsTheyAreWhileTheBotRuns(t *testing.T) {
-	m := &ExchangeManager{apiKeys: map[string]*config.ExchangeAPIKey{"bitkub": {APIKey: "old"}}}
-	save := func() error { return m.ConfigureExchange("bitkub", "new", "s", false) }
-	if err := m.BeginBotRun(); err != nil {
+// An order goes out with, and is judged by, the keys its ID names.
+func TestOrdersKeepToTheirKeys(t *testing.T) {
+	posts, found := 0, false
+	a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			posts++
+		}
+		if found {
+			w.Write([]byte(`{"orderId":5,"status":"FILLED","side":"SELL","executedQty":"1"}`))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		w.Write([]byte(`{"code":-2013,"msg":"Order does not exist."}`))
+	})
+	m := &ExchangeManager{binanceTHAdapter: a, apiKeys: map[string]*config.ExchangeAPIKey{"binance_th": {APIKey: "new"}}}
+	ctx, own, other := context.Background(), "grid-r-1-"+accountTag("new", false), "grid-r-2-"+accountTag("old", false)
+	if _, err := m.PlaceOrderWithClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", "SELL", 1, 0, other); err == nil || IsOrderStateUnknown(err) || posts != 0 {
+		t.Fatalf("sent with other keys: err=%v posts=%d", err, posts)
+	}
+	if _, err := m.LookupOrderByClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", own, time.Now()); !errors.Is(err, ErrOrderNotFound) {
 		t.Fatal(err)
 	}
-	if save() == nil || m.apiKeys["bitkub"].APIKey != "old" {
-		t.Fatal("keys replaced under a running bot")
+	if _, err := m.LookupOrderByClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", other, time.Now()); err == nil || errors.Is(err, ErrOrderNotFound) {
+		t.Fatalf("a miss with other keys proves nothing: %v", err)
 	}
-	if err := m.DeleteExchange("bitkub"); err != nil {
-		t.Fatal(err) // a leaked key must go at once
-	}
-	if save() == nil {
-		t.Fatal("another account's keys saved under a running bot")
-	}
-	if err := m.ConfigureExchange("bitkub", "old", "s", false); err != nil {
-		t.Fatal(err) // the same keys again
-	}
-	if m.RotateKeys("bitkub", "next", "s", true) == nil {
-		t.Fatal("testnet is never the same account")
-	}
-	if err := m.RotateKeys("bitkub", "next", "s", false); err != nil {
-		t.Fatal(err) // a revoked key, replaced without losing the position
-	}
-	m.EndBotRun()
-	if err := save(); err != nil {
-		t.Fatal(err)
-	}
-	// And no run starts in the middle of a change.
-	if err := m.beginKeyChange("bitkub", "x", false, false); err != nil {
-		t.Fatal(err)
-	}
-	if m.BeginBotRun() == nil {
-		t.Fatal("a run began while keys were being saved")
-	}
-	m.endKeyChange()
-	if err := m.BeginBotRun(); err != nil {
+	found = true
+	if _, err := m.LookupOrderByClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", other, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 }

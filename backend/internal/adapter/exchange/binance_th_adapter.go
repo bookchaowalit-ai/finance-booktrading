@@ -69,7 +69,7 @@ func (b *BinanceTHAdapter) GetBalances(ctx context.Context) ([]Balance, error) {
 	req.Header.Set("X-MBX-APIKEY", b.apiKey)
 	req.Header.Set("Accept", "application/json")
 
-	logger.Info("Binance TH balance request", "url", reqURL, "api_key_prefix", b.apiKey[:8])
+	logger.Info("Binance TH balance request", "url", b.baseURL+path)
 
 	// Execute request
 	resp, err := b.httpClient.Do(req)

@@ -386,6 +386,9 @@ type positionInfo struct {
 	provider  string
 	// fees is how much of quantity the exchange kept when it was bought.
 	fees float64
+	// proof and boughtAt are its last buy (see buyProof, balanceLag).
+	proof    buyProof
+	boughtAt time.Time
 }
 
 // NewBotService creates a new bot service
@@ -526,16 +529,6 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 			return &input.OrdersLeftError{Orders: left, Detail: strings.Join(names, ", ")}
 		}
 		s.forgetLeftOrders(left)
-	}
-	if em := s.exchangeManager; em != nil {
-		if err := em.BeginBotRun(); err != nil {
-			return err
-		}
-		defer func() {
-			if err != nil {
-				em.EndBotRun()
-			}
-		}()
 	}
 	s.runLoops = &sync.WaitGroup{}
 
@@ -849,22 +842,6 @@ func (s *BotServiceImpl) forgetLeftOrders(left []model.UnresolvedOrder) {
 	}
 }
 
-// tagAccount adds the tag of the keys an order is sent with to its client order
-// ID, so that even after a restart it is never looked up on another account.
-func (s *BotServiceImpl) tagAccount(o *gridPendingOrder) {
-	if tag := s.accountTag(o.provider); tag != "" && orderAccount(o.clientOrderID) == "" {
-		o.clientOrderID += "-" + tag
-	}
-}
-
-// orderAccount is the tag in a client order ID (kind-run-number-tag).
-func orderAccount(clientOrderID string) string {
-	if parts := strings.Split(clientOrderID, "-"); len(parts) == 4 {
-		return parts[3]
-	}
-	return ""
-}
-
 func (s *BotServiceImpl) accountTag(provider string) string {
 	s.runningMu.RLock()
 	em := s.exchangeManager
@@ -1022,11 +999,6 @@ func (s *BotServiceImpl) reconcileUnresolved() (fills []string) {
 	}
 	s.tradedMu.Unlock()
 	for _, o := range orders {
-		// Another account knows nothing of the order, which proves nothing.
-		if account := orderAccount(o.clientOrderID); account != "" && account != s.accountTag(o.provider) {
-			logger.Warn("Unknown order not looked up: the exchange keys changed", "symbol", o.symbol, "clientOrderId", o.clientOrderID)
-			continue
-		}
 		// A retried or late Stop leaves the orders of a run that began since.
 		s.runningMu.RLock()
 		current := s.isRunning && !o.submittedAt.Before(s.startedAt)
@@ -1189,9 +1161,6 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 	defer func() {
 		s.runningMu.Lock()
 		s.stopPending, s.stopFinalizing = false, false
-		if s.exchangeManager != nil {
-			s.exchangeManager.EndBotRun()
-		}
 		s.runningMu.Unlock()
 	}()
 	s.reconcileUnresolved()
@@ -1625,6 +1594,9 @@ type gridBook struct {
 	cost     float64
 	peak     float64
 	provider string
+	// proof and boughtAt are the last buy (see buyProof, balanceLag).
+	proof    buyProof
+	boughtAt time.Time
 	// rule is the user's exit rule; ruleMissing is set while it has never
 	// been read. exiting is the rule that triggered, stoppedBy the stop that
 	// ended buying for this run (see exit_rules.go).

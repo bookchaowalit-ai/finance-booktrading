@@ -2,7 +2,6 @@ package http
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -94,8 +93,6 @@ type ConfigureExchangeRequest struct {
 	APIKey     string `json:"api_key"`
 	APISecret  string `json:"api_secret"`
 	UseTestnet bool   `json:"use_testnet"`
-	// SameAccount confirms new keys of the account in use, for a running bot.
-	SameAccount bool `json:"same_account"`
 }
 
 // SetExchange sets the active exchange provider
@@ -179,15 +176,7 @@ func (h *ExchangeHandler) ConfigureExchange(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Configure the exchange in the manager
-	configure := h.manager.ConfigureExchange
-	if req.SameAccount {
-		configure = h.manager.RotateKeys
-	}
-	if err := configure(req.Provider, req.APIKey, req.APISecret, req.UseTestnet); err != nil {
-		if errors.Is(err, exchange.ErrKeysInUse) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "bot_running"})
-			return
-		}
+	if err := h.manager.ConfigureExchange(req.Provider, req.APIKey, req.APISecret, req.UseTestnet); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{

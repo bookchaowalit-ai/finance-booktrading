@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"trading-bot-system/backend/internal/adapter/exchange"
+	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/domain/model"
 	"trading-bot-system/backend/internal/port/input"
 )
@@ -422,19 +424,6 @@ func TestStartNamesALateFillOnce(t *testing.T) {
 	_ = svc.Stop(context.Background())
 }
 
-// "Not found" on another account proves nothing.
-func TestAnOrderOfAnotherAccountStaysUnresolved(t *testing.T) {
-	svc, _ := newSignalTestService(model.BotModeAuto)
-	stub := &lookupStub{report: gridOrderReport{state: gridOrderNotFound}}
-	svc.orderLookup = func(string) gridExchange { return stub }
-	svc.isRunning = false
-	svc.parkUnknownOrders("BTCUSDT", unknownOrder("sig-x-1-a1b2c3", 2*gridUnknownGrace))
-	svc.reconcileUnresolved()
-	if left, _ := svc.leftOrders(context.Background()); len(left) != 1 || stub.calls.Load() != 0 {
-		t.Fatalf("left=%v lookups=%d", left, stub.calls.Load())
-	}
-}
-
 // Coins of an open buy count in the average before the held ones are judged.
 func TestAutoJudgesHeldAndOpenBuyTogether(t *testing.T) {
 	svc, _ := newSignalTestService(model.BotModeAuto)
@@ -445,5 +434,104 @@ func TestAutoJudgesHeldAndOpenBuyTogether(t *testing.T) {
 	svc.checkAutoPositions(context.Background(), orders, input.SignalConfig{StopLossPct: 0.1, TakeProfitPct: 1}, map[string]positionInfo{"BTCUSDT": pos}, nil, nil)
 	if svc.positions["BTCUSDT"].exiting != "" {
 		t.Fatal("judged by half of the coins")
+	}
+}
+
+// Coins sold by hand are not waited for: a later deposit is not the bot's.
+func TestCoinsSoldByHandEndTheExit(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting, book.boughtAt = 1, 100, "binance", model.ExitStopLoss, now
+	ex := newExitExchange()
+	ex.noFree, ex.gone, ex.step = true, true, 0.001
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if book.position != 1 {
+		t.Fatal("right after the buy the balance may lag")
+	}
+	now = now.Add(2 * balanceLag)
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	ex.noFree, ex.gone = false, false // a deposit
+	now = now.Add(time.Minute)
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if book.position != 0 || len(ex.sells()) != 0 {
+		t.Fatalf("position=%v sells=%v", book.position, ex.sells())
+	}
+}
+
+// Other keys sell the position only once they find its buy.
+func TestOtherKeysMustFindTheBuy(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	svc.exchangeManager = exchange.NewExchangeManager(&config.ExchangeConfig{APIKeys: map[string]*config.ExchangeAPIKey{}}, nil)
+	if err := svc.exchangeManager.ConfigureExchange("binance", "new-key-value", "s", false); err != nil {
+		t.Fatal(err)
+	}
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	book.proof = buyProof{clientOrderID: "grid-r-1-0ld0ld", account: "0ld0ld"}
+	ex := newExitExchange()
+	ex.lookupErr = errors.New("other keys")
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if len(ex.sells()) != 0 {
+		t.Fatal("sold on an account that may be another")
+	}
+	ex.lookupErr = nil
+	ex.status["grid-r-1-0ld0ld"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	now = now.Add(time.Minute)
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if len(ex.sells()) != 1 || exchange.OrderAccount(ex.sells()[0].id) != svc.accountTag("binance") {
+		t.Fatalf("sells=%v", ex.sells())
+	}
+}
+
+// A lookup that fails must not keep the open buy alive under a stop.
+func TestStopCancelsTheBuyWithoutALookup(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	book.exiting = model.ExitStopLoss
+	book.pending = &gridPendingOrder{clientOrderID: "b", side: "BUY", quantity: 2, price: 100, executedQty: 1, cancelNow: true, submittedAt: time.Now()}
+	ex := newExitExchange()
+	ex.lookupErr = errors.New("down")
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if len(ex.cancels) != 1 {
+		t.Fatalf("cancels=%v", ex.cancels)
+	}
+}
+
+// The peak a just-found fill brings does not judge the price from before it.
+func TestAnOldPriceIsNotJudgedByANewPeak(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	book.position, book.cost, book.peak, book.provider = 1, 100, 110, "binance"
+	book.rule = model.StopLossTakeProfit{Enabled: true, TrailingStop: true, TrailingStopPercent: 5}
+	book.pending = &gridPendingOrder{clientOrderID: "b", side: "BUY", quantity: 1, price: 120, provider: "binance", submittedAt: time.Now()}
+	ex := newExitExchange()
+	ex.status["b"] = gridOrderReport{state: gridOrderFilled, executedQty: 1, avgPrice: 120}
+	svc.gridStep(context.Background(), testGrid, book, 105, ex)
+	if book.position != 2 || book.exiting != "" {
+		t.Fatalf("position=%v exiting=%q", book.position, book.exiting)
+	}
+}
+
+func TestOnlyMissesInARowCount(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	order := &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: true, unknown: true, quantity: 1, submittedAt: now}
+	book.pending = order
+	ex := newExitExchange()
+	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
+	svc.reconcileGridOrder(context.Background(), testGrid, book, ex)
+	ex.lookupErr = errors.New("down")
+	now = now.Add(gridUnknownGrace)
+	svc.reconcileGridOrder(context.Background(), testGrid, book, ex)
+	ex.lookupErr = nil
+	svc.reconcileGridOrder(context.Background(), testGrid, book, ex)
+	if book.pending != order {
+		t.Fatal("two misses around an outage gave the sell up")
 	}
 }
