@@ -94,8 +94,8 @@ export default function FinanceGoalsPage() {
     }
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB', minimumFractionDigits: 0 }).format(amount);
+  const formatCurrency = (amount: number, currency = 'THB') => {
+    return new Intl.NumberFormat('th-TH', { style: 'currency', currency, minimumFractionDigits: 0 }).format(amount);
   };
 
   if (loading) {
@@ -154,8 +154,8 @@ export default function FinanceGoalsPage() {
                 </div>
 
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-gray-500 dark:text-gray-400">{formatCurrency(goal.currentAmount || 0)}</span>
-                  <span className="font-bold text-gray-900 dark:text-white">{formatCurrency(goal.targetAmount)}</span>
+                  <span className="text-gray-500 dark:text-gray-400">{formatCurrency(goal.currentAmount || 0, goal.currency || 'THB')}</span>
+                  <span className="font-bold text-gray-900 dark:text-white">{formatCurrency(goal.targetAmount, goal.currency || 'THB')}</span>
                 </div>
 
                 {daysLeft !== null && (

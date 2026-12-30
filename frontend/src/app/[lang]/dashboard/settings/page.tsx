@@ -73,14 +73,16 @@ export default function SettingsPage() {
       }));
     }
 
-    // Then try to load from backend (will override if different)
+    // The server holds one set for everybody: it only fills in what this browser has not saved.
     try {
       const response = await fetch(`${API_BASE_URL}/api/settings/preferences`, { headers: authHeaders() });
       if (response.ok) {
         const data = await response.json();
-        setPreferences(data);
-        // Also update localStorage to match backend
-        localStorage.setItem('preferred_locale', data.language);
+        setPreferences({
+          ...data,
+          language: savedLang || data.language,
+          theme: localStorage.getItem('theme') || data.theme,
+        });
       }
     } catch {
       // silently fail — use localStorage fallback
@@ -93,7 +95,7 @@ export default function SettingsPage() {
     try {
       const response = await fetch(`${API_BASE_URL}/api/settings/preferences`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify(preferences),
       });
 
@@ -158,6 +160,8 @@ export default function SettingsPage() {
 
       if (response.ok) {
         success('Settings reset successfully');
+        localStorage.removeItem('preferred_locale');
+        localStorage.removeItem('theme');
         loadPreferences();
       } else {
         error('Failed to reset settings');

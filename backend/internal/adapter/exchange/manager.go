@@ -180,7 +180,6 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:
 		m.binanceAdapter = nil
-		m.binanceExecutor = nil
 	case config.ExchangeBitkub:
 		m.bitkubClient = nil
 	}
@@ -568,21 +567,10 @@ func (m *ExchangeManager) getBitkubTicker(symbol string) (*TickerInfo, error) {
 	}, nil
 }
 
-// binanceOrders reads the order executor once: removing the keys clears it at any moment.
-func (m *ExchangeManager) binanceOrders() (*BinanceOrderExecutor, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	if m.binanceExecutor == nil {
-		return nil, fmt.Errorf("Binance executor not initialized — configure API keys first")
-	}
-	return m.binanceExecutor, nil
-}
-
 // placeBinanceOrder places a REAL order on Binance Global via the order executor
 func (m *ExchangeManager) placeBinanceOrder(ctx context.Context, symbol string, side string, quantity float64, price float64) (interface{}, error) {
-	executor, err := m.binanceOrders()
-	if err != nil {
-		return nil, err
+	if m.binanceExecutor == nil {
+		return nil, fmt.Errorf("Binance order executor not initialized — configure API keys first")
 	}
 
 	// Determine order type
@@ -600,7 +588,7 @@ func (m *ExchangeManager) placeBinanceOrder(ctx context.Context, symbol string, 
 		Price:    price,
 	}
 
-	result, err := executor.PlaceOrder(ctx, order)
+	result, err := m.binanceExecutor.PlaceOrder(ctx, order)
 	if err != nil {
 		return nil, fmt.Errorf("Binance order failed: %w", err)
 	}
@@ -643,9 +631,7 @@ func (m *ExchangeManager) GetOpenOrdersOn(ctx context.Context, provider config.E
 		}
 		return m.binanceTHAdapter.GetOpenOrders(ctx, symbol)
 	case config.ExchangeBitkub:
-		// Bitkub order ids are not always numbers, and callers match orders by a
-		// numeric id: an id read as 0 would look like an order that is gone.
-		return nil, fmt.Errorf("open orders are not supported on Bitkub")
+		return nil, fmt.Errorf("Bitkub open orders not yet implemented")
 	default:
 		return nil, fmt.Errorf("unsupported exchange: %s", provider)
 	}
