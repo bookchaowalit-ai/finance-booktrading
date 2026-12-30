@@ -181,6 +181,7 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:
 		m.binanceAdapter = nil
+		m.binanceExecutor = nil
 	case config.ExchangeBitkub:
 		m.bitkubClient = nil
 	}

@@ -508,6 +508,17 @@ class RealGridBot:
             state = self.states[symbol]
             state.active_buys = {float(k): v for k, v in data.get("active_buys", {}).items()}
             state.active_sells = {float(k): v for k, v in data.get("active_sells", {}).items()}
+            # Older saves hold Binance Global orders without an id. Nobody can ask the
+            # exchange about those, and they would hide the real order at that price:
+            # drop them, so the next sync imports what is still open with its id.
+            for side, book in (("BUY", state.active_buys), ("SELL", state.active_sells)):
+                for price in [p for p, oid in book.items() if not oid]:
+                    del book[price]
+                    logger.error(
+                        "[RealGrid %s] Saved %s @ %s has no order id: dropped. If it filled while the bot "
+                        "was down, that fill is not booked: check the exchange's trade history",
+                        symbol, side, price,
+                    )
             state.last_price = data.get("last_price", 0.0)
             state.trades_executed = data.get("trades_executed", 0)
             state.daily_pnl = data.get("daily_pnl", 0.0)

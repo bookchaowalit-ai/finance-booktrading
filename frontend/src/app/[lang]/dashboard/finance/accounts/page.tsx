@@ -47,6 +47,7 @@ export default function AccountsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingAccount, setEditingAccount] = useState<AccountData | null>(null);
   const [hasError, setHasError] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const [formData, setFormData] = useState({
     name: '',
@@ -120,6 +121,8 @@ export default function AccountsPage() {
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
     const values = {
       ...formData,
       type: formData.type as AccountType,
@@ -128,7 +131,10 @@ export default function AccountsPage() {
     };
     try {
       if (editingAccount) {
-        await financeApi.updateAccount(editingAccount.id, { ...editingAccount, ...values });
+        // A balance nobody edited goes back as it is now, not as it was when the form opened.
+        const now = (await financeApi.getAccounts()).find((account) => account.id === editingAccount.id) ?? editingAccount;
+        const balance = values.balance === (editingAccount.balance || 0) ? now.balance : values.balance;
+        await financeApi.updateAccount(editingAccount.id, { ...now, ...values, balance });
       } else {
         await financeApi.createAccount(values);
       }
@@ -137,6 +143,8 @@ export default function AccountsPage() {
       await loadAccounts();
     } catch (err: any) {
       showError(err.message || 'Failed to save account');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -414,7 +422,7 @@ export default function AccountsPage() {
             {/* Modal Footer */}
             <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
               <Button variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button onClick={handleSave} leftIcon={<Check className="w-4 h-4" />}>
+              <Button onClick={handleSave} disabled={saving} leftIcon={<Check className="w-4 h-4" />}>
                 {editingAccount ? 'Update' : 'Add'} Account
               </Button>
             </div>

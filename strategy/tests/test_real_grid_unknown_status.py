@@ -1,5 +1,6 @@
 """An order the exchange cannot report on is never booked as filled."""
 
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -30,3 +31,16 @@ async def test_missing_order_with_unknown_status_stays_tracked(order_id):
     bot._book_buy_fill.assert_not_called()
     bot._realize_sell.assert_not_awaited()
     bot._journal.record_exit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_saved_orders_without_an_id_are_dropped_on_load():
+    bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB")])
+    bot.states["BTCTHB"] = RealGridState(symbol="BTCTHB")
+    saved = {"active_buys": {"100": "", "90": "7"}, "active_sells": {"200": "", "210": "8"}}
+    bot._redis = MagicMock(get=AsyncMock(return_value=json.dumps(saved)))
+
+    assert await bot._load_state("BTCTHB")
+
+    assert bot.states["BTCTHB"].active_buys == {90.0: "7"}
+    assert bot.states["BTCTHB"].active_sells == {210.0: "8"}
