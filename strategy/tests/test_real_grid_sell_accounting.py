@@ -1269,3 +1269,29 @@ async def test_a_sell_waits_for_a_buy_whose_cancel_is_unresolved(monkeypatch):
     await bot._sync_open_orders(cfg, state)
 
     assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_sell_of_unknown_fill_holds_its_lot_and_new_buys(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._last_sync_ok["BTCTHB"] = 1.0
+    assert bot._buy_slot_free(cfg, state)
+
+    bot._unresolved_cancels[("BTCTHB", "12")] = ("SELL", 96.0, 100.0)
+    bot._sell_sizes["12"] = 1.0
+
+    assert bot._lots_maybe_sold(state) == {100.0}
+    assert not bot._buy_slot_free(cfg, state)
+
+
+@pytest.mark.asyncio
+async def test_an_older_listing_does_not_clear_an_unread_buy(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"})
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+    await bot._sync_open_orders(cfg, state)
+    assert bot._pending_buys(state)
+
+    del state.active_buys[90.0]  # booked meanwhile
+    assert not bot._pending_buys(state)

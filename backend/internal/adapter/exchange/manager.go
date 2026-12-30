@@ -25,6 +25,7 @@ type ExchangeManager struct {
 	binanceTHAdapter *BinanceTHAdapter
 	bitkubClient     *bitkub.Client
 	apiKeys          map[string]*config.ExchangeAPIKey
+	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
 }
 
@@ -60,12 +61,14 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	manager := &ExchangeManager{
 		currentProvider: cfg.Provider,
 		apiKeys:         cfg.APIKeys,
+		fromEnv:         map[string]bool{},
 		dbRepo:          dbRepo,
 	}
 
 	// Initialize adapters from env config keys first
 	for provider, key := range cfg.APIKeys {
 		if key.Enabled && key.APIKey != "" {
+			manager.fromEnv[provider] = true
 			switch provider {
 			case string(config.ExchangeBinance):
 				manager.binanceAdapter = NewBinanceAdapter(key.APIKey, key.APISecret, key.UseTestnet)
@@ -185,6 +188,9 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 			logger.Error("Could not delete API key from database", "provider", provider, "error", err)
 			return fmt.Errorf("the keys are out of use now, but still stored and would come back after a restart: try again")
 		}
+	}
+	if m.fromEnv[provider] {
+		return fmt.Errorf("the keys are out of use now, but the server's environment settings hold keys for %s too: remove them there, or they come back after a restart", provider)
 	}
 	return nil
 }

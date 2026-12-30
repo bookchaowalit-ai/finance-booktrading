@@ -33,8 +33,9 @@ func TestDeleteExchangeDropsEveryClientOfTheProvider(t *testing.T) {
 		t.Fatal("orders moved to Binance TH when the Binance testnet keys were removed")
 	}
 	for _, p := range providers {
-		if err := m.DeleteExchange(string(p)); err != nil {
-			t.Fatal(err)
+		// These came with the server's settings, so the page must be told that they load again.
+		if err := m.DeleteExchange(string(p)); err == nil {
+			t.Errorf("%s: no warning that the keys come back after a restart", p)
 		}
 	}
 	if m.binance() != nil || m.executor() != nil || m.binanceTH() != nil || m.bitkub() != nil {

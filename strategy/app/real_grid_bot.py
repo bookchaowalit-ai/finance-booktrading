@@ -400,10 +400,10 @@ class RealGridBot:
         self._tick_lock = asyncio.Lock()
         # (symbol, orderId) cancelled by a kill whose final execution is not
         # known yet; every containment re-checks them.
-        # Symbols with a BUY that left the open list and whose status the last
-        # sync could not read: no SELL is booked before it, or a lot that was
+        # BUYs that left the open list and could not be read, by symbol (order
+        # id -> when noted): no SELL is booked before them, or a lot that was
         # sold would come back as open.
-        self._unread_buys: Set[str] = set()
+        self._unread_buys: Dict[str, Dict[str, float]] = {}
         # SELLs that left the open list and are not booked yet, by symbol
         # (order id -> (price, when noted)): they may have sold lots, so those
         # get no stop, and the symbol gets no new BUY.
@@ -767,23 +767,39 @@ class RealGridBot:
         rest = sorted((p for p in state.buy_fill_prices if p != first), key=state.buy_fill_prices.get)
         return ([first] if first is not None else []) + rest
 
-    def _pending_sells(self, state: RealGridState) -> Dict[str, float]:
-        """SELLs gone from the open list and not booked yet (order id -> price)."""
+    def _pending_buys(self, state: RealGridState) -> bool:
+        """A BUY's outcome is not known: it left the open list unread."""
+        unread = self._unread_buys.get(state.symbol, {})
+        tracked = set(state.active_buys.values())
+        for oid in [o for o in unread if o not in tracked and (state.symbol, o) not in self._unresolved_cancels]:
+            del unread[oid]  # booked or cancelled since
+        return bool(unread)
+
+    def _pending_sells(self, state: RealGridState) -> Dict[str, tuple]:
+        """SELLs that may have executed and are not booked yet: gone from the
+        open list, or cancelled with an unknown fill (order id -> (price, stop lot))."""
         unread = self._unread_sells.get(state.symbol, {})
         for oid, (price, _) in list(unread.items()):
             if state.active_sells.get(price) != oid:
                 del unread[oid]  # booked or cancelled since
-        return {oid: price for oid, (price, _) in unread.items()}
+        out = {oid: (price, None) for oid, (price, _) in unread.items()}
+        for (sym, oid), (side, price, stop_lot) in self._unresolved_cancels.items():
+            if sym == state.symbol and side != "BUY":
+                out[oid] = (price, stop_lot)
+        return out
 
     def _lots_maybe_sold(self, state: RealGridState) -> Set[float]:
         """Lots a SELL gone from the open list but not booked may have sold from."""
         left = {lot: self._lot_quantity(state, lot) for lot in state.buy_fill_prices}
         lots: Set[float] = set()
-        for oid, price in self._pending_sells(state).items():
+        for oid, (price, stop_lot) in self._pending_sells(state).items():
             size = self._sell_sizes.get(oid)
             if size is None:
                 return set(left)
-            for lot in self._lot_order(state, price):
+            order = self._lot_order(state, price)
+            if stop_lot in left:
+                order = [stop_lot] + [lot for lot in order if lot != stop_lot]
+            for lot in order:
                 if size <= 1e-12:
                     break
                 take = min(left[lot], size)
@@ -1918,7 +1934,7 @@ class RealGridBot:
             # BUYs are already on the book (e.g. Redis state lost): no new
             # BUY. SELLs (exits) are not affected.
             return False
-        if cfg.symbol in self._unread_buys or self._pending_sells(state):
+        if self._pending_buys(state) or self._pending_sells(state):
             # Fills not booked yet are missing from the loss limits: no more
             # exposure until the exchange answers for them.
             return False
@@ -1948,7 +1964,7 @@ class RealGridBot:
         BUY-first, so the SELL finds its lot. A zero-fill one realizes
         nothing and is finalized at once.
         """
-        blocked = symbol in self._unread_buys or any(
+        blocked = self._pending_buys(state) or any(
             sym == symbol and side != "SELL" for (sym, _), (side, _, _) in self._unresolved_cancels.items()
         )
         for (sym, order_id), (side, price, stop_lot) in list(self._unresolved_cancels.items()):
@@ -2034,26 +2050,27 @@ class RealGridBot:
                 if oid not in actual_order_ids:
                     filled_buy_prices.append((price, oid))
 
-            # Cleared only once every BUY was read: another sync of the symbol
-            # (a manual restart) may be booking SELLs meanwhile.
-            unread_buy = False
+            # Each is cleared only once it was read, or a newer snapshot lists
+            # it: another sync of the symbol (a manual restart) may overlap.
+            unread_buys = self._unread_buys.setdefault(cfg.symbol, {})
+            for oid in [o for o, noted in unread_buys.items() if o in actual_order_ids and requested_at > noted]:
+                del unread_buys[oid]
             for buy_price, oid in filled_buy_prices:
                 # Verify against the exchange: a disappeared order is NOT
                 # necessarily filled (manual cancel in the app, exchange purge)
                 verdict = await self._verify_fill(cfg.symbol, oid)
                 if verdict == "open":
+                    unread_buys.pop(oid, None)
                     continue  # open-orders snapshot raced; still on the book
                 if verdict == "cancelled":
                     # Cancelled externally; a partial fill stays as a lot.
                     logger.info("[RealGrid %s] BUY @ %d was cancelled externally", cfg.symbol, buy_price)
                     if not await self._book_cancelled_buy(cfg.symbol, state, buy_price, oid):
                         # What it bought is not known yet.
-                        unread_buy = True
-                        self._unread_buys.add(cfg.symbol)
+                        unread_buys[oid] = time.time()
                     continue
                 if verdict == "unknown":
-                    unread_buy = True
-                    self._unread_buys.add(cfg.symbol)
+                    unread_buys[oid] = time.time()
                     if (cfg.symbol, oid) in self._unresolved_cancels or oid in self._uncertain(cfg.symbol):
                         # A kill cancelled it and awaits its real outcome: no
                         # assumed fill, keep it tracked for the retry.
@@ -2102,16 +2119,13 @@ class RealGridBot:
                 del state.active_buys[buy_price]
                 state.order_times.pop(oid, None)
 
-            if not unread_buy:
-                self._unread_buys.discard(cfg.symbol)
-
             # Cancelled SELLs whose execution was unknown, booked after this
             # pass's BUY fills so their lots exist.
             await self._retry_unresolved_sell_cancels(cfg.symbol, state)
 
             known_sells = {oid for st in self.states.values() for oid in st.active_sells.values()} | set(
                 state.active_sells.values()
-            )
+            ) | {oid for _, oid in self._unresolved_cancels}
             self._sell_sizes = {o: q for o, q in self._sell_sizes.items() if o in known_sells or o in actual_order_ids}
 
             # Detect filled SELLs
@@ -2135,7 +2149,7 @@ class RealGridBot:
                     # A kill cancelled it: its real execution is booked by
                     # the cancel retry (or the next kill), never assumed here.
                     continue
-                if cfg.symbol in self._unread_buys:
+                if self._pending_buys(state):
                     continue  # stays tracked: its BUY has to be booked first
                 # Verify against the exchange before booking profit — an
                 # externally-cancelled sell booked as a fill would fabricate PnL
@@ -2295,7 +2309,7 @@ class RealGridBot:
                 drift = drifted(side, price, order_id)
                 if not drift and not aged(order_id):
                     continue
-                if side == "SELL" and cfg.symbol in self._unread_buys:
+                if side == "SELL" and self._pending_buys(state):
                     continue  # a partial fill could not be booked against its lot yet
                 if side == "BUY":
                     # Books any partial fill as a lot (kept tracked if unknown).
