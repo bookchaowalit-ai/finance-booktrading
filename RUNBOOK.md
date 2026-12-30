@@ -190,15 +190,19 @@ The same three steps every time, whatever the answers say. Kill first: stopping 
 container does not cancel open orders.
 
 1. Send the kill **once** and keep the answer. It stops both grid loops and
-   cancels the open orders it can see. Send it to `strategy` itself: the backend
-   proxy (`/strategy-api`) wants the session of an admin and answers `401` to
-   `AUTH_TOKEN`:
+   cancels the open orders it can see. It runs inside the container, which has the
+   token already, and gives up after 30 seconds:
    ```bash
-   curl -s -m 30 -X POST http://127.0.0.1:8001/api/real-grid/kill -H "Authorization: Bearer $AUTH_TOKEN"; echo
+   K='curl -s -m 30 -X POST http://localhost:8000/api/real-grid/kill -H "Authorization: Bearer $AUTH_TOKEN"'
+   docker compose exec -T strategy sh -c "$K"; echo         # local
+   docker exec bookfinance-strategy sh -c "$K"; echo        # production
    ```
+   If you set `SIGNAL_ORDER_EXECUTION_ENABLED=true` yourself (off by default;
+   `docker-compose.prod.yml` does not pass it, so production cannot have it on
+   without an override), skip this step: signal orders would go on during it. Do
+   step 2 now and cancel every order by hand in step 3.
 2. **At once**, also when step 1 gave no answer or an error, stop both services
-   that can place orders. The kill does not stop signal orders, so do not wait
-   and do not retry it first:
+   that can place orders. Do not wait and do not send the kill again first:
    ```bash
    docker compose stop strategy backend                    # local
    docker stop bookfinance-strategy bookfinance-backend    # production
@@ -382,6 +386,8 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    Delete `restore_<before-deploy>.sql` afterwards (the `.gz` stays).
    `-T template0` matters: the image puts TimescaleDB in the default template, and
    `CREATE EXTENSION` would then fail.
+   Before a second try also delete `restore_<before-deploy>.sql`: `noclobber`
+   refuses to write over it.
    `createdb` must succeed: it fails if `restore_check` is left from an
    earlier try, and then nothing is restored. `restore_check` is only ever
    this temporary copy; drop the leftover inside the same container and run
