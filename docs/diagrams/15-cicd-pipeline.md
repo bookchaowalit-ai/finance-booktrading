@@ -21,7 +21,7 @@ flowchart TD
     DB -->|"yes"| IMG["Build backend, frontend, strategy images, push: false, GHA cache"]
     DB -->|"no, e.g. PR"| END1["stop"]
     IMG --> DP{"deploy if: workflow_dispatch and deploy_production and main/master"}
-    DP -->|"yes"| SSH["appleboy/ssh-action: cd /opt/bookfinance, git pull, compose pull, up -d --build, system prune -af --volumes"]
+    DP -->|"yes"| SSH["appleboy/ssh-action: cd /opt/bookfinance, deploy.sh production (refuses without stop and backup)"]
     DP -->|"no"| END2["stop"]
 ```
 

@@ -35,7 +35,7 @@ docker compose up -d --build
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-CI deploy: Actions → `CI/CD Pipeline` → `workflow_dispatch` และติ๊ก `deploy_production=true` บน `main` จากนั้น job `deploy` SSH ไปที่โฮสต์แล้ว `git pull` + `docker compose ... up -d --build` ต้องผ่าน Gate 4 ใน `docs/READINESS_CHECKLIST.md` ก่อน
+CI deploy: Actions → `CI/CD Pipeline` → `workflow_dispatch` และติ๊ก `deploy_production=true` บน `main` จากนั้น job `deploy` SSH ไปที่โฮสต์แล้วรัน `./deploy.sh production` ซึ่งไม่ยอมเริ่มถ้ายังไม่หยุดบอทและสำรองข้อมูลตาม `RUNBOOK.md` ต้องผ่าน Gate 4 ใน `docs/READINESS_CHECKLIST.md` ก่อน
 
 ## 3. Config / secret (ชื่อตัวแปรเท่านั้น)
 

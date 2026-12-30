@@ -9,14 +9,14 @@
 ## Decision
 
 - Full stack: `docker-compose.prod.yml` (postgres, redis, backend, strategy, frontend, caddy) บน host เดียว, path `/opt/bookfinance`; Caddy ทำ TLS อัตโนมัติ.
-- Deploy: job `deploy` ใน `ci-cd.yml` รันเฉพาะ `workflow_dispatch` + `deploy_production=true` บน main: SSH (`appleboy/ssh-action`) → `git pull`, `docker compose pull`, `up -d --build`, `docker system prune -af --volumes`. ไม่มี image registry (`push: false`).
+- Deploy: job `deploy` ใน `ci-cd.yml` รันเฉพาะ `workflow_dispatch` + `deploy_production=true` บน main: SSH (`appleboy/ssh-action`) → `./deploy.sh production`. ไม่มี image registry (`push: false`).
 - Public site `booktrading.bookchaowalit.com` = Vercel project `booktrading-frontend`, deploy ด้วย CLI (ไม่ผูก Git) ตาม SPEC-001 §5 / SPEC-002 §5.
 
 ## Consequences
 
 - Live Vercel site ไม่มี backend: `/api/health` ตอบ 502 `DNS_HOSTNAME_NOT_FOUND` (curl 2026-11-03) เพราะ rewrite ไปหา `http://backend:8080`.
 - ไม่มี run ของ `workflow_dispatch` deploy ใน 90 วันล่าสุด (`gh run list`).
-- `docker system prune -af --volumes` ลบ volume ที่ไม่ถูกใช้ทุกครั้งที่ deploy.
+- Deploy ไม่ลบ image หรือ volume เก่า ต้องเก็บกวาดเองเมื่อดิสก์ใกล้เต็ม.
 
 ## Evidence
 

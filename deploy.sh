@@ -8,6 +8,11 @@ ENVIRONMENT=${1:-production}
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# Production starts only after the emergency stop and the backup (RUNBOOK.md).
+if [ "$ENVIRONMENT" = "production" ]; then
+    exec ./scripts/deploy-production.sh
+fi
+
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
