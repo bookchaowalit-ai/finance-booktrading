@@ -2212,6 +2212,7 @@ class RealGridBot:
             for price, oid in filled_sell_prices:
                 unread_sells[oid] = (price, time.time())
 
+            ended_unfilled = False
             for sell_price, oid in filled_sell_prices:
                 if state.active_sells.get(sell_price) != oid:
                     continue  # cancelled earlier in this pass (superseded stop)
@@ -2229,7 +2230,7 @@ class RealGridBot:
                         self._unresolved_cancels.setdefault(
                             (cfg.symbol, oid), ("SELL", sell_price, self._stop_lot_for(state, sell_price))
                         )
-                        await self._retry_unresolved_sell_cancels(cfg.symbol, state)
+                        ended_unfilled = True
                     continue
                 # Verify against the exchange before booking profit — an
                 # externally-cancelled sell booked as a fill would fabricate PnL
@@ -2293,6 +2294,9 @@ class RealGridBot:
                 del state.active_sells[sell_price]
                 state.order_times.pop(oid, None)
                 await self._cancel_superseded_stops(cfg.symbol, state, booking["stops"])
+
+            if ended_unfilled:  # once for all of them: each run reads every open record
+                await self._retry_unresolved_sell_cancels(cfg.symbol, state)
 
             # Update fill rate
             if state.orders_placed > 0:
