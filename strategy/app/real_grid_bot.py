@@ -1173,6 +1173,21 @@ class RealGridBot:
             self._unresolved_cancels[(symbol, order_id)] = (side, price, stop_lot)
         return executed
 
+    async def _report_go_fill(self, client, result: Dict, symbol: str, order: Dict):
+        """Name what a Go bot order had filled when the drain cancelled it: the
+        stopped Go bot may not know the order any more, and nothing watches
+        those coins."""
+        order_id = order.get("orderId")
+        known = await self._order_status(client, symbol, str(order_id))
+        try:
+            executed = float(known["executedQty"])
+        except (TypeError, KeyError, ValueError):
+            result["unreconciled"].append({"symbol": symbol, "orderId": order_id})
+            return
+        if executed > 0:
+            logger.error("Kill: Go bot order %s %s had filled %s; no stop watches those coins", symbol, order_id, executed)
+            result["partial_fills"].append({"symbol": symbol, "orderId": order_id, "side": order.get("side", ""), "executedQty": executed})
+
     async def _resolve_side(self, client, symbol: str, order_id: str, side: str, price: float, executed: float) -> tuple:
         """Side and price of a filled cancelled order, from the exchange when
         the snapshot lacks them, so BUYs are booked before SELLs."""
@@ -1432,7 +1447,8 @@ class RealGridBot:
                         result["cancelled"] += 1
                         if of_go_bot:
                             self._untrack_go_order(symbol, str(order_id))
-                            continue  # the Go bot books what it filled
+                            await self._report_go_fill(client, result, symbol, order)
+                            continue  # not booked here: the coins are the Go bot's
                         side = order.get("side", "")
                         try:
                             price = float(order.get("price") or 0)

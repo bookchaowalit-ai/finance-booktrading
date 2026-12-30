@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"trading-bot-system/backend/internal/domain/model"
 	"trading-bot-system/backend/internal/domain/repository"
 	"trading-bot-system/backend/internal/logger"
+	"trading-bot-system/backend/internal/port/input"
 )
 
 // What a grid or auto run holds is stored on every change, so that the next
@@ -40,6 +42,7 @@ type storedOrder struct {
 	BaseFee       float64   `json:"base_fee,omitempty"`
 	StopReason    string    `json:"stop_reason,omitempty"`
 	Peak          float64   `json:"peak,omitempty"`
+	Ref           string    `json:"ref,omitempty"` // see exchange.OrderRef
 }
 
 // storedState is what a run holds of one symbol.
@@ -52,6 +55,7 @@ type storedState struct {
 	ProofID     string       `json:"proof_id,omitempty"`
 	ProofAt     time.Time    `json:"proof_at"`
 	ProofKeys   string       `json:"proof_keys,omitempty"`
+	ProofRef    string       `json:"proof_ref,omitempty"`
 	BoughtAt    time.Time    `json:"bought_at"`
 	Exiting     string       `json:"exiting,omitempty"`
 	Levels      []int        `json:"levels,omitempty"`
@@ -67,7 +71,7 @@ func storeOrder(o *gridPendingOrder) *storedOrder {
 		return nil
 	}
 	return &storedOrder{o.clientOrderID, o.side, o.level, o.quantity, o.price, o.submittedAt.UTC(), o.provider, o.unknown,
-		o.cancelUnsure, o.exit, o.dust, o.ownedBefore, o.executedQty, o.avgPrice, o.avgQty, o.baseFee, o.stopReason, o.peak}
+		o.cancelUnsure, o.exit, o.dust, o.ownedBefore, o.executedQty, o.avgPrice, o.avgQty, o.baseFee, o.stopReason, o.peak, ""}
 }
 
 func (o *storedOrder) pending() *gridPendingOrder {
@@ -125,6 +129,10 @@ func (st storedState) withoutPending() storedState {
 		st.Provider, st.BoughtAt = o.provider, o.submittedAt
 		proof := proofOf(o)
 		st.ProofID, st.ProofAt, st.ProofKeys = proof.clientOrderID, proof.submittedAt, proof.account
+		st.Peak = math.Max(st.Peak, o.peak)
+		if st.Exiting == "" {
+			st.Exiting = o.stopReason // triggered while the buy was open
+		}
 	case o.executedQty+positionEpsilon >= st.Quantity:
 		return storedState{}
 	default:
@@ -147,6 +155,10 @@ func (s *BotServiceImpl) saveState(mode model.BotMode, symbol string, st storedS
 	}
 	if st.empty() {
 		return s.dropState(mode, symbol)
+	}
+	st.ProofRef = exchange.OrderRef(symbol, st.ProofID)
+	if st.Pending != nil {
+		st.Pending.Ref = exchange.OrderRef(symbol, st.Pending.ClientOrderID)
 	}
 	data, err := json.Marshal(st)
 	if err != nil {
@@ -245,12 +257,8 @@ func (s *BotServiceImpl) savedSymbols(mode model.BotMode) (out []string) {
 	return out
 }
 
-// loadStates reads what earlier runs held.
-func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedState, error) {
-	store, ok := s.botStatusRepo.(repository.PositionStore)
-	if !ok {
-		return nil, nil
-	}
+// dropStale removes the rows that could not be removed when they should have been.
+func (s *BotServiceImpl) dropStale() error {
 	s.stateMu.Lock()
 	stale := make([]stateKey, 0, len(s.staleStates))
 	for key := range s.staleStates {
@@ -259,8 +267,20 @@ func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedSta
 	s.stateMu.Unlock()
 	for _, key := range stale {
 		if err := s.dropState(key.mode, key.symbol); err != nil {
-			return nil, err
+			return err
 		}
+	}
+	return nil
+}
+
+// loadStates reads what earlier runs held.
+func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedState, error) {
+	store, ok := s.botStatusRepo.(repository.PositionStore)
+	if !ok {
+		return nil, nil
+	}
+	if err := s.dropStale(); err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, tradedSymbolPersistTimeout)
 	defer cancel()
@@ -279,6 +299,10 @@ func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedSta
 		key := stateKey{model.BotMode(row.Mode), row.Symbol}
 		if st.empty() {
 			continue
+		}
+		exchange.RestoreOrderRef(row.Symbol, st.ProofID, st.ProofRef)
+		if st.Pending != nil {
+			exchange.RestoreOrderRef(row.Symbol, st.Pending.ClientOrderID, st.Pending.Ref)
 		}
 		out[key] = st
 		s.savedStates[key] = row.State
@@ -311,7 +335,7 @@ func (s *BotServiceImpl) unsureOrders(ctx context.Context, states map[stateKey]s
 // asked for is only one of them while the exchange still finds it: Binance TH
 // gives a cancelled order another ID. If not, it stays an order that the user
 // has to check, and what is known of its fill is booked.
-func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]storedState, mode model.BotMode, symbol string, unsure map[string]bool) (mine map[string]storedState, others []stateKey, follow map[string]bool) {
+func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]storedState, mode model.BotMode, symbol string, unsure map[string]bool) (mine map[string]storedState, others []stateKey, follow map[string]bool, err error) {
 	mine, follow = map[string]storedState{}, map[string]bool{}
 	for key, st := range states {
 		if key.mode != mode || mode == model.BotModeGrid && key.symbol != symbol {
@@ -319,10 +343,16 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 			continue
 		}
 		if o := st.Pending; o != nil {
-			if (o.CancelUnsure || unsure[o.ClientOrderID]) && !s.findable(ctx, key.symbol, o) {
-				st = st.withoutPending()
-			} else {
+			found := true
+			if o.CancelUnsure || unsure[o.ClientOrderID] {
+				if found, err = s.findable(ctx, key.symbol, o); err != nil {
+					return nil, nil, nil, fmt.Errorf("%w: %s %s: %v", input.ErrOrderUnread, key.symbol, o.ClientOrderID, err)
+				}
+			}
+			if found {
 				follow[o.ClientOrderID] = true
+			} else {
+				st = st.withoutPending()
 			}
 		}
 		if !st.empty() {
@@ -330,14 +360,20 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 		}
 	}
 	slices.SortFunc(others, func(a, b stateKey) int { return strings.Compare(a.leftID(), b.leftID()) })
-	return mine, others, follow
+	return mine, others, follow, nil
 }
 
-func (s *BotServiceImpl) findable(ctx context.Context, symbol string, o *storedOrder) bool {
+// findable reports whether the exchange has the order. An error means that it
+// cannot be asked now; without the keys of the order nobody can.
+func (s *BotServiceImpl) findable(ctx context.Context, symbol string, o *storedOrder) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
 	defer cancel()
-	report, err := s.lookupFor(symbol).lookup(ctx, o.Provider, o.ClientOrderID, o.SubmittedAt)
-	return err == nil && report.state != gridOrderNotFound
+	ex := s.lookupFor(symbol)
+	report, err := ex.lookup(ctx, o.Provider, o.ClientOrderID, o.SubmittedAt)
+	if err != nil && uncheckable(ex, unresolvedOrder{provider: o.Provider, cancelUnsure: true}, err) {
+		return false, err
+	}
+	return err == nil && report.state != gridOrderNotFound, nil
 }
 
 // leftID names a position in the list of things the user confirms.

@@ -33,6 +33,7 @@ type ExchangeManager struct {
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
 	live             *ExchangeManager // what this is a Snapshot of, nil otherwise
+	selectedOnly     bool             // see SelectedOnly
 	// sending is held (read) from the last check of keys and exchange until the
 	// order is out; a change of either takes it before mu. After the change no
 	// order goes out with what was before.
@@ -146,6 +147,14 @@ func (m *ExchangeManager) Snapshot() *ExchangeManager {
 		bitkubClient:     m.bitkubClient,
 		apiKeys:          maps.Clone(m.apiKeys),
 		live:             m,
+	}
+}
+
+// SelectedOnly makes a Snapshot sell only on the selected exchange too, as it
+// buys: for a bot that does not know where the coins are.
+func (m *ExchangeManager) SelectedOnly() {
+	if m != nil {
+		m.selectedOnly = true
 	}
 }
 
@@ -492,7 +501,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		return nil, ErrOtherKeys // not sent
 	}
 	// Nor is an exchange that is not selected any more used for a new entry.
-	if side == "BUY" && m.live != nil && m.live.GetCurrentProvider() != provider {
+	if (side == "BUY" || m.selectedOnly) && m.live != nil && m.live.GetCurrentProvider() != provider {
 		return nil, fmt.Errorf("%s is not the selected exchange any more", provider) // not sent
 	}
 
@@ -595,9 +604,15 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	switch {
 	case provider == config.ExchangeBinance && executor != nil:
 		order, err = executor.GetOrderByClientID(ctx, symbol, clientOrderID)
+		if errors.Is(err, ErrOrderNotFound) {
+			order, err = executor.FindOrder(ctx, symbol, clientOrderID, since)
+		}
 		fee = executor.buyFee
 	case provider == config.ExchangeBinanceTH && thAdapter != nil:
 		order, err = thAdapter.GetOrderByClientID(ctx, symbol, clientOrderID)
+		if errors.Is(err, ErrOrderNotFound) {
+			order, err = thAdapter.FindOrder(ctx, symbol, clientOrderID, since)
+		}
 		fee = thAdapter.buyFee
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrReconcileUnsupported, provider)

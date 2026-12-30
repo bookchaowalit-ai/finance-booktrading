@@ -193,9 +193,9 @@ func (r *PostgresBotStatusRepository) ListTradedSymbols(ctx context.Context) ([]
 // SaveUnresolvedOrder records a submission whose outcome is not known yet.
 func (r *PostgresBotStatusRepository) SaveUnresolvedOrder(ctx context.Context, o model.UnresolvedOrder) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO bot_unresolved_orders (client_order_id, symbol, exchange, submitted_at) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (client_order_id) DO UPDATE SET symbol = EXCLUDED.symbol, exchange = EXCLUDED.exchange, submitted_at = EXCLUDED.submitted_at
-	`, o.ClientOrderID, o.Symbol, o.Exchange, o.SubmittedAt)
+		INSERT INTO bot_unresolved_orders (client_order_id, symbol, exchange, submitted_at, exchange_ref) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (client_order_id) DO UPDATE SET symbol = EXCLUDED.symbol, exchange = EXCLUDED.exchange, submitted_at = EXCLUDED.submitted_at, exchange_ref = EXCLUDED.exchange_ref
+	`, o.ClientOrderID, o.Symbol, o.Exchange, o.SubmittedAt, o.Ref)
 	return err
 }
 
@@ -207,7 +207,7 @@ func (r *PostgresBotStatusRepository) DeleteUnresolvedOrder(ctx context.Context,
 
 // ListUnresolvedOrders returns every submission whose outcome is not known.
 func (r *PostgresBotStatusRepository) ListUnresolvedOrders(ctx context.Context) ([]model.UnresolvedOrder, error) {
-	rows, err := r.pool.Query(ctx, `SELECT client_order_id, symbol, exchange, submitted_at FROM bot_unresolved_orders ORDER BY client_order_id`)
+	rows, err := r.pool.Query(ctx, `SELECT client_order_id, symbol, exchange, submitted_at, exchange_ref FROM bot_unresolved_orders ORDER BY client_order_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +215,7 @@ func (r *PostgresBotStatusRepository) ListUnresolvedOrders(ctx context.Context) 
 	var out []model.UnresolvedOrder
 	for rows.Next() {
 		var o model.UnresolvedOrder
-		if err := rows.Scan(&o.ClientOrderID, &o.Symbol, &o.Exchange, &o.SubmittedAt); err != nil {
+		if err := rows.Scan(&o.ClientOrderID, &o.Symbol, &o.Exchange, &o.SubmittedAt, &o.Ref); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

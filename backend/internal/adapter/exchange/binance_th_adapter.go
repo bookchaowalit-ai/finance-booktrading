@@ -334,6 +334,13 @@ func (b *BinanceTHAdapter) GetOrderByClientID(ctx context.Context, symbol, clien
 	return order, nil
 }
 
+// FindOrder searches the order history, see findInHistory.
+func (b *BinanceTHAdapter) FindOrder(ctx context.Context, symbol, clientOrderID string, since time.Time) (*Order, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return findInHistory(ctx, b.httpClient, b.baseURL, "/api/v1/allOrders", b.apiKey, symbol, clientOrderID, since, b.generateSignature)
+}
+
 // CancelOrderByClientID cancels an open order by the client order ID it was
 // placed with. ErrOrderNotFound means it is not open any more.
 func (b *BinanceTHAdapter) CancelOrderByClientID(ctx context.Context, symbol, clientOrderID string) error {

@@ -20,7 +20,7 @@ import (
 //
 // The rule is the one the user who started the bot saved for the symbol (the
 // Stop-Loss & Take-Profit card). It covers what this run bought, in grid and
-// auto mode; a position from before a restart is not tracked, so not covered.
+// auto mode, also after a restart (see position_store.go).
 //
 //   - Once a rule triggers, the exit is latched: it is carried through even if
 //     the price comes back while an order is in flight.
@@ -209,8 +209,9 @@ func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *g
 // lookupOrder is ex.lookup for an order of a position. A miss counts as one with
 // other keys too once those are proven to be of the same account (proof, nil
 // without a position). And a sell whose coins left the account was sold, however
-// long the exchange does not find it: sent again, it would sell other coins. When
-// even that cannot be told, a market sell stays pending and the user is told.
+// long the exchange does not find it: sent again, it would sell other coins. A
+// miss means that the order history lacks the order too (see
+// exchange.findInHistory), so without a balance to compare it is believed.
 func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof, now time.Time) (gridOrderReport, error) {
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
@@ -220,12 +221,8 @@ func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gri
 		return report, err
 	}
 	sizer, ok := ex.(exitSizer)
-	if !ok || order.ownedBefore <= 0 && !order.exit {
+	if !ok || order.ownedBefore <= 0 {
 		return report, nil
-	}
-	if order.ownedBefore <= 0 {
-		// Nothing tells whether it sold: a second market sell cannot be undone.
-		return report, errors.New("the exchange does not find this sell, and the balance before it is not known: check on the exchange whether it sold, then stop and start the bot")
 	}
 	_, _, owned, err := sizer.sellable(ctx, order.provider, order.quantity, order.exit)
 	if err == nil && owned < 0 {

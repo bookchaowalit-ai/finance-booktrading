@@ -132,6 +132,8 @@ type UnresolvedOrder struct {
 	// CancelUnsure: a cancel got no clear answer, so a later "not found" does
 	// not prove that the order never existed.
 	CancelUnsure bool `json:"-"`
+	// Ref is the exchange's own ID of the order (exchange.OrderRef), "" when not known.
+	Ref string `json:"-"`
 }
 
 // OrderRequest represents an incoming order request

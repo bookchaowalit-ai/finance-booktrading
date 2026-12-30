@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -98,13 +99,14 @@ func (o *Order) cumQuote() string {
 // Entries are dropped after 90 days: the last buy of a position is looked up
 // again when the exchange keys change.
 var (
-	exchangeOrderIDs   sync.Map // baseURL|symbol|client order ID -> knownOrderID
+	exchangeOrderIDs   sync.Map // symbol|client order ID -> knownOrderID
 	exchangeOrderCount atomic.Int64
 )
 
 type knownOrderID struct {
-	id   int64
-	seen time.Time
+	id      int64
+	baseURL string // the exchange or network that gave the ID
+	seen    time.Time
 }
 
 const orderIDMaxAge = 90 * 24 * time.Hour
@@ -118,13 +120,30 @@ func dropOldOrderIDs(now time.Time) {
 	})
 }
 
-func orderIDKey(baseURL, symbol, clientOrderID string) string {
-	return baseURL + "|" + symbol + "|" + clientOrderID
+func orderIDKey(symbol, clientOrderID string) string { return symbol + "|" + clientOrderID }
+
+// OrderRef is what is known of the exchange's own ID of an order, "" when
+// nothing is. Stored and given to RestoreOrderRef, it lets a later process find
+// the order after a cancel gave it another client order ID.
+func OrderRef(symbol, clientOrderID string) string {
+	known, ok := exchangeOrderIDs.Load(orderIDKey(symbol, clientOrderID))
+	if !ok {
+		return ""
+	}
+	return strconv.FormatInt(known.(knownOrderID).id, 10) + "@" + known.(knownOrderID).baseURL
+}
+
+// RestoreOrderRef takes back what OrderRef returned.
+func RestoreOrderRef(symbol, clientOrderID, ref string) {
+	number, baseURL, ok := strings.Cut(ref, "@")
+	if id, err := strconv.ParseInt(number, 10, 64); ok && err == nil {
+		rememberOrderID(baseURL, symbol, clientOrderID, &Order{OrderID: id})
+	}
 }
 
 func rememberOrderID(baseURL, symbol, clientOrderID string, order *Order) {
 	if order != nil && order.OrderID > 0 && clientOrderID != "" {
-		exchangeOrderIDs.Store(orderIDKey(baseURL, symbol, clientOrderID), knownOrderID{order.OrderID, time.Now()})
+		exchangeOrderIDs.Store(orderIDKey(symbol, clientOrderID), knownOrderID{order.OrderID, baseURL, time.Now()})
 		if exchangeOrderCount.Add(1)%256 == 0 {
 			dropOldOrderIDs(time.Now())
 		}
@@ -134,7 +153,7 @@ func rememberOrderID(baseURL, symbol, clientOrderID string, order *Order) {
 // orderQuery names one order in a query: by the exchange's order ID when it is
 // known, else by client order ID.
 func orderQuery(baseURL, symbol, clientOrderID string) string {
-	if id, ok := exchangeOrderIDs.Load(orderIDKey(baseURL, symbol, clientOrderID)); ok {
+	if id, ok := exchangeOrderIDs.Load(orderIDKey(symbol, clientOrderID)); ok && id.(knownOrderID).baseURL == baseURL {
 		return fmt.Sprintf("symbol=%s&orderId=%d", symbol, id.(knownOrderID).id)
 	}
 	return fmt.Sprintf("symbol=%s&origClientOrderId=%s", symbol, clientOrderID)
@@ -223,6 +242,56 @@ func classifyLookupResponse(resp *http.Response, doErr error) (*Order, error) {
 		return nil, errors.New("order lookup returned no order") // proves nothing
 	}
 	return &order, nil
+}
+
+// historyMaxAge is how far back an order is searched for in the history;
+// Binance TH keeps ten days by default. historyPage is its largest page.
+const (
+	historyMaxAge = 7 * 24 * time.Hour
+	historyPage   = 1000
+	historyPages  = 10
+)
+
+// findInHistory searches the account's orders of a symbol since shortly before
+// an order was sent. The lookup by client order ID found nothing; only when the
+// history lacks the order too, ErrOrderNotFound says that it never arrived.
+func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID string, since time.Time, sign func(string) string) (*Order, error) {
+	if since.IsZero() || time.Since(since) > historyMaxAge {
+		return nil, ErrOrderNotFound
+	}
+	from := fmt.Sprintf("startTime=%d", since.Add(-5*time.Minute).UnixMilli())
+	for page := 0; page < historyPages; page++ {
+		req, err := signedGet(ctx, baseURL, path, apiKey, fmt.Sprintf("symbol=%s&%s&limit=%d", symbol, from, historyPage), sign)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create request: %w", err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return nil, fmt.Errorf("order history failed: %w", err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read order history: %w", err)
+		}
+		var orders []Order
+		if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &orders) != nil || orders == nil {
+			return nil, fmt.Errorf("order history returned HTTP %d: %.200s", resp.StatusCode, string(body))
+		}
+		last := int64(0)
+		for i := range orders {
+			if orders[i].ClientOrderID == clientOrderID && orders[i].Status != "" {
+				rememberOrderID(baseURL, symbol, clientOrderID, &orders[i])
+				return &orders[i], nil
+			}
+			last = max(last, orders[i].OrderID)
+		}
+		if len(orders) < historyPage {
+			return nil, ErrOrderNotFound
+		}
+		from = fmt.Sprintf("orderId=%d", last+1)
+	}
+	return nil, errors.New("order history too long to search") // proves nothing
 }
 
 // Binance "Unknown order sent." error code, returned by a cancel of an order

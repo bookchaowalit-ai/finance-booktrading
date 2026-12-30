@@ -601,3 +601,4 @@ async def test_kill_never_books_a_go_order_against_python_lots(monkeypatch):
     assert not state.active_buys and not state.active_sells
     assert not [key for key in bot._unresolved_cancels if key[0] == "BTCTHB"]
     assert result["cancelled"] >= 2
+    assert {(f["orderId"], f["executedQty"]) for f in result["partial_fills"]} == {(11, 0.5), (12, 0.5)}

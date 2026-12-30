@@ -275,6 +275,10 @@ func TestOrdersKeepToTheirKeys(t *testing.T) {
 			w.Write([]byte(`{"orderId":5,"status":"FILLED","side":"SELL","executedQty":"1"}`))
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/allOrders") {
+			w.Write([]byte(`[]`))
+			return
+		}
 		w.WriteHeader(http.StatusBadRequest)
 		w.Write([]byte(`{"code":-2013,"msg":"Order does not exist."}`))
 	})
@@ -292,6 +296,86 @@ func TestOrdersKeepToTheirKeys(t *testing.T) {
 	found = true
 	if _, err := m.LookupOrderByClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", other, time.Now()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A lookup that finds nothing is checked against the order history.
+func TestAMissIsBelievedOnlyWhenTheHistoryAgrees(t *testing.T) {
+	const id = "grid-h-1"
+	other := `{"orderId":1,"clientOrderId":"x","status":"FILLED"}`
+	full := "[" + strings.Repeat(other+",", historyPage-1) + other + "]"
+	for name, tc := range map[string]struct {
+		pages []string
+		want  string // status, or the error
+	}{
+		"not there":      {[]string{"[" + other + "]"}, "not found"},
+		"there":          {[]string{`[` + other + `,{"orderId":9,"clientOrderId":"` + id + `","status":"FILLED","executedQty":"1"}]`}, "FILLED"},
+		"on the second":  {[]string{full, `[{"orderId":9,"clientOrderId":"` + id + `","status":"CANCELED"}]`}, "CANCELED"},
+		"history down":   {[]string{""}, "unknown"},
+		"no answer body": {[]string{"null"}, "unknown"},
+	} {
+		page := 0
+		a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/allOrders") {
+				w.WriteHeader(http.StatusBadRequest)
+				w.Write([]byte(`{"code":-2013}`))
+				return
+			}
+			if tc.pages[page] == "" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			w.Write([]byte(tc.pages[page]))
+			page++
+		})
+		a.httpClient.Timeout = 5 * time.Second
+		m := &ExchangeManager{binanceTHAdapter: a, apiKeys: map[string]*config.ExchangeAPIKey{}}
+		report, err := m.LookupOrderByClientIDOn(context.Background(), config.ExchangeBinanceTH, "BTC"+strings.ReplaceAll(name, " ", ""), id, time.Now())
+		got := "unknown"
+		if err == nil {
+			got = report.Status
+		} else if errors.Is(err, ErrOrderNotFound) {
+			got = "not found"
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %s (%v), want %s", name, got, err, tc.want)
+		}
+	}
+}
+
+// After a restart an order is still asked for by the exchange's own ID, but
+// never on another exchange or network.
+func TestAnOrderRefSurvivesARestart(t *testing.T) {
+	rememberOrderID("https://a", "REF", "id-9", &Order{OrderID: 9})
+	ref := OrderRef("REF", "id-9")
+	exchangeOrderIDs.Delete(orderIDKey("REF", "id-9"))
+	RestoreOrderRef("REF", "id-9", ref)
+	if q := orderQuery("https://a", "REF", "id-9"); q != "symbol=REF&orderId=9" {
+		t.Fatal(q)
+	}
+	if q := orderQuery("https://b", "REF", "id-9"); q != "symbol=REF&origClientOrderId=id-9" {
+		t.Fatal(q)
+	}
+	RestoreOrderRef("REF", "id-10", "")
+	if OrderRef("REF", "id-10") != "" {
+		t.Fatal("an empty ref names an order")
+	}
+}
+
+// Signal mode does not sell on the exchange that was selected before.
+func TestSelectedOnlyHoldsForSells(t *testing.T) {
+	m := &ExchangeManager{currentProvider: config.ExchangeBinance, apiKeys: map[string]*config.ExchangeAPIKey{}}
+	if err := m.ConfigureExchange("binance", "one", "s", false); err != nil {
+		t.Fatal(err)
+	}
+	snap := m.Snapshot()
+	snap.SelectedOnly()
+	if err := m.SetCurrentProvider(config.ExchangeBitkub); err != nil {
+		t.Skip(err)
+	}
+	_, err := snap.PlaceOrderWithClientIDOn(context.Background(), config.ExchangeBinance, "BTCUSDT", "SELL", 1, 1, "sig-r-1-"+accountTag("one", false))
+	if err == nil || !strings.Contains(err.Error(), "not the selected exchange") {
+		t.Fatalf("err=%v", err)
 	}
 }
 

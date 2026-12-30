@@ -9,3 +9,7 @@ CREATE TABLE IF NOT EXISTS bot_positions (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (mode, symbol)
 );
+
+-- The exchange's own ID of an order, once it is known: Binance TH gives a
+-- cancelled order another client order ID.
+ALTER TABLE bot_unresolved_orders ADD COLUMN IF NOT EXISTS exchange_ref VARCHAR(160) NOT NULL DEFAULT '';

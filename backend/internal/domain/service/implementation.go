@@ -328,6 +328,7 @@ type BotServiceImpl struct {
 	// savedStates is what the position store holds (see position_store.go),
 	// staleStates what could not be removed from it. stateMu guards both.
 	stateMu     sync.Mutex
+	startMu     sync.Mutex // held by Start
 	savedStates map[stateKey][]byte
 	staleStates map[stateKey]bool
 
@@ -504,6 +505,9 @@ func withSignalDefaults(cfg input.SignalConfig) input.SignalConfig {
 
 // Start starts the trading bot with optional grid trading parameters
 func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams) (err error) {
+	// One at a time: a second one must not settle orders the first goes on with.
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
 	s.runningMu.RLock()
 	idle := !s.isRunning && !s.stopPending
 	s.runningMu.RUnlock()
@@ -525,7 +529,9 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 			if params != nil {
 				symbol = params.Symbol
 			}
-			mine, others, follow = s.splitStates(ctx, states, mode, symbol, unsure)
+			if mine, others, follow, err = s.splitStates(ctx, states, mode, symbol, unsure); err != nil {
+				return err
+			}
 		}
 		// Cancels what an earlier run left open. What such an order filled is
 		// shown to the user before a new run starts.
@@ -947,6 +953,10 @@ func (s *BotServiceImpl) noteCancel(symbol string, o *gridPendingOrder) {
 // cancelAndLookup cancels one order and reports whether it is final now.
 func (s *BotServiceImpl) cancelAndLookup(ctx context.Context, symbol string, o *gridPendingOrder) (gridOrderReport, bool) {
 	ex := s.lookupFor(symbol)
+	if o.unknown {
+		// Learns the exchange's own ID, if there is one, before it is recorded.
+		_, _ = ex.lookup(ctx, o.provider, o.clientOrderID, o.submittedAt)
+	}
 	s.noteCancel(symbol, o)
 	if err := ex.cancel(ctx, o.provider, o.clientOrderID, o.submittedAt); err != nil {
 		logger.Warn("Order not cancelled at stop", "symbol", symbol, "clientOrderId", o.clientOrderID, "error", err)
@@ -1001,7 +1011,7 @@ func (s *BotServiceImpl) noteSubmission(ctx context.Context, symbol string, o *g
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, tradedSymbolPersistTimeout)
 	defer cancel()
-	if err := store.SaveUnresolvedOrder(writeCtx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt}); err != nil {
+	if err := store.SaveUnresolvedOrder(writeCtx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt, Ref: exchange.OrderRef(symbol, o.clientOrderID)}); err != nil {
 		// %v, not %w: a timeout here must not read as an unknown exchange outcome.
 		return fmt.Errorf("submission not recorded, order not placed: %v", err)
 	}
@@ -1024,7 +1034,7 @@ func (s *BotServiceImpl) settleSubmission(symbol string, o *gridPendingOrder, un
 		if o.cancelUnsure {
 			submittedAt = submittedAt.Add(unsureShift)
 		}
-		err = store.SaveUnresolvedOrder(ctx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: submittedAt})
+		err = store.SaveUnresolvedOrder(ctx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: submittedAt, Ref: exchange.OrderRef(symbol, o.clientOrderID)})
 	} else {
 		err = store.DeleteUnresolvedOrder(ctx, o.clientOrderID)
 	}
@@ -1049,6 +1059,7 @@ func (s *BotServiceImpl) storedUnresolved(ctx context.Context) ([]model.Unresolv
 		if o.SubmittedAt.After(time.Now().Add(unsureShift / 2)) {
 			o.SubmittedAt, o.CancelUnsure = o.SubmittedAt.Add(-unsureShift), true
 		}
+		exchange.RestoreOrderRef(o.Symbol, o.ClientOrderID, o.Ref)
 		out = append(out, o)
 	}
 	return out, err
@@ -1227,6 +1238,9 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 		s.runningMu.Unlock()
 		// A kill retry: re-check what an earlier stop left unresolved.
 		s.reconcileUnresolved(true, nil)
+		if err := s.dropStale(); err != nil {
+			return err
+		}
 		return input.ErrBotNotRunning
 	}
 	joined := s.runJoined
@@ -1270,6 +1284,9 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 	})
 
 	logger.Info("Trading bot stopped")
+	if err := s.dropStale(); err != nil {
+		return fmt.Errorf("the bot is stopped, but would take its coins up again after a restart; stop it once more: %w", err)
+	}
 	return nil
 }
 
@@ -1381,11 +1398,18 @@ func (s *BotServiceImpl) parkSignalOrders(orders *signalOrderBook) {
 
 // autoTradingLoop combines signal-based entry with auto-adjust stop-loss/take-profit
 func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalConfig, pending map[string]*gridPendingOrder) {
-	signalChan, err := s.orderSignalSub.SubscribeOrderSignals(ctx)
-	if err != nil {
-		logger.Error("Failed to subscribe to order signals for auto mode", "error", err)
-		return
+	// Without signals the loop still protects what is held, and subscribes again
+	// on the ticker. A nil channel is never ready.
+	var signalChan <-chan *output.OrderSignal
+	subscribe := func() {
+		ch, err := s.orderSignalSub.SubscribeOrderSignals(ctx)
+		if err != nil {
+			logger.Error("Failed to subscribe to order signals for auto mode", "error", err)
+			return
+		}
+		signalChan = ch
 	}
+	subscribe()
 	orders := newSignalOrderBook()
 	for symbol, order := range pending {
 		orders.pending[symbol] = order
@@ -1410,7 +1434,8 @@ func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalCo
 			return
 		case signal, ok := <-signalChan:
 			if !ok {
-				return
+				signalChan = nil
+				continue
 			}
 			if signal.Strength < cfg.MinStrength {
 				continue
@@ -1420,6 +1445,9 @@ func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalCo
 		case <-priceTicker.C:
 			s.checkStopLossTakeProfit(ctx, orders, cfg)
 			s.saveAllAuto(orders)
+			if signalChan == nil {
+				subscribe()
+			}
 		}
 	}
 }
@@ -1590,6 +1618,9 @@ func (s *BotServiceImpl) executeSignalTrade(ctx context.Context, orders *signalO
 	s.runningMu.RLock()
 	manager := s.exchangeManager.Snapshot()
 	client := s.tradingClient
+	if s.botMode != model.BotModeAuto {
+		manager.SelectedOnly() // signal mode does not know where the coins are
+	}
 	s.runningMu.RUnlock()
 
 	if manager == nil && client == nil {

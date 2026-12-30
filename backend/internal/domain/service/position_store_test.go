@@ -10,6 +10,7 @@ import (
 	"trading-bot-system/backend/internal/adapter/exchange"
 	"trading-bot-system/backend/internal/domain/model"
 	"trading-bot-system/backend/internal/port/input"
+	"trading-bot-system/backend/internal/port/output"
 )
 
 // positionStoreRepo persists positions and submissions, shared between two
@@ -73,7 +74,10 @@ func resumeGrid(t *testing.T, repo *positionStoreRepo, ex gridExchange) (*BotSer
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, _, _ := svc.splitStates(ctx, states, model.BotModeGrid, testGrid.symbol, unsure)
+	mine, _, _, err := svc.splitStates(ctx, states, model.BotModeGrid, testGrid.symbol, unsure)
+	if err != nil {
+		t.Fatal(err)
+	}
 	book := newGridBook(testGrid)
 	book.rule = stopAt(10)
 	book.resume(mine[testGrid.symbol], testGrid.gridLevels)
@@ -185,7 +189,10 @@ func TestAutoPositionSurvivesARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, others, _ := svc.splitStates(ctx, states, model.BotModeAuto, "", nil)
+	mine, others, _, err := svc.splitStates(ctx, states, model.BotModeAuto, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pos := mine["BTCUSDT"].position()
 	if len(others) != 0 || pos.quantity != 1 || pos.entryPrice != 100 || pos.provider != "binance" {
 		t.Fatalf("others=%v pos=%+v", others, pos)
@@ -258,4 +265,69 @@ func TestAnOrderOnceSeenIsNotConfirmedAwayWhileTheExchangeIsDown(t *testing.T) {
 	if err := svc.Start(context.Background(), params); !errors.Is(err, input.ErrOrderUnread) {
 		t.Fatalf("start = %v", err)
 	}
+}
+
+// A run that crashed while cancelling: the exchange cannot be asked, so the
+// known part of the fill is not taken for all of it.
+func TestStartWaitsWhileACancelledOrderCannotBeRead(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ex := newExitExchange()
+	svc := storeService(repo, ex)
+	order := &gridPendingOrder{clientOrderID: "x", side: "SELL", price: 130, quantity: 1, executedQty: 0.4, submittedAt: time.Now().Add(-time.Hour), cancelUnsure: true, provider: "binance_th"}
+	book := newGridBook(testGrid)
+	book.position, book.cost, book.provider = 1, 100, "binance_th"
+	if err := svc.saveGrid(testGrid.symbol, book, order); err != nil {
+		t.Fatal(err)
+	}
+	ex.keys, ex.lookupErr = "k1", errors.New("down")
+	restarted := storeService(repo, ex)
+	params := &input.BotStartParams{Symbol: testGrid.symbol, Quantity: 1, GridLevels: testGrid.gridLevels, LowerPrice: testGrid.lowerPrice, UpperPrice: testGrid.upperPrice, CheckedOrders: []string{"x"}}
+	if err := restarted.Start(context.Background(), params); !errors.Is(err, input.ErrOrderUnread) || len(repo.rows) != 1 {
+		t.Fatalf("start = %v rows=%v", err, repo.rows)
+	}
+}
+
+// A stop that had triggered on a partly filled buy is not forgotten with it.
+func TestATriggeredStopOutlivesItsLostBuy(t *testing.T) {
+	st := storedState{Pending: storeOrder(&gridPendingOrder{side: "BUY", quantity: 1, executedQty: 0.4, price: 100, stopReason: model.ExitStopLoss, peak: 110})}
+	if got := st.withoutPending(); got.Quantity != 0.4 || got.Exiting != model.ExitStopLoss || got.Peak != 110 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestStopFailsWhileItsCoinsWouldComeBack(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ex := newExitExchange()
+	svc := storeService(repo, ex)
+	svc.gridStep(context.Background(), testGrid, newGridBook(testGrid), 110, ex)
+	repo.dropErr = errors.New("down")
+	_ = svc.dropState(model.BotModeGrid, testGrid.symbol)
+	if err := svc.Stop(context.Background()); err == nil || errors.Is(err, input.ErrBotNotRunning) {
+		t.Fatalf("stop = %v", err)
+	}
+	repo.dropErr = nil
+	if err := svc.Stop(context.Background()); !errors.Is(err, input.ErrBotNotRunning) || len(repo.rows) != 0 {
+		t.Fatalf("stop = %v rows=%v", err, repo.rows)
+	}
+}
+
+type deadSubscriber struct{ MockRedisPublisher }
+
+func (*deadSubscriber) SubscribeOrderSignals(context.Context) (<-chan *output.OrderSignal, error) {
+	return nil, errors.New("redis down")
+}
+
+// What Auto holds is watched without signals too.
+func TestAutoGoesOnWithoutSignals(t *testing.T) {
+	svc := NewBotService(&positionStoreRepo{}, &deadSubscriber{}, &MockWebSocketBroadcaster{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { svc.autoTradingLoop(ctx, input.SignalConfig{}, nil); close(done) }()
+	select {
+	case <-done:
+		t.Fatal("the loop gave up")
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	<-done
 }

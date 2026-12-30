@@ -644,7 +644,8 @@ func TestAnOpenOrderCannotBeConfirmedAway(t *testing.T) {
 	}
 }
 
-func TestALostExitWithoutABalanceWaitsForTheUser(t *testing.T) {
+// The order history lacks the sell, so it never arrived: the stop is sent again.
+func TestALostExitWithoutABalanceIsSentAgain(t *testing.T) {
 	svc, _ := newSignalTestService(model.BotModeGrid)
 	book := newGridBook(testGrid)
 	now := time.Now()
@@ -658,7 +659,7 @@ func TestALostExitWithoutABalanceWaitsForTheUser(t *testing.T) {
 		now = now.Add(gridUnknownGrace)
 		svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	}
-	if len(ex.sells()) != 1 || book.pending == nil {
+	if len(ex.sells()) != 2 || book.position != 0 {
 		t.Fatalf("sells=%v", ex.sells())
 	}
 }
