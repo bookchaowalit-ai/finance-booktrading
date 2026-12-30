@@ -95,7 +95,8 @@ func (o *Order) cumQuote() string {
 // here. A cancel can give the order another client order ID, after which a
 // lookup by the original one finds nothing and a partial fill would be lost.
 // It is not part of an adapter, because new API keys replace the adapter.
-// Entries are dropped after a day; the bots close an open order long before.
+// Entries are dropped after 90 days: the last buy of a position is looked up
+// again when the exchange keys change.
 var (
 	exchangeOrderIDs   sync.Map // baseURL|symbol|client order ID -> knownOrderID
 	exchangeOrderCount atomic.Int64
@@ -106,7 +107,7 @@ type knownOrderID struct {
 	seen time.Time
 }
 
-const orderIDMaxAge = 24 * time.Hour
+const orderIDMaxAge = 90 * 24 * time.Hour
 
 func dropOldOrderIDs(now time.Time) {
 	exchangeOrderIDs.Range(func(key, value any) bool {
@@ -217,6 +218,9 @@ func classifyLookupResponse(resp *http.Response, doErr error) (*Order, error) {
 	var order Order
 	if err := json.Unmarshal(body, &order); err != nil {
 		return nil, fmt.Errorf("failed to parse order lookup response: %w", err)
+	}
+	if order.Status == "" {
+		return nil, errors.New("order lookup returned no order") // proves nothing
 	}
 	return &order, nil
 }

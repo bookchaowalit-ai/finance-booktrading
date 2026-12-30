@@ -301,7 +301,7 @@ func TestOldOrderIDsAreDropped(t *testing.T) {
 	if q := orderQuery("u", "OLD", "id-1"); q != "symbol=OLD&orderId=7" {
 		t.Fatal(q)
 	}
-	dropOldOrderIDs(time.Now().Add(25 * time.Hour))
+	dropOldOrderIDs(time.Now().Add(orderIDMaxAge + time.Hour))
 	if q := orderQuery("u", "OLD", "id-1"); q != "symbol=OLD&origClientOrderId=id-1" {
 		t.Fatal(q)
 	}
@@ -347,5 +347,13 @@ func TestASnapshotKeepsItsKeys(t *testing.T) {
 	}
 	if m.ConfigureExchange("binance_th", "k", "s", true) == nil {
 		t.Fatal("Binance TH has no testnet")
+	}
+}
+
+func TestAnEmptyLookupAnswerIsNoOrder(t *testing.T) {
+	resp := httptest.NewRecorder()
+	resp.WriteString(`{}`)
+	if o, err := classifyLookupResponse(resp.Result(), nil); err == nil || errors.Is(err, ErrOrderNotFound) {
+		t.Fatalf("order=%v err=%v", o, err)
 	}
 }

@@ -873,7 +873,10 @@ func (s *BotServiceImpl) closeOrders(orders map[string]*gridPendingOrder) {
 			continue
 		}
 		if !o.unknown {
-			o.unknown = true // from here on it is followed like one
+			// From here on it is followed like one. The exchange had it, so a
+			// miss does not prove that it never did.
+			o.unknown, o.cancelUnsure = true, true
+			s.settleSubmission(symbol, o, true)
 		}
 		s.parkUnknownOrders(symbol, o)
 	}
@@ -1032,8 +1035,9 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills, stillOpen
 		}
 		if report.state == gridOrderOpen {
 			var final bool
-			open := &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt, unknown: true}
+			open := &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt, unknown: true, cancelUnsure: true}
 			if report, final = s.cancelAndLookup(ctx, o.symbol, open); !final {
+				s.settleSubmission(o.symbol, open, true)
 				s.parkUnknownOrders(o.symbol, open)
 				stillOpen = append(stillOpen, fmt.Sprintf("%s %s on %s", o.symbol, o.clientOrderID, o.provider))
 				continue

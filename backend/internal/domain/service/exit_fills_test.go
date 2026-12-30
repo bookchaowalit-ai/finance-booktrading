@@ -662,3 +662,21 @@ func TestALostExitWithoutABalanceWaitsForTheUser(t *testing.T) {
 		t.Fatalf("sells=%v", ex.sells())
 	}
 }
+
+// The exchange had the order: one miss at stop does not make it never placed.
+func TestAKnownOrderIsNotForgottenOnAMiss(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	ex := newExitExchange()
+	ex.status["b"] = gridOrderReport{state: gridOrderNotFound}
+	svc.orderLookup = func(string) gridExchange { return ex }
+	svc.isRunning = false
+	svc.closeOrders(map[string]*gridPendingOrder{"BTCUSDT": {clientOrderID: "b", side: "BUY", submittedAt: time.Now().Add(-time.Hour)}})
+	svc.reconcileUnresolved(true)
+	if left, _ := svc.leftOrders(context.Background()); len(left) != 1 {
+		t.Fatalf("left=%v", left)
+	}
+	ex.status["b"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	if fills, _ := svc.reconcileUnresolved(true); len(fills) != 1 {
+		t.Fatalf("fills=%v", fills)
+	}
+}
