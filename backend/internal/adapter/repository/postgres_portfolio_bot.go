@@ -223,6 +223,41 @@ func (r *PostgresBotStatusRepository) ListUnresolvedOrders(ctx context.Context) 
 	return out, rows.Err()
 }
 
+// SavePosition stores what the bot holds of a symbol.
+func (r *PostgresBotStatusRepository) SavePosition(ctx context.Context, mode, symbol string, state []byte) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO bot_positions (mode, symbol, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW())
+		ON CONFLICT (mode, symbol) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at
+	`, mode, symbol, string(state))
+	return err
+}
+
+// DeletePosition drops what is stored of a symbol.
+func (r *PostgresBotStatusRepository) DeletePosition(ctx context.Context, mode, symbol string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM bot_positions WHERE mode = $1 AND symbol = $2`, mode, symbol)
+	return err
+}
+
+// ListPositions returns every stored position.
+func (r *PostgresBotStatusRepository) ListPositions(ctx context.Context) ([]model.StoredPosition, error) {
+	rows, err := r.pool.Query(ctx, `SELECT mode, symbol, state::text FROM bot_positions ORDER BY mode, symbol`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.StoredPosition
+	for rows.Next() {
+		var p model.StoredPosition
+		var state string
+		if err := rows.Scan(&p.Mode, &p.Symbol, &state); err != nil {
+			return nil, err
+		}
+		p.State = []byte(state)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // PostgresMarketDataRepository implements MarketDataRepository with PostgreSQL + TimescaleDB
 type PostgresMarketDataRepository struct {
 	pool *pgxpool.Pool

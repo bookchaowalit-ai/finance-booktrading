@@ -315,7 +315,7 @@ export default function TradingPage() {
         if (
           data?.code === 'orders_left' &&
           window.confirm(
-            `${data.error}\n\nบอทหาผลของคำสั่งจากรอบก่อนไม่ได้ กดตกลงเมื่อเช็กในแอปของตลาดแล้วว่าไม่มีคำสั่งนี้ค้างอยู่`
+            `${data.error}\n\nบอทรอบก่อนทิ้งคำสั่งหรือเหรียญที่รอบนี้จะไม่ดูแลไว้ กดตกลงเมื่อเช็กในแอปของตลาดแล้วว่าไม่มีคำสั่งค้าง และจะดูแลเหรียญนั้นเอง`
           )
         ) {
           response = await start({ ...requestBody, checkedOrders: data.orders });

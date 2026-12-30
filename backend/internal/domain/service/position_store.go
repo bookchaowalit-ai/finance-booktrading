@@ -1,0 +1,361 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"trading-bot-system/backend/internal/adapter/exchange"
+	"trading-bot-system/backend/internal/domain/model"
+	"trading-bot-system/backend/internal/domain/repository"
+	"trading-bot-system/backend/internal/logger"
+)
+
+// What a grid or auto run holds is stored on every change, so that the next
+// start of the same bot goes on protecting it after a crash or a deploy. A stop
+// by the user drops it: from then on the coins are the user's to look after.
+
+// storedOrder is a gridPendingOrder as it is stored.
+type storedOrder struct {
+	ClientOrderID string    `json:"id"`
+	Side          string    `json:"side"`
+	Level         int       `json:"level,omitempty"`
+	Quantity      float64   `json:"quantity"`
+	Price         float64   `json:"price"`
+	SubmittedAt   time.Time `json:"submitted_at"`
+	Provider      string    `json:"provider,omitempty"`
+	Unknown       bool      `json:"unknown,omitempty"`
+	CancelUnsure  bool      `json:"cancel_unsure,omitempty"`
+	Exit          bool      `json:"exit,omitempty"`
+	Dust          float64   `json:"dust,omitempty"`
+	OwnedBefore   float64   `json:"owned_before"`
+	ExecutedQty   float64   `json:"executed_qty,omitempty"`
+	AvgPrice      float64   `json:"avg_price,omitempty"`
+	AvgQty        float64   `json:"avg_qty,omitempty"`
+	BaseFee       float64   `json:"base_fee,omitempty"`
+	StopReason    string    `json:"stop_reason,omitempty"`
+	Peak          float64   `json:"peak,omitempty"`
+}
+
+// storedState is what a run holds of one symbol.
+type storedState struct {
+	Quantity    float64      `json:"quantity"`
+	Cost        float64      `json:"cost"`
+	Fees        float64      `json:"fees,omitempty"`
+	Peak        float64      `json:"peak,omitempty"`
+	Provider    string       `json:"provider,omitempty"`
+	ProofID     string       `json:"proof_id,omitempty"`
+	ProofAt     time.Time    `json:"proof_at"`
+	ProofKeys   string       `json:"proof_keys,omitempty"`
+	BoughtAt    time.Time    `json:"bought_at"`
+	Exiting     string       `json:"exiting,omitempty"`
+	Levels      []int        `json:"levels,omitempty"`
+	SafetyCount int          `json:"safety_count,omitempty"`
+	EntryTime   time.Time    `json:"entry_time"`
+	Pending     *storedOrder `json:"pending,omitempty"`
+}
+
+func (st storedState) empty() bool { return st.Quantity <= positionEpsilon && st.Pending == nil }
+
+func storeOrder(o *gridPendingOrder) *storedOrder {
+	if o == nil {
+		return nil
+	}
+	return &storedOrder{o.clientOrderID, o.side, o.level, o.quantity, o.price, o.submittedAt.UTC(), o.provider, o.unknown,
+		o.cancelUnsure, o.exit, o.dust, o.ownedBefore, o.executedQty, o.avgPrice, o.avgQty, o.baseFee, o.stopReason, o.peak}
+}
+
+func (o *storedOrder) pending() *gridPendingOrder {
+	if o == nil {
+		return nil
+	}
+	return &gridPendingOrder{clientOrderID: o.ClientOrderID, side: o.Side, level: o.Level, quantity: o.Quantity, price: o.Price,
+		submittedAt: o.SubmittedAt, provider: o.Provider, unknown: o.Unknown, cancelUnsure: o.CancelUnsure, exit: o.Exit, dust: o.Dust,
+		ownedBefore: o.OwnedBefore, executedQty: o.ExecutedQty, avgPrice: o.AvgPrice, avgQty: o.AvgQty, baseFee: o.BaseFee,
+		stopReason: o.StopReason, peak: o.Peak}
+}
+
+// state is what the book holds, with pending as its open order.
+func (b *gridBook) state(pending *gridPendingOrder) storedState {
+	st := storedState{Quantity: b.position, Cost: b.cost, Fees: b.fees, Peak: b.peak, Provider: b.provider, ProofID: b.proof.clientOrderID,
+		ProofAt: b.proof.submittedAt.UTC(), ProofKeys: b.proof.account, BoughtAt: b.boughtAt.UTC(), Exiting: b.exiting, Pending: storeOrder(pending)}
+	for level := range b.heldLevels {
+		st.Levels = append(st.Levels, level)
+	}
+	slices.Sort(st.Levels)
+	return st
+}
+
+// resume puts what an earlier run held into a new book.
+func (b *gridBook) resume(st storedState, gridLevels int) {
+	b.position, b.cost, b.fees, b.peak, b.provider = st.Quantity, st.Cost, st.Fees, st.Peak, st.Provider
+	b.proof, b.boughtAt, b.exiting = buyProof{st.ProofID, st.ProofAt, st.ProofKeys}, st.BoughtAt, st.Exiting
+	for _, level := range st.Levels {
+		b.heldLevels[min(level, gridLevels-1)] = true
+	}
+	b.pending = st.Pending.pending()
+}
+
+func (pos *positionInfo) state() storedState {
+	return storedState{Quantity: pos.quantity, Cost: pos.entryPrice * pos.quantity, Fees: pos.fees, Peak: pos.peakPrice, Provider: pos.provider,
+		ProofID: pos.proof.clientOrderID, ProofAt: pos.proof.submittedAt.UTC(), ProofKeys: pos.proof.account, BoughtAt: pos.boughtAt.UTC(),
+		Exiting: pos.exiting, SafetyCount: pos.safetyCount, EntryTime: pos.entryTime.UTC()}
+}
+
+func (st storedState) position() *positionInfo {
+	return &positionInfo{entryPrice: st.Cost / st.Quantity, quantity: st.Quantity, fees: st.Fees, peakPrice: st.Peak, provider: st.Provider,
+		proof: buyProof{st.ProofID, st.ProofAt, st.ProofKeys}, boughtAt: st.BoughtAt, exiting: st.Exiting, safetyCount: st.SafetyCount, entryTime: st.EntryTime}
+}
+
+// withoutPending books what is known of the open order's fill and lets go of it.
+func (st storedState) withoutPending() storedState {
+	o := st.Pending.pending()
+	st.Pending = nil
+	switch {
+	case o == nil || o.executedQty <= 0:
+	case o.side == "BUY":
+		st.Quantity += o.executedQty
+		st.Cost += o.executedQty * o.fillPrice()
+		st.Fees += o.baseFee
+		st.Provider, st.BoughtAt = o.provider, o.submittedAt
+		proof := proofOf(o)
+		st.ProofID, st.ProofAt, st.ProofKeys = proof.clientOrderID, proof.submittedAt, proof.account
+	case o.executedQty+positionEpsilon >= st.Quantity:
+		return storedState{}
+	default:
+		st.Cost *= 1 - o.executedQty/st.Quantity
+		st.Quantity -= o.executedQty
+	}
+	return st
+}
+
+type stateKey struct {
+	mode   model.BotMode
+	symbol string
+}
+
+// saveState stores what a run holds of a symbol, when it changed.
+func (s *BotServiceImpl) saveState(mode model.BotMode, symbol string, st storedState) error {
+	store, ok := s.botStatusRepo.(repository.PositionStore)
+	if !ok {
+		return nil
+	}
+	if st.empty() {
+		return s.dropState(mode, symbol)
+	}
+	data, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	key := stateKey{mode, symbol}
+	if bytes.Equal(s.savedStates[key], data) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), tradedSymbolPersistTimeout)
+	defer cancel()
+	if err := store.SavePosition(ctx, string(mode), symbol, data); err != nil {
+		logger.Error("Position not stored: a restart now would lose it", "symbol", symbol, "error", err)
+		return fmt.Errorf("position not stored: %v", err) // %v: not an unknown exchange outcome
+	}
+	delete(s.staleStates, key)
+	s.savedStates[key] = data
+	return nil
+}
+
+// dropState removes what is stored of a symbol. When that fails, the next start
+// tries again before it reads anything.
+func (s *BotServiceImpl) dropState(mode model.BotMode, symbol string) error {
+	store, ok := s.botStatusRepo.(repository.PositionStore)
+	if !ok {
+		return nil
+	}
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	key := stateKey{mode, symbol}
+	if s.savedStates[key] == nil && !s.staleStates[key] {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), tradedSymbolPersistTimeout)
+	defer cancel()
+	if err := store.DeletePosition(ctx, string(mode), symbol); err != nil {
+		s.staleStates[key] = true
+		logger.Error("Stored position not removed", "symbol", symbol, "error", err)
+		return fmt.Errorf("stored position not removed: %v", err)
+	}
+	delete(s.savedStates, key)
+	delete(s.staleStates, key)
+	return nil
+}
+
+func (s *BotServiceImpl) saveGrid(symbol string, book *gridBook, pending *gridPendingOrder) error {
+	return s.saveState(model.BotModeGrid, symbol, book.state(pending))
+}
+
+// saveAuto stores one auto position with its open order; other modes hold none.
+func (s *BotServiceImpl) saveAuto(symbol string, pending *gridPendingOrder) error {
+	st := storedState{}
+	s.runningMu.RLock()
+	auto := s.botMode == model.BotModeAuto
+	if pos := s.positions[symbol]; pos != nil {
+		st = pos.state()
+	}
+	s.runningMu.RUnlock()
+	if !auto {
+		return nil
+	}
+	st.Pending = storeOrder(pending)
+	return s.saveState(model.BotModeAuto, symbol, st)
+}
+
+// saveAllAuto stores every auto position that changed. A failure is logged and
+// made up for on the next tick.
+func (s *BotServiceImpl) saveAllAuto(orders *signalOrderBook) {
+	symbols := map[string]bool{}
+	for symbol := range orders.pending {
+		symbols[symbol] = true
+	}
+	s.runningMu.RLock()
+	for symbol := range s.positions {
+		symbols[symbol] = true
+	}
+	s.runningMu.RUnlock()
+	for _, symbol := range s.savedSymbols(model.BotModeAuto) {
+		symbols[symbol] = true
+	}
+	for symbol := range symbols {
+		_ = s.saveAuto(symbol, orders.pending[symbol])
+	}
+}
+
+func (s *BotServiceImpl) savedSymbols(mode model.BotMode) (out []string) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	for key := range s.savedStates {
+		if key.mode == mode {
+			out = append(out, key.symbol)
+		}
+	}
+	return out
+}
+
+// loadStates reads what earlier runs held.
+func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedState, error) {
+	store, ok := s.botStatusRepo.(repository.PositionStore)
+	if !ok {
+		return nil, nil
+	}
+	s.stateMu.Lock()
+	stale := make([]stateKey, 0, len(s.staleStates))
+	for key := range s.staleStates {
+		stale = append(stale, key)
+	}
+	s.stateMu.Unlock()
+	for _, key := range stale {
+		if err := s.dropState(key.mode, key.symbol); err != nil {
+			return nil, err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, tradedSymbolPersistTimeout)
+	defer cancel()
+	rows, err := store.ListPositions(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("what the previous run held cannot be read: %w", err)
+	}
+	out := make(map[stateKey]storedState, len(rows))
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	for _, row := range rows {
+		var st storedState
+		if err := json.Unmarshal(row.State, &st); err != nil {
+			return nil, fmt.Errorf("the stored position of %s cannot be read: %w", row.Symbol, err)
+		}
+		key := stateKey{model.BotMode(row.Mode), row.Symbol}
+		if st.empty() {
+			continue
+		}
+		out[key] = st
+		s.savedStates[key] = row.State
+	}
+	return out, nil
+}
+
+// unsureOrders are the open orders in states for which "not found" proves
+// nothing: a cancel was asked for, or a Stop since has settled their record.
+func (s *BotServiceImpl) unsureOrders(ctx context.Context, states map[stateKey]storedState) (map[string]bool, error) {
+	records, err := s.unresolvedOrderList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	unsure := map[string]bool{}
+	for _, st := range states {
+		if st.Pending != nil {
+			unsure[st.Pending.ClientOrderID] = true
+		}
+	}
+	for _, o := range records {
+		unsure[o.ClientOrderID] = o.CancelUnsure
+	}
+	return unsure, nil
+}
+
+// splitStates divides what earlier runs held into what a run of mode on symbol
+// goes on with and what it would not look after. Auto goes on with every symbol.
+// follow holds the IDs of the open orders it goes on with. An order a cancel was
+// asked for is only one of them while the exchange still finds it: Binance TH
+// gives a cancelled order another ID. If not, it stays an order that the user
+// has to check, and what is known of its fill is booked.
+func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]storedState, mode model.BotMode, symbol string, unsure map[string]bool) (mine map[string]storedState, others []stateKey, follow map[string]bool) {
+	mine, follow = map[string]storedState{}, map[string]bool{}
+	for key, st := range states {
+		if key.mode != mode || mode == model.BotModeGrid && key.symbol != symbol {
+			others = append(others, key)
+			continue
+		}
+		if o := st.Pending; o != nil {
+			if (o.CancelUnsure || unsure[o.ClientOrderID]) && !s.findable(ctx, key.symbol, o) {
+				st = st.withoutPending()
+			} else {
+				follow[o.ClientOrderID] = true
+			}
+		}
+		if !st.empty() {
+			mine[key.symbol] = st
+		}
+	}
+	slices.SortFunc(others, func(a, b stateKey) int { return strings.Compare(a.leftID(), b.leftID()) })
+	return mine, others, follow
+}
+
+func (s *BotServiceImpl) findable(ctx context.Context, symbol string, o *storedOrder) bool {
+	ctx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
+	defer cancel()
+	report, err := s.lookupFor(symbol).lookup(ctx, o.Provider, o.ClientOrderID, o.SubmittedAt)
+	return err == nil && report.state != gridOrderNotFound
+}
+
+// leftID names a position in the list of things the user confirms.
+func (k stateKey) leftID() string { return fmt.Sprintf("position:%s:%s", k.mode, k.symbol) }
+
+// reportResumed tells the user what the run goes on with.
+func (s *BotServiceImpl) reportResumed(symbol string, st storedState) {
+	s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+		Timestamp: time.Now(),
+		Activity:  "RESUMED",
+		Symbol:    symbol,
+		Message:   fmt.Sprintf("Going on with %.8f held before the restart; the exit rules watch it again", st.Quantity),
+		Level:     "info",
+	})
+}
+
+// uncheckable reports whether a lookup error leaves an order the exchange once
+// had unjudged for now. Without its keys only the user can check it.
+func uncheckable(ex gridExchange, o unresolvedOrder, err error) bool {
+	return o.cancelUnsure && accountOf(ex, o.provider) != "" && !errors.Is(err, exchange.ErrOtherKeys) && !errors.Is(err, exchange.ErrReconcileUnsupported)
+}

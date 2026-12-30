@@ -355,6 +355,29 @@ func TestASnapshotKeepsItsKeys(t *testing.T) {
 	}
 }
 
+// Removing keys waits for the order being sent; after it no order goes out with them.
+func TestKeysAreNotRemovedWhileAnOrderIsSent(t *testing.T) {
+	m := &ExchangeManager{apiKeys: map[string]*config.ExchangeAPIKey{}}
+	if err := m.ConfigureExchange("binance", "one", "s", false); err != nil {
+		t.Fatal(err)
+	}
+	m.sending.RLock() // what a placement holds
+	removed := make(chan error, 1)
+	go func() { removed <- m.DeleteExchange("binance") }()
+	select {
+	case <-removed:
+		t.Fatal("removed during a placement")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if m.AccountTag("binance") == "" {
+		t.Fatal("the keys are gone during a placement")
+	}
+	m.sending.RUnlock()
+	if err := <-removed; err != nil || m.AccountTag("binance") != "" {
+		t.Fatalf("err=%v tag=%q", err, m.AccountTag("binance"))
+	}
+}
+
 func TestAnEmptyLookupAnswerIsNoOrder(t *testing.T) {
 	resp := httptest.NewRecorder()
 	resp.WriteString(`{}`)

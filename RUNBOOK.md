@@ -333,7 +333,8 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    If `dirty` is `true`, a migration stopped halfway and the schema matches
    no known version: do not use (a); use (b).
    a. `dirty` is `false` and every migration above the previous release's
-      number has a `.down.sql`. Down files can delete data (`025` drops
+      number has a `.down.sql`. Down files can delete data (`026` drops
+      `bot_positions`, what a running bot holds; `025` drops
       `bot_unresolved_orders`, `023` drops `bot_traded_symbols`, `021` drops
       `paper_trades`). So first take a fresh backup (§Backup) and keep it;
       that backup is the copy of dropped tables. Real orders also need the

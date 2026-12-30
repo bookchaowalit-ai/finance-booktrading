@@ -115,6 +115,14 @@ type TradedSymbol struct {
 	Exchange string
 }
 
+// StoredPosition is what a run of the bot in one mode holds of a symbol; State is
+// the bot's own JSON.
+type StoredPosition struct {
+	Mode   string
+	Symbol string
+	State  []byte
+}
+
 // UnresolvedOrder is an order submission with an unknown outcome.
 type UnresolvedOrder struct {
 	Symbol        string    `json:"symbol"`

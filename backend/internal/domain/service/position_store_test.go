@@ -1,0 +1,261 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"trading-bot-system/backend/internal/adapter/exchange"
+	"trading-bot-system/backend/internal/domain/model"
+	"trading-bot-system/backend/internal/port/input"
+)
+
+// positionStoreRepo persists positions and submissions, shared between two
+// service instances to simulate a backend restart.
+type positionStoreRepo struct {
+	unresolvedStoreRepo
+	rows    map[stateKey][]byte
+	saveErr error
+	dropErr error
+}
+
+func (r *positionStoreRepo) SavePosition(ctx context.Context, mode, symbol string, state []byte) error {
+	r.umu.Lock()
+	defer r.umu.Unlock()
+	if r.saveErr != nil {
+		return r.saveErr
+	}
+	if r.rows == nil {
+		r.rows = map[stateKey][]byte{}
+	}
+	r.rows[stateKey{model.BotMode(mode), symbol}] = state
+	return nil
+}
+
+func (r *positionStoreRepo) DeletePosition(ctx context.Context, mode, symbol string) error {
+	r.umu.Lock()
+	defer r.umu.Unlock()
+	if r.dropErr != nil {
+		return r.dropErr
+	}
+	delete(r.rows, stateKey{model.BotMode(mode), symbol})
+	return nil
+}
+
+func (r *positionStoreRepo) ListPositions(ctx context.Context) (out []model.StoredPosition, err error) {
+	r.umu.Lock()
+	defer r.umu.Unlock()
+	for key, state := range r.rows {
+		out = append(out, model.StoredPosition{Mode: string(key.mode), Symbol: key.symbol, State: state})
+	}
+	return out, nil
+}
+
+func storeService(repo *positionStoreRepo, ex gridExchange) *BotServiceImpl {
+	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	svc.positions = map[string]*positionInfo{}
+	svc.orderLookup = func(string) gridExchange { return ex }
+	return svc
+}
+
+// resumeGrid is what Start does with the stored grid position of testGrid.
+func resumeGrid(t *testing.T, repo *positionStoreRepo, ex gridExchange) (*BotServiceImpl, *gridBook) {
+	t.Helper()
+	svc := storeService(repo, ex)
+	ctx := context.Background()
+	states, err := svc.loadStates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsure, err := svc.unsureOrders(ctx, states)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, _, _ := svc.splitStates(ctx, states, model.BotModeGrid, testGrid.symbol, unsure)
+	book := newGridBook(testGrid)
+	book.rule = stopAt(10)
+	book.resume(mine[testGrid.symbol], testGrid.gridLevels)
+	return svc, book
+}
+
+func TestGridStopLossWorksAfterARestart(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ctx := context.Background()
+	ex := newExitExchange()
+	ex.placeResp.provider = "binance"
+	first := storeService(repo, ex)
+	book := newGridBook(testGrid)
+	first.gridStep(ctx, testGrid, book, 110, ex)
+	if book.position != 1 || len(repo.orders) != 0 {
+		t.Fatalf("position=%v records=%v", book.position, repo.orders)
+	}
+
+	svc, resumed := resumeGrid(t, repo, ex)
+	if resumed.position != 1 || resumed.cost != 110 || resumed.provider != "binance" || resumed.proof.clientOrderID != ex.orders[0].id || len(resumed.heldLevels) != 1 {
+		t.Fatalf("resumed %+v", resumed)
+	}
+	svc.gridStep(ctx, testGrid, resumed, 90, ex)
+	if s := ex.sells(); len(s) != 1 || s[0].quantity != 1 || resumed.position != 0 {
+		t.Fatalf("sells=%+v position=%v", s, resumed.position)
+	}
+	if len(repo.rows) != 0 {
+		t.Fatalf("a closed position is still stored: %s", repo.rows)
+	}
+}
+
+// The process dies after the order was sent and before the answer came.
+func TestABuyInFlightAtTheRestartIsFollowed(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ctx := context.Background()
+	ex := newExitExchange()
+	ex.placeErr = exchange.ErrOrderStateUnknown
+	first := storeService(repo, ex)
+	first.gridStep(ctx, testGrid, newGridBook(testGrid), 110, ex)
+	id := ex.orders[0].id
+
+	ex.status[id] = gridOrderReport{state: gridOrderFilled, executedQty: 1, avgPrice: 110}
+	svc, book := resumeGrid(t, repo, ex)
+	if book.pending == nil || book.pending.clientOrderID != id {
+		t.Fatalf("pending %+v", book.pending)
+	}
+	svc.gridStep(ctx, testGrid, book, 130, ex)
+	if book.position != 1 || len(ex.orders) != 1 || len(repo.orders) != 0 {
+		t.Fatalf("position=%v orders=%v records=%v", book.position, ex.orders, repo.orders)
+	}
+}
+
+// The latched exit and its open sell come back too: nothing is sold twice.
+func TestAnExitInFlightAtTheRestartIsNotSentAgain(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ctx := context.Background()
+	ex := newExitExchange()
+	first := storeService(repo, ex)
+	book := newGridBook(testGrid)
+	book.rule = stopAt(10)
+	first.gridStep(ctx, testGrid, book, 110, ex)
+	ex.leaveNew = true
+	first.gridStep(ctx, testGrid, book, 90, ex)
+	id := ex.sells()[0].id
+
+	svc, resumed := resumeGrid(t, repo, ex)
+	if resumed.exiting != model.ExitStopLoss || resumed.pending == nil || !resumed.pending.exit {
+		t.Fatalf("resumed %+v", resumed)
+	}
+	ex.status[id] = gridOrderReport{state: gridOrderFilled, executedQty: 1, avgPrice: 90}
+	svc.gridStep(ctx, testGrid, resumed, 90, ex)
+	if len(ex.sells()) != 1 || resumed.position != 0 {
+		t.Fatalf("sells=%v position=%v", ex.sells(), resumed.position)
+	}
+}
+
+// A cancelled order the exchange no longer finds is not taken for one that
+// never existed; what was known of its fill stays held.
+func TestAnUnfindableCancelledOrderKeepsItsKnownFill(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ex := newExitExchange()
+	svc := storeService(repo, ex)
+	book := newGridBook(testGrid)
+	order := &gridPendingOrder{clientOrderID: "x", side: "BUY", price: 110, quantity: 1, executedQty: 0.4, submittedAt: time.Now().Add(-time.Hour), cancelUnsure: true, provider: "binance_th"}
+	if err := svc.saveGrid(testGrid.symbol, book, order); err != nil {
+		t.Fatal(err)
+	}
+	ex.status["x"] = gridOrderReport{state: gridOrderNotFound}
+	_, resumed := resumeGrid(t, repo, ex)
+	if resumed.pending != nil || resumed.position != 0.4 || resumed.provider != "binance_th" {
+		t.Fatalf("resumed %+v", resumed)
+	}
+}
+
+func TestAutoPositionSurvivesARestart(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ctx := context.Background()
+	ex := newExitExchange()
+	ex.placeResp.provider = "binance"
+	first := storeService(repo, ex)
+	first.botMode = model.BotModeAuto
+	first.signalTradeStep(ctx, newSignalOrderBook(), "BTCUSDT", "BUY", 1, 100, ex)
+	if first.positions["BTCUSDT"] == nil || len(repo.orders) != 0 {
+		t.Fatalf("positions=%v records=%v", first.positions, repo.orders)
+	}
+
+	svc := storeService(repo, ex)
+	states, err := svc.loadStates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, others, _ := svc.splitStates(ctx, states, model.BotModeAuto, "", nil)
+	pos := mine["BTCUSDT"].position()
+	if len(others) != 0 || pos.quantity != 1 || pos.entryPrice != 100 || pos.provider != "binance" {
+		t.Fatalf("others=%v pos=%+v", others, pos)
+	}
+}
+
+// Without a stored position a crash would lose the coins: nothing is bought.
+func TestNothingIsBoughtThatCannotBeStored(t *testing.T) {
+	repo := &positionStoreRepo{saveErr: errors.New("down")}
+	ex := newExitExchange()
+	svc := storeService(repo, ex)
+	book := newGridBook(testGrid)
+	svc.gridStep(context.Background(), testGrid, book, 110, ex)
+	if len(ex.orders) != 0 || book.pending != nil || len(repo.orders) != 0 {
+		t.Fatalf("orders=%v pending=%v records=%v", ex.orders, book.pending, repo.orders)
+	}
+}
+
+// Another bot does not silently leave the coins of the earlier one alone.
+func TestStartNamesCoinsItWouldNotWatch(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ex := newExitExchange()
+	storeService(repo, ex).gridStep(context.Background(), testGrid, newGridBook(testGrid), 110, ex)
+
+	svc := storeService(repo, ex)
+	var left *input.OrdersLeftError
+	if err := svc.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL"}); !errors.As(err, &left) {
+		t.Fatalf("start = %v", err)
+	}
+	if len(left.Orders) != 1 || !strings.Contains(left.Orders[0].ClientOrderID, testGrid.symbol) || len(repo.rows) != 1 {
+		t.Fatalf("left=%+v rows=%v", left.Orders, repo.rows)
+	}
+	if err := svc.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL", CheckedOrders: []string{left.Orders[0].ClientOrderID}}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = svc.Stop(context.Background()) }()
+	if len(repo.rows) != 0 {
+		t.Fatalf("rows=%v", repo.rows)
+	}
+}
+
+// A row that could not be removed must not come back as a position.
+func TestAPositionThatCouldNotBeRemovedIsRemovedBeforeTheNextStart(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ctx := context.Background()
+	ex := newExitExchange()
+	svc := storeService(repo, ex)
+	svc.gridStep(ctx, testGrid, newGridBook(testGrid), 110, ex)
+	repo.dropErr = errors.New("down")
+	_ = svc.dropState(model.BotModeGrid, testGrid.symbol)
+	if _, err := svc.loadStates(ctx); err == nil {
+		t.Fatal("read a row that should be gone")
+	}
+	repo.dropErr = nil
+	if states, err := svc.loadStates(ctx); err != nil || len(states) != 0 {
+		t.Fatalf("states=%v err=%v", states, err)
+	}
+}
+
+func TestAnOrderOnceSeenIsNotConfirmedAwayWhileTheExchangeIsDown(t *testing.T) {
+	repo := &unresolvedStoreRepo{}
+	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	ex := newExitExchange()
+	ex.keys, ex.lookupErr = "k1", errors.New("down")
+	svc.orderLookup = func(string) gridExchange { return ex }
+	order := unknownOrder("b", time.Hour)
+	order.cancelUnsure = true
+	svc.parkUnknownOrders("BTCUSDT", order)
+	params := &input.BotStartParams{BotMode: "SIGNAL", CheckedOrders: []string{"b"}}
+	if err := svc.Start(context.Background(), params); !errors.Is(err, input.ErrOrderUnread) {
+		t.Fatalf("start = %v", err)
+	}
+}

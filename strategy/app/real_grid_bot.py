@@ -1090,8 +1090,15 @@ class RealGridBot:
         if not str((known or {}).get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
             return False
         logger.warning("[RealGrid %s] cancelled order %s belongs to the Go bot: not booked here", symbol, order_id)
-        self._unresolved_cancels.pop((symbol, order_id), None)
+        self._untrack_go_order(symbol, order_id)
         return True
+
+    def _untrack_go_order(self, symbol: str, order_id: str):
+        self._unresolved_cancels.pop((symbol, order_id), None)
+        state = self.states.get(symbol)
+        for tracked in (state.active_buys, state.active_sells) if state else ():
+            for price in [p for p, oid in tracked.items() if oid == order_id]:
+                del tracked[price]
 
     async def _final_executed_qty(self, client, symbol: str, order_id: str):
         """Executed quantity the exchange reports after a cancel, or None."""
@@ -1151,6 +1158,8 @@ class RealGridBot:
         # further before the cancel landed. Only a final status gives the
         # final quantity; a stale live read counts as unknown.
         known = await self._order_status(client, symbol, order_id)
+        if self._drop_go_order(symbol, order_id, known):
+            return None
         executed = None
         if known and known.get("status") in self.FINAL_ORDER_STATUSES:
             try:
@@ -1398,8 +1407,14 @@ class RealGridBot:
                     ]
                     for order in orders:
                         order_id = order.get("orderId")
+                        of_go_bot = str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES)
+                        if of_go_bot:
+                            self._untrack_go_order(symbol, str(order_id))
                         if not await self._cancel_order(symbol, str(order_id), client=client, close_journal=False):
                             result["failed"].append({"symbol": symbol, "orderId": order_id})
+                            if of_go_bot:
+                                self._untrack_go_order(symbol, str(order_id))
+                                continue  # cancelled again next time, never booked here
                             # The exchange may have cancelled it anyway (lost
                             # response): re-check it on the next attempt.
                             fside = order.get("side", "")
@@ -1415,6 +1430,9 @@ class RealGridBot:
                             result["cancelled"] += 1
                             continue  # already booked from the re-check above
                         result["cancelled"] += 1
+                        if of_go_bot:
+                            self._untrack_go_order(symbol, str(order_id))
+                            continue  # the Go bot books what it filled
                         side = order.get("side", "")
                         try:
                             price = float(order.get("price") or 0)

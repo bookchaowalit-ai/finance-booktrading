@@ -33,6 +33,10 @@ type ExchangeManager struct {
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
 	live             *ExchangeManager // what this is a Snapshot of, nil otherwise
+	// sending is held (read) from the last check of keys and exchange until the
+	// order is out; a change of either takes it before mu. After the change no
+	// order goes out with what was before.
+	sending sync.RWMutex
 }
 
 // Balance represents exchange balance
@@ -192,6 +196,8 @@ func (m *ExchangeManager) GetCurrentProvider() config.ExchangeProvider {
 
 // SetCurrentProvider sets the current exchange provider
 func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) error {
+	m.sending.Lock()
+	defer m.sending.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -221,6 +227,8 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 		}
 	}
 
+	m.sending.Lock()
+	defer m.sending.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -271,6 +279,8 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 }
 
 func (m *ExchangeManager) dropClients(provider string) {
+	m.sending.Lock()
+	defer m.sending.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -472,6 +482,10 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	m.mu.RUnlock()
 	if provider == config.ExchangeBinanceTH && key != nil && key.UseTestnet {
 		return nil, errNoTestnetTH
+	}
+	if m.live != nil {
+		m.live.sending.RLock()
+		defer m.live.sending.RUnlock()
 	}
 	// Keys removed or replaced since the snapshot are not used for a new order.
 	if otherKeys || m.live != nil && m.live.AccountTag(string(provider)) != m.AccountTag(string(provider)) {

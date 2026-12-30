@@ -325,6 +325,12 @@ func (s *MarketDataServiceImpl) Shutdown() {
 
 // BotServiceImpl implements the BotService interface
 type BotServiceImpl struct {
+	// savedStates is what the position store holds (see position_store.go),
+	// staleStates what could not be removed from it. stateMu guards both.
+	stateMu     sync.Mutex
+	savedStates map[stateKey][]byte
+	staleStates map[stateKey]bool
+
 	botStatusRepo   repository.BotStatusRepository
 	orderSignalSub  output.RedisPublisher
 	broadcaster     output.WebSocketBroadcaster
@@ -399,6 +405,8 @@ func NewBotService(
 ) *BotServiceImpl {
 	return &BotServiceImpl{
 		botStatusRepo:  botStatusRepo,
+		savedStates:    make(map[stateKey][]byte),
+		staleStates:    make(map[stateKey]bool),
 		orderSignalSub: orderSignalSub,
 		broadcaster:    broadcaster,
 		botStatus: &model.BotStatus{
@@ -499,15 +507,37 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	s.runningMu.RLock()
 	idle := !s.isRunning && !s.stopPending
 	s.runningMu.RUnlock()
+	mode := resolveBotMode(params)
+	var mine map[string]storedState
+	var others []stateKey
+	var follow map[string]bool
 	if idle {
+		states, err := s.loadStates(ctx)
+		if err != nil {
+			return err
+		}
+		if len(states) > 0 {
+			unsure, err := s.unsureOrders(ctx, states)
+			if err != nil {
+				return err
+			}
+			symbol := ""
+			if params != nil {
+				symbol = params.Symbol
+			}
+			mine, others, follow = s.splitStates(ctx, states, mode, symbol, unsure)
+		}
 		// Cancels what an earlier run left open. What such an order filled is
 		// shown to the user before a new run starts.
-		fills, open := s.reconcileUnresolved(false)
+		fills, open, unread := s.reconcileUnresolved(false, follow)
 		if len(fills) > 0 {
 			return fmt.Errorf("%w: %s", input.ErrLateFills, strings.Join(fills, ", "))
 		}
 		if len(open) > 0 { // seen just now: not for the user to confirm away
 			return fmt.Errorf("%w: %s", input.ErrOrderOpen, strings.Join(open, ", "))
+		}
+		if len(unread) > 0 {
+			return fmt.Errorf("%w: %s", input.ErrOrderUnread, strings.Join(unread, ", "))
 		}
 	}
 	s.runningMu.Lock()
@@ -524,6 +554,11 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	if err != nil {
 		return err
 	}
+	left = slices.DeleteFunc(left, func(o model.UnresolvedOrder) bool { return follow[o.ClientOrderID] })
+	leftOrders := left
+	for _, key := range others {
+		left = append(left, model.UnresolvedOrder{Symbol: key.symbol, ClientOrderID: key.leftID(), Exchange: "the " + string(key.mode) + " bot"})
+	}
 	if len(left) > 0 {
 		if params == nil || !allChecked(left, params.CheckedOrders) {
 			names := make([]string, len(left))
@@ -535,7 +570,6 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	}
 	s.runLoops = &sync.WaitGroup{}
 
-	mode := resolveBotMode(params)
 	if mode == model.BotModeGrid {
 		if err := validateGridParams(params); err != nil {
 			return fmt.Errorf("invalid grid parameters: %w", err)
@@ -563,7 +597,12 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 		return fmt.Errorf("failed to record traded symbol: %w", err)
 	}
 
-	s.forgetLeftOrders(left) // confirmed above, and nothing can fail any more
+	// Confirmed above, and nothing can fail any more.
+	s.forgetLeftOrders(leftOrders)
+	for _, key := range others {
+		logger.Warn("Position of an earlier run set aside by the user", "symbol", key.symbol, "mode", key.mode)
+		_ = s.dropState(key.mode, key.symbol)
+	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	s.ctx, s.cancel = runCtx, cancel
 	s.isRunning = true
@@ -591,18 +630,18 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	// snapshot so a later Stop/Start cannot leak state into a stale goroutine.
 	switch s.botMode {
 	case model.BotModeGrid:
-		s.startGridMode(runCtx, params)
+		s.startGridMode(runCtx, params, mine[params.Symbol])
 	case model.BotModeSignal:
 		s.startSignalMode(runCtx)
 	case model.BotModeAuto:
-		s.startAutoMode(runCtx)
+		s.startAutoMode(runCtx, mine)
 	}
 
 	return nil
 }
 
 // startGridMode must be called with runningMu held.
-func (s *BotServiceImpl) startGridMode(ctx context.Context, params *input.BotStartParams) {
+func (s *BotServiceImpl) startGridMode(ctx context.Context, params *input.BotStartParams, held storedState) {
 	s.symbol = params.Symbol
 	s.quantity = params.Quantity
 	s.gridLevels = params.GridLevels
@@ -638,7 +677,10 @@ func (s *BotServiceImpl) startGridMode(ctx context.Context, params *input.BotSta
 	})
 
 	logger.Info("Grid trading bot started", "symbol", grid.symbol, "grid_levels", grid.gridLevels)
-	s.goLoop(func() { s.gridTradingLoop(ctx, grid) })
+	if !held.empty() {
+		s.reportResumed(params.Symbol, held)
+	}
+	s.goLoop(func() { s.gridTradingLoop(ctx, grid, held) })
 }
 
 // startSignalMode must be called with runningMu held.
@@ -656,7 +698,7 @@ func (s *BotServiceImpl) startSignalMode(ctx context.Context) {
 }
 
 // startAutoMode must be called with runningMu held.
-func (s *BotServiceImpl) startAutoMode(ctx context.Context) {
+func (s *BotServiceImpl) startAutoMode(ctx context.Context, held map[string]storedState) {
 	symbol := autoModeSymbol(s.signalConfig)
 	s.symbol = symbol
 
@@ -671,7 +713,17 @@ func (s *BotServiceImpl) startAutoMode(ctx context.Context) {
 
 	logger.Info("Auto-adjust bot started", "symbol", symbol, "risk", s.signalConfig.RiskLevel)
 	cfg := withSignalDefaults(s.signalConfig)
-	s.goLoop(func() { s.autoTradingLoop(ctx, cfg) })
+	pending := map[string]*gridPendingOrder{}
+	for sym, st := range held {
+		if st.Quantity > positionEpsilon {
+			s.positions[sym] = st.position()
+		}
+		if st.Pending != nil {
+			pending[sym] = st.Pending.pending()
+		}
+		s.reportResumed(sym, st)
+	}
+	s.goLoop(func() { s.autoTradingLoop(ctx, cfg, pending) })
 }
 
 // ErrBotStopTimeout means Stop cancelled the run but a trading loop did not
@@ -830,9 +882,10 @@ func (s *BotServiceImpl) leftOrders(ctx context.Context) ([]model.UnresolvedOrde
 }
 
 // allChecked reports whether the user confirmed every one of these orders.
+// One sent just now may not show yet, so it cannot be confirmed yet.
 func allChecked(left []model.UnresolvedOrder, checked []string) bool {
 	for _, o := range left {
-		if !slices.Contains(checked, o.ClientOrderID) {
+		if time.Since(o.SubmittedAt) < gridUnknownGrace || !slices.Contains(checked, o.ClientOrderID) {
 			return false
 		}
 	}
@@ -1009,7 +1062,10 @@ func (s *BotServiceImpl) storedUnresolved(ctx context.Context) ([]model.Unresolv
 // could not be cancelled. Without believeMiss a
 // record of an earlier process is kept when nothing is found: Binance TH gives a
 // cancelled order another ID, so it may have filled in part. The user is asked.
-func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills, stillOpen []string) {
+//
+// The orders in follow are left to the run about to start. unread are orders the
+// exchange once had and that could not be looked up now.
+func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool, follow map[string]bool) (fills, stillOpen, unread []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), botStopReconcileTimeout)
 	defer cancel()
 	// Records from an earlier process too: their submissions may go live.
@@ -1033,12 +1089,16 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills, stillOpen
 		s.runningMu.RLock()
 		current := s.isRunning && !o.submittedAt.Before(s.startedAt)
 		s.runningMu.RUnlock()
-		if current {
+		if current || follow[o.clientOrderID] {
 			continue
 		}
-		report, err := s.lookupFor(o.symbol).lookup(ctx, o.provider, o.clientOrderID, o.submittedAt)
+		ex := s.lookupFor(o.symbol)
+		report, err := ex.lookup(ctx, o.provider, o.clientOrderID, o.submittedAt)
 		if err != nil {
 			logger.Warn("Unknown order still unresolved after stop", "symbol", o.symbol, "clientOrderId", o.clientOrderID, "error", err)
+			if uncheckable(ex, o, err) {
+				unread = append(unread, fmt.Sprintf("%s %s on %s", o.symbol, o.clientOrderID, o.provider))
+			}
 			continue
 		}
 		if report.state == gridOrderOpen {
@@ -1069,7 +1129,7 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills, stillOpen
 			})
 		}
 	}
-	return fills, stillOpen
+	return fills, stillOpen, unread
 }
 
 // liveExchange is the exchange view for orders of one symbol; each order
@@ -1105,7 +1165,7 @@ func (s *BotServiceImpl) unresolvedOrderList(ctx context.Context) ([]model.Unres
 	out := make([]model.UnresolvedOrder, 0, len(s.unresolved)+len(stored))
 	for _, o := range s.unresolved {
 		seen[o.clientOrderID] = true
-		out = append(out, model.UnresolvedOrder{Symbol: o.symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt})
+		out = append(out, model.UnresolvedOrder{Symbol: o.symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt, CancelUnsure: o.cancelUnsure})
 	}
 	for _, o := range stored {
 		if !seen[o.ClientOrderID] {
@@ -1166,7 +1226,7 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 	case !s.stopPending:
 		s.runningMu.Unlock()
 		// A kill retry: re-check what an earlier stop left unresolved.
-		s.reconcileUnresolved(true)
+		s.reconcileUnresolved(true, nil)
 		return input.ErrBotNotRunning
 	}
 	joined := s.runJoined
@@ -1196,7 +1256,7 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 		s.stopPending, s.stopFinalizing = false, false
 		s.runningMu.Unlock()
 	}()
-	s.reconcileUnresolved(true)
+	s.reconcileUnresolved(true, nil)
 
 	if err := s.botStatusRepo.SetActive(ctx, false); err != nil {
 		return fmt.Errorf("failed to update bot status: %w", err)
@@ -1320,14 +1380,24 @@ func (s *BotServiceImpl) parkSignalOrders(orders *signalOrderBook) {
 }
 
 // autoTradingLoop combines signal-based entry with auto-adjust stop-loss/take-profit
-func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalConfig) {
+func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalConfig, pending map[string]*gridPendingOrder) {
 	signalChan, err := s.orderSignalSub.SubscribeOrderSignals(ctx)
 	if err != nil {
 		logger.Error("Failed to subscribe to order signals for auto mode", "error", err)
 		return
 	}
 	orders := newSignalOrderBook()
-	defer s.parkSignalOrders(orders)
+	for symbol, order := range pending {
+		orders.pending[symbol] = order
+	}
+	defer func() {
+		s.parkSignalOrders(orders)
+		if ctx.Err() != nil { // stopped by the user, who was told what is held
+			for _, symbol := range s.savedSymbols(model.BotModeAuto) {
+				_ = s.dropState(model.BotModeAuto, symbol)
+			}
+		}
+	}()
 
 	// Price check ticker for stop-loss/take-profit monitoring
 	priceTicker := time.NewTicker(10 * time.Second)
@@ -1346,8 +1416,10 @@ func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalCo
 				continue
 			}
 			s.handleAutoSignal(ctx, orders, signal, cfg)
+			s.saveAllAuto(orders)
 		case <-priceTicker.C:
 			s.checkStopLossTakeProfit(ctx, orders, cfg)
+			s.saveAllAuto(orders)
 		}
 	}
 }
@@ -1548,13 +1620,15 @@ func (s *BotServiceImpl) executeSignalTrade(ctx context.Context, orders *signalO
 
 // gridTradingLoop is the main grid trading loop. The gridBook is owned by
 // this goroutine only, so it needs no locking.
-func (s *BotServiceImpl) gridTradingLoop(ctx context.Context, grid gridParams) {
+func (s *BotServiceImpl) gridTradingLoop(ctx context.Context, grid gridParams, held storedState) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	book := newGridBook(grid)
+	book.resume(held, grid.gridLevels)
 	defer func() {
 		s.closeOrders(map[string]*gridPendingOrder{grid.symbol: book.pending})
 		s.reportUnwatched(grid.symbol, book.position)
+		_ = s.dropState(model.BotModeGrid, grid.symbol)
 	}()
 
 	for {
@@ -1564,6 +1638,7 @@ func (s *BotServiceImpl) gridTradingLoop(ctx context.Context, grid gridParams) {
 		case <-ticker.C:
 			// Execute grid trading logic
 			s.executeGridTrading(ctx, grid, book)
+			_ = s.saveGrid(grid.symbol, book, book.pending) // logged, and made up for next time
 		}
 	}
 }

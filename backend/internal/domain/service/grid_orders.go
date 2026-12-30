@@ -341,7 +341,13 @@ func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, b
 		return ""
 	}
 	symbol, side, quantity, currentPrice, clientOrderID := grid.symbol, order.side, order.quantity, order.price, order.clientOrderID
-	if err := s.noteSubmission(ctx, symbol, order); err != nil {
+	err := s.noteSubmission(ctx, symbol, order)
+	if err == nil {
+		if err = s.saveGrid(symbol, book, order); err != nil {
+			s.settleSubmission(symbol, order, false) // not sent
+		}
+	}
+	if err != nil {
 		logger.Warn("Grid order not placed", "symbol", symbol, "side", side, "error", err)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
@@ -354,7 +360,16 @@ func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, b
 	}
 	report, orderErr := ex.place(ctx, order.provider, clientOrderID, side, quantity, order.placePrice())
 	order.provider = report.provider
-	s.settleSubmission(symbol, order, stillOpen(report, orderErr))
+	open := stillOpen(report, orderErr)
+	if open {
+		s.settleSubmission(symbol, order, true)
+	}
+	defer func() {
+		// The record goes when the fill is stored, not before.
+		if err := s.saveGrid(symbol, book, book.pending); err == nil && !open {
+			s.settleSubmission(symbol, order, false)
+		}
+	}()
 	if orderErr != nil {
 		if exchange.IsOrderStateUnknown(orderErr) {
 			// The exchange may have accepted it: never re-send blindly.
@@ -411,7 +426,7 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 		return ""
 	}
 	filled := s.applyGridReport(grid, book, order, report)
-	if book.pending != order {
+	if book.pending != order && s.saveGrid(grid.symbol, book, book.pending) == nil {
 		s.settleSubmission(grid.symbol, order, false)
 	}
 	if book.pending == order && report.state == gridOrderOpen {

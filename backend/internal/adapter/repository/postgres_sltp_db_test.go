@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"trading-bot-system/backend/internal/domain/model"
+	"trading-bot-system/backend/internal/domain/repository"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -58,5 +59,51 @@ func TestSLTPRepositoryAgainstPostgres(t *testing.T) {
 	}
 	if got, err := repo.Get(ctx, user, "BTCTHB"); got != nil || err != nil {
 		t.Fatalf("after delete: %+v, %v", got, err)
+	}
+}
+
+// As above, with the bot_positions table (migration 026).
+func TestPositionStoreAgainstPostgres(t *testing.T) {
+	dsn := os.Getenv("BOOKTRADING_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("BOOKTRADING_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	repo, ok := NewPostgresBotStatusRepository(pool).(repository.PositionStore)
+	if !ok {
+		t.Fatal("the bot status repository stores no positions")
+	}
+	symbol := "T" + uuid.NewString()[:8]
+	t.Cleanup(func() { _ = repo.DeletePosition(ctx, "GRID", symbol) })
+	find := func() string {
+		rows, err := repo.ListPositions(ctx)
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		for _, p := range rows {
+			if p.Symbol == symbol && p.Mode == "GRID" {
+				return string(p.State)
+			}
+		}
+		return ""
+	}
+	for _, state := range []string{`{"quantity": 1}`, `{"quantity": 0.12345678}`} {
+		if err := repo.SavePosition(ctx, "GRID", symbol, []byte(state)); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		if got := find(); got != state {
+			t.Fatalf("got %q, want %q", got, state)
+		}
+	}
+	if err := repo.DeletePosition(ctx, "GRID", symbol); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if got := find(); got != "" {
+		t.Fatalf("after delete: %q", got)
 	}
 }

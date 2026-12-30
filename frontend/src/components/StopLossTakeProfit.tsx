@@ -262,7 +262,10 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
             bot sells everything it bought in this run at the market price. After a stop, the grid buys nothing more until
             you stop and start the bot.
           </p>
-          <p>It works only while the bot is running, and does not cover coins bought before the last start.</p>
+          <p>
+            It works only while the bot is running. If the server restarts, start the same bot on the same symbol again and
+            it goes on with its coins. If you stop the bot, its coins are yours to look after.
+          </p>
           <p>
             Do not sell the bot&apos;s coins by hand while it runs. If you hold more of the same coin, it cannot tell them
             apart and may sell yours.

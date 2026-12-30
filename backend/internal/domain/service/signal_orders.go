@@ -182,7 +182,13 @@ func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrde
 		s.runningMu.Unlock()
 	}
 	side, quantity, currentPrice := order.side, order.quantity, order.price
-	if err := s.noteSubmission(ctx, symbol, order); err != nil {
+	err := s.noteSubmission(ctx, symbol, order)
+	if err == nil {
+		if err = s.saveAuto(symbol, order); err != nil {
+			s.settleSubmission(symbol, order, false) // not sent
+		}
+	}
+	if err != nil {
 		logger.Warn("Signal trade order not placed", "symbol", symbol, "side", side, "error", err)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
@@ -195,7 +201,16 @@ func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrde
 	}
 	report, orderErr := ex.place(ctx, order.provider, order.clientOrderID, side, quantity, order.placePrice())
 	order.provider = report.provider
-	s.settleSubmission(symbol, order, stillOpen(report, orderErr))
+	open := stillOpen(report, orderErr)
+	if open {
+		s.settleSubmission(symbol, order, true)
+	}
+	defer func() {
+		// The record goes when the fill is stored, not before.
+		if err := s.saveAuto(symbol, book.pending[symbol]); err == nil && !open {
+			s.settleSubmission(symbol, order, false)
+		}
+	}()
 	if orderErr != nil {
 		if exchange.IsOrderStateUnknown(orderErr) {
 			order.unknown = true
@@ -251,7 +266,7 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 		return "", false
 	}
 	filledSide, final = s.applySignalReport(ctx, book, symbol, order, report)
-	if final {
+	if final && s.saveAuto(symbol, book.pending[symbol]) == nil {
 		s.settleSubmission(symbol, order, false)
 	}
 	if !final && report.state == gridOrderOpen {

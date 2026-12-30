@@ -58,12 +58,16 @@ type OrdersLeftError struct {
 }
 
 func (e *OrdersLeftError) Error() string {
-	return "an order of an earlier run may still be open; try again in a minute, or cancel it on the exchange and confirm that: " + e.Detail
+	return "an earlier run left an order that may still be open, or coins this run would not watch; try again in a minute, start the earlier bot on that symbol to go on with its coins, or check both on the exchange and confirm that: " + e.Detail
 }
 
 // ErrOrderOpen is returned by BotHandler.Start while the exchange reports an
 // order of an earlier run as open and does not cancel it.
 var ErrOrderOpen = errors.New("an order of an earlier run is open on the exchange and could not be cancelled; cancel it there, then start again")
+
+// ErrOrderUnread is returned by BotHandler.Start while an order the exchange once
+// had cannot be looked up.
+var ErrOrderUnread = errors.New("the exchange cannot be asked about an order of an earlier run now; try again when it answers")
 
 // ErrLateFills is returned once by BotHandler.Start when an order of an earlier
 // run turned out to have filled.

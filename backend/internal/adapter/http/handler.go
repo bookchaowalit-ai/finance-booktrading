@@ -1163,7 +1163,7 @@ func writeStartConflict(w http.ResponseWriter, err error) bool {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "orders_left", "orders": ids})
 		return true
 	}
-	if errors.Is(err, input.ErrOrderOpen) {
+	if errors.Is(err, input.ErrOrderOpen) || errors.Is(err, input.ErrOrderUnread) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "order_open"})
 		return true
 	}

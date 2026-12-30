@@ -356,7 +356,7 @@ func TestStoppingCancelsTheOpenBuy(t *testing.T) {
 		t.Fatalf("a new run started beside an order of the last one: %v", err)
 	}
 	ex.status["b"] = gridOrderReport{state: gridOrderDone}
-	svc.reconcileUnresolved(true)
+	svc.reconcileUnresolved(true, nil)
 	if left() != 0 {
 		t.Fatalf("left = %d", left())
 	}
@@ -617,14 +617,14 @@ func TestAnUnsureCancelIsNotForgotten(t *testing.T) {
 	svc.orderLookup = func(string) gridExchange { return ex }
 	svc.isRunning = false
 	svc.closeOrders(map[string]*gridPendingOrder{"BTCUSDT": {clientOrderID: "b", side: "BUY", unknown: true, submittedAt: time.Now().Add(-time.Hour)}})
-	svc.reconcileUnresolved(true)
+	svc.reconcileUnresolved(true, nil)
 	if left, _ := svc.leftOrders(context.Background()); len(left) != 1 {
 		t.Fatalf("left=%v", left)
 	}
 	// Nor after a restart.
 	restarted := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
 	restarted.orderLookup = svc.orderLookup
-	restarted.reconcileUnresolved(true)
+	restarted.reconcileUnresolved(true, nil)
 	if left, _ := restarted.leftOrders(context.Background()); len(left) != 1 || time.Since(left[0].SubmittedAt) < time.Minute {
 		t.Fatalf("after a restart left=%v", left)
 	}
@@ -671,12 +671,12 @@ func TestAKnownOrderIsNotForgottenOnAMiss(t *testing.T) {
 	svc.orderLookup = func(string) gridExchange { return ex }
 	svc.isRunning = false
 	svc.closeOrders(map[string]*gridPendingOrder{"BTCUSDT": {clientOrderID: "b", side: "BUY", submittedAt: time.Now().Add(-time.Hour)}})
-	svc.reconcileUnresolved(true)
+	svc.reconcileUnresolved(true, nil)
 	if left, _ := svc.leftOrders(context.Background()); len(left) != 1 {
 		t.Fatalf("left=%v", left)
 	}
 	ex.status["b"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
-	if fills, _ := svc.reconcileUnresolved(true); len(fills) != 1 {
+	if fills, _, _ := svc.reconcileUnresolved(true, nil); len(fills) != 1 {
 		t.Fatalf("fills=%v", fills)
 	}
 }
@@ -733,7 +733,7 @@ func TestACancelDuringTheRunIsRemembered(t *testing.T) {
 	restarted := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
 	ex.status["b"] = gridOrderReport{state: gridOrderNotFound}
 	restarted.orderLookup = func(string) gridExchange { return ex }
-	restarted.reconcileUnresolved(true)
+	restarted.reconcileUnresolved(true, nil)
 	if left, _ := restarted.leftOrders(context.Background()); len(left) != 1 {
 		t.Fatalf("left=%v", left)
 	}
