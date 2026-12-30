@@ -127,7 +127,7 @@ func (pos *positionInfo) state() storedState {
 }
 
 func (st storedState) proof() buyProof {
-	return buyProof{st.ProofID, st.ProofAt, st.ProofKeys, true}
+	return buyProof{st.ProofID, st.ProofAt, st.ProofKeys}
 }
 
 func (st storedState) position() *positionInfo {

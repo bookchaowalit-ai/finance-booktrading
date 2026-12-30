@@ -174,7 +174,6 @@ type buyProof struct {
 	clientOrderID string
 	submittedAt   time.Time
 	account       string
-	resumed       bool // from before a restart
 }
 
 func proofOf(order *gridPendingOrder) buyProof {
@@ -184,9 +183,10 @@ func proofOf(order *gridPendingOrder) buyProof {
 // confirmAccount reports whether the keys ex uses are of the account that holds
 // the coins proof stands for. Other keys than before must find that buy: those
 // of another account would sell its coins, and those of the test network would
-// judge by its prices.
+// judge by its prices. Bitkub may not find an older buy: then the coins wait for
+// the keys they were bought with.
 func (s *BotServiceImpl) confirmAccount(ctx context.Context, symbol, provider string, proof *buyProof, ex gridExchange) bool {
-	if sameKeys(ex, provider, *proof) || noExitRules(provider) && !proof.resumed { // Bitkub finds no older buy
+	if sameKeys(ex, provider, *proof) {
 		return true
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)

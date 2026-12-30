@@ -182,15 +182,24 @@ func TestAnUnfindableKnownOrderIsNotGuessed(t *testing.T) {
 	}
 }
 
-// Coins bought on Bitkub before a restart are not sold with the keys of an
+// Coins bought on Bitkub, in this run or before a restart, are not sold with the keys of an
 // account that does not have the buy.
-func TestResumedBitkubCoinsNeedTheirAccount(t *testing.T) {
+func TestBitkubCoinsNeedTheirAccount(t *testing.T) {
 	ex := newExitExchange()
 	ex.keys, ex.lookupErr = "newnew", exchange.ErrOtherKeys
 	svc := storeService(&positionStoreRepo{}, ex)
 	proof := storedState{ProofID: "sig-r-1-oldold", ProofKeys: "oldold"}.proof()
 	if svc.confirmAccount(context.Background(), "BTCTHB", "bitkub", &proof, ex) {
 		t.Fatal("another account was taken for the one that holds the coins")
+	}
+	order := &gridPendingOrder{clientOrderID: "sig-r-2", side: "SELL", quantity: 1, provider: "bitkub"}
+	bought := proofOf(&gridPendingOrder{clientOrderID: "sig-r-1-oldold", provider: "bitkub"})
+	if svc.useAccount(context.Background(), "BTCTHB", order, &bought, ex) {
+		t.Fatal("coins of this run may be sold from another account")
+	}
+	ex.keys, ex.lookupErr = "oldold", nil
+	if !svc.useAccount(context.Background(), "BTCTHB", order, &bought, ex) {
+		t.Fatal("the keys of the buy were refused")
 	}
 }
 
