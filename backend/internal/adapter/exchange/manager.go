@@ -370,7 +370,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		case model.OrderStatusRejected:
 			status = "REJECTED"
 		}
-		return &OrderReport{ClientOrderID: clientOrderID, Status: status, ExecutedQty: placed.Quantity, AvgPrice: placed.Price}, nil
+		return &OrderReport{ClientOrderID: clientOrderID, Status: status, ExecutedQty: placed.Quantity, AvgPrice: placed.Price, BaseFee: placed.BaseFee}, nil
 	case config.ExchangeBinanceTH:
 		if thAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
@@ -383,7 +383,11 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		if err != nil {
 			return nil, err
 		}
-		return reportFromOrder(placed), nil
+		report := reportFromOrder(placed)
+		if side == "BUY" {
+			report.BaseFee = thAdapter.buyFee(ctx, symbol, placed)
+		}
+		return report, nil
 	case config.ExchangeBitkub:
 		if bk == nil {
 			return nil, fmt.Errorf("Bitkub client not initialized")
@@ -425,19 +429,24 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	var (
 		order *Order
 		err   error
+		fee   func(ctx context.Context, symbol string, order *Order) float64
 	)
 	switch {
 	case provider == config.ExchangeBinance && executor != nil:
 		order, err = executor.GetOrderByClientID(ctx, symbol, clientOrderID)
+		fee = executor.buyFee
 	case provider == config.ExchangeBinanceTH && thAdapter != nil:
 		order, err = thAdapter.GetOrderByClientID(ctx, symbol, clientOrderID)
+		fee = thAdapter.buyFee
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrReconcileUnsupported, provider)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return reportFromOrder(order), nil
+	report := reportFromOrder(order)
+	report.BaseFee = fee(ctx, symbol, order)
+	return report, nil
 }
 
 // CancelOrderByClientID cancels an open order placed with

@@ -382,6 +382,8 @@ type positionInfo struct {
 	peakPrice float64
 	exiting   string
 	provider  string
+	// fees is how much of quantity the exchange kept when it was bought.
+	fees float64
 }
 
 // NewBotService creates a new bot service
@@ -1401,6 +1403,9 @@ type gridBook struct {
 	// no other order; see reconcileGridOrder.
 	pending *gridPendingOrder
 
+	// fees is how much of the position the exchange kept when it was bought;
+	// an exit sells position - fees.
+	fees float64
 	// cost is what the position cost (cost/position = average buy price),
 	// peak the highest price since it was opened, provider the exchange it
 	// was bought on.

@@ -64,6 +64,8 @@ type gridOrderReport struct {
 	executedQty float64
 	// avgPrice is the average fill price, 0 when the exchange did not say.
 	avgPrice float64
+	// baseFee is how much of a final buy the exchange kept as its fee.
+	baseFee float64
 	// provider is the exchange place sent the order to, also set with an
 	// unknown-outcome error; "" means the current provider.
 	provider string
@@ -105,13 +107,15 @@ type gridPendingOrder struct {
 	// cancelNow asks for the cancel without waiting for gridOrderMaxAge.
 	cancelNow bool
 	// exit marks a stop-loss/take-profit order: it is sent as a MARKET order
-	// (price is only the last price seen, for the record). dust is how much
-	// of the position may stay unsold and still count as closed.
+	// (price is only the last price seen, for the record). dust is the
+	// smallest quantity the exchange sells: a rest below it is written off.
 	exit bool
 	dust float64
 	// executedQty and avgPrice are the latest the exchange reported.
 	executedQty float64
 	avgPrice    float64
+	// baseFee is the fee of the executed quantity, once the order is final.
+	baseFee float64
 	// avgQty is the executed quantity avgPrice was reported for.
 	avgQty float64
 	// stopReason is the exit rule that triggered on a partly filled auto buy.
@@ -122,7 +126,7 @@ type gridPendingOrder struct {
 // note keeps what a report says about the fill so far.
 func (o *gridPendingOrder) note(report gridOrderReport) {
 	if report.executedQty > 0 {
-		o.executedQty = report.executedQty
+		o.executedQty, o.baseFee = report.executedQty, report.baseFee
 	}
 	if report.avgPrice > 0 && report.executedQty > 0 {
 		o.avgPrice, o.avgQty = report.avgPrice, report.executedQty
@@ -435,6 +439,7 @@ func (s *BotServiceImpl) recordGridFill(grid gridParams, book *gridBook, order *
 		book.record(order.side, order.level, qty)
 		if order.side == "BUY" {
 			book.addCost(qty, order.fillPrice(), order.provider)
+			book.fees += order.baseFee
 		}
 	}
 	price := order.fillPrice()
@@ -500,7 +505,7 @@ func lookupOnProvider(ctx context.Context, p providerOrders, provider, symbol, c
 	if err != nil {
 		return gridOrderReport{}, err
 	}
-	return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty, avgPrice: report.AvgPrice}, nil
+	return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty, avgPrice: report.AvgPrice, baseFee: report.BaseFee}, nil
 }
 
 func cancelOnProvider(ctx context.Context, p providerOrders, provider, symbol, clientOrderID string, submittedAt time.Time) error {
@@ -538,7 +543,7 @@ func placeOnPinnedProvider(ctx context.Context, p providerPlacer, record func(st
 	pinned := gridOrderReport{provider: string(provider)}
 	report, err := p.PlaceOrderWithClientIDOn(ctx, provider, symbol, side, quantity, price, clientOrderID)
 	if err == nil {
-		return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty, avgPrice: report.AvgPrice, provider: pinned.provider}, nil
+		return gridOrderReport{state: gridStateFromStatus(report.Status), executedQty: report.ExecutedQty, avgPrice: report.AvgPrice, baseFee: report.BaseFee, provider: pinned.provider}, nil
 	}
 	if !errors.Is(err, exchange.ErrReconcileUnsupported) {
 		return pinned, err
@@ -548,7 +553,7 @@ func placeOnPinnedProvider(ctx context.Context, p providerPlacer, record func(st
 	if _, err := p.PlaceOrderOn(ctx, provider, symbol, side, quantity, price); err != nil {
 		return pinned, err
 	}
-	return gridOrderReport{state: gridOrderFilled, executedQty: quantity, provider: pinned.provider}, nil
+	return gridOrderReport{state: gridOrderFilled, executedQty: quantity, baseFee: assumedFee(side, quantity), provider: pinned.provider}, nil
 }
 
 func (e *liveGridExchange) currentProvider() string {
@@ -568,7 +573,15 @@ func (e *liveGridExchange) place(ctx context.Context, provider, clientOrderID, s
 	if _, err := e.client.PlaceOrder(e.symbol, side, "MARKET", quantity, price); err != nil {
 		return gridOrderReport{}, err
 	}
-	return gridOrderReport{state: gridOrderFilled, executedQty: quantity}, nil
+	return gridOrderReport{state: gridOrderFilled, executedQty: quantity, baseFee: assumedFee(side, quantity)}, nil
+}
+
+// assumedFee is the fee of an order the exchange reports nothing about.
+func assumedFee(side string, quantity float64) float64 {
+	if side != "BUY" {
+		return 0
+	}
+	return quantity * exchange.AssumedFeeRate
 }
 
 func (e *liveGridExchange) lookup(ctx context.Context, provider, clientOrderID string, submittedAt time.Time) (gridOrderReport, error) {

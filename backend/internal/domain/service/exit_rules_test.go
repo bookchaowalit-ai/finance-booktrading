@@ -22,6 +22,7 @@ type exitExchange struct {
 	orders   []placedOrder
 	free     float64
 	step     float64
+	fee      float64 // baseFee reported for a filled buy
 	noFree   bool
 	sizeErr  error
 	leaveNew bool
@@ -40,10 +41,14 @@ func (e *exitExchange) place(ctx context.Context, provider, id, side string, qua
 	if e.leaveNew {
 		return gridOrderReport{state: gridOrderOpen, provider: provider}, nil
 	}
-	return gridOrderReport{state: gridOrderFilled, executedQty: quantity, provider: provider}, nil
+	report := gridOrderReport{state: gridOrderFilled, executedQty: quantity, provider: provider}
+	if side == "BUY" {
+		report.baseFee = e.fee
+	}
+	return report, nil
 }
 
-func (e *exitExchange) sellable(ctx context.Context, provider string, quantity float64) (float64, float64, error) {
+func (e *exitExchange) sellable(ctx context.Context, provider string, quantity, price float64) (float64, float64, error) {
 	if e.sizeErr != nil {
 		return 0, 0, e.sizeErr
 	}
@@ -211,11 +216,66 @@ func TestGridTrailingStopFollowsThePeak(t *testing.T) {
 func TestGridExitSellsWhatTheFeeLeftAndCloses(t *testing.T) {
 	svc, _, book, ex, _ := exitGrid(stopAt(10))
 	ctx := context.Background()
+	ex.fee = 0.001
 	svc.gridStep(ctx, testGrid, book, 120, ex)
-	ex.free, ex.step = 0.999, 0.001
+	ex.free, ex.step = 5, 0.001 // the account also holds coins of the owner
 	svc.gridStep(ctx, testGrid, book, 100, ex)
-	if s := ex.sells(); len(s) != 1 || s[0].quantity != 0.999 || book.position != 0 {
-		t.Fatalf("sells=%+v position=%v", s, book.position)
+	if s := ex.sells(); len(s) != 1 || math.Abs(s[0].quantity-0.999) > 1e-12 || book.position != 0 || book.fees != 0 {
+		t.Fatalf("sells=%+v position=%v fees=%v", s, book.position, book.fees)
+	}
+}
+
+// Two units held, one locked elsewhere, lot step one: the locked unit can be
+// sold later, so it is not dust.
+func TestExitKeepsALockedLot(t *testing.T) {
+	ctx := context.Background()
+	svc, _, book, ex, _ := exitGrid(stopAt(10))
+	book.record("BUY", 0, 2)
+	book.addCost(2, 120, "")
+	ex.free, ex.step = 1, 1
+	svc.gridStep(ctx, testGrid, book, 100, ex)
+	if book.position != 1 || book.exiting == "" {
+		t.Fatalf("grid: position=%v exiting=%q", book.position, book.exiting)
+	}
+	svc.gridStep(ctx, testGrid, book, 100, ex)
+	if len(ex.sells()) != 2 || book.position != 0 {
+		t.Fatalf("grid: sells=%+v position=%v", ex.sells(), book.position)
+	}
+
+	auto, _ := newSignalTestService(model.BotModeAuto)
+	auto.positions["BTCUSDT"] = &positionInfo{entryPrice: 120, quantity: 2}
+	orders := newSignalOrderBook()
+	signalClock(orders)
+	ex = newExitExchange()
+	ex.free, ex.step = 1, 1
+	auto.autoExitStep(ctx, orders, "BTCUSDT", stopAt(10), 100, ex)
+	if pos := auto.positions["BTCUSDT"]; pos == nil || pos.quantity != 1 {
+		t.Fatalf("auto: position=%+v", pos)
+	}
+	auto.autoExitStep(ctx, orders, "BTCUSDT", stopAt(10), 100, ex)
+	if len(ex.sells()) != 2 || auto.hasPosition("BTCUSDT") {
+		t.Fatalf("auto: sells=%+v", ex.sells())
+	}
+}
+
+// After a refused stop-loss a SELL signal must not put a limit order in the
+// way of the retry.
+func TestAutoSellSignalLeavesALatchedExitAlone(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	now := signalClock(orders)
+	ex := newExitExchange()
+	ctx := context.Background()
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
+	ex.placeErr = errors.New("rejected")
+	svc.autoExitStep(ctx, orders, "BTCUSDT", stopAt(5), 94, ex)
+	if svc.signalTradeStep(ctx, orders, "BTCUSDT", "SELL", 1, 94, ex) || len(ex.sells()) != 1 {
+		t.Fatalf("a SELL signal bypassed the exit: %+v", ex.sells())
+	}
+	*now = now.Add(exitRetryDelay)
+	svc.autoExitStep(ctx, orders, "BTCUSDT", stopAt(5), 94, ex)
+	if s := ex.sells(); len(s) != 2 || s[1].price != 0 || svc.hasPosition("BTCUSDT") {
+		t.Fatalf("want the market exit retried, got %+v", s)
 	}
 }
 
@@ -356,6 +416,7 @@ func TestAutoExitUsesTheSavedRuleAtMarket(t *testing.T) {
 	signalClock(orders)
 	ex := newExitExchange()
 	ctx := context.Background()
+	ex.fee = 0.001
 	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
 
 	rule := svc.autoExitRule(ctx, orders, "BTCUSDT", 0.05, 0.10)
@@ -366,9 +427,9 @@ func TestAutoExitUsesTheSavedRuleAtMarket(t *testing.T) {
 	if len(ex.sells()) != 0 {
 		t.Fatal("sold above the stop")
 	}
-	ex.free = 0.999
+	ex.free = 5 // the account also holds coins of the owner
 	svc.autoExitStep(ctx, orders, "BTCUSDT", rule, 98, ex)
-	if s := ex.sells(); len(s) != 1 || s[0].price != 0 || s[0].quantity != 0.999 {
+	if s := ex.sells(); len(s) != 1 || s[0].price != 0 || math.Abs(s[0].quantity-0.999) > 1e-12 {
 		t.Fatalf("want one MARKET sell, got %+v", s)
 	}
 	if svc.hasPosition("BTCUSDT") || activities(rb, model.ExitStopLoss) != 1 {

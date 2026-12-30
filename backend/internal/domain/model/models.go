@@ -39,6 +39,8 @@ type Order struct {
 	Status    OrderStatus `json:"status"`
 	CreatedAt time.Time   `json:"created_at"`
 	UpdatedAt time.Time   `json:"updated_at"`
+	// BaseFee is how much of a filled buy the exchange kept as its fee.
+	BaseFee float64 `json:"-"`
 }
 
 // OrderStatus represents the status of an order

@@ -71,6 +71,9 @@ type OrderReport struct {
 	// AvgPrice is the average price of the executed quantity, 0 when the
 	// exchange did not say.
 	AvgPrice float64
+	// BaseFee is how much of the executed quantity of a final buy the exchange
+	// kept as its fee; ExecutedQty - BaseFee reached the account.
+	BaseFee float64
 }
 
 func reportFromOrder(o *Order) *OrderReport {

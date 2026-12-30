@@ -228,6 +228,8 @@ type Order struct {
 	Side          string `json:"side"`
 	TransactTime  int64  `json:"transactTime"`
 	CumQuote      string `json:"cummulativeQuoteQty"`
+	// Fills is the trade list of an order response, read by feeOfFills.
+	Fills json.RawMessage `json:"fills,omitempty"`
 }
 
 // PlaceOrder creates a new order on Binance TH. A returned error wraps

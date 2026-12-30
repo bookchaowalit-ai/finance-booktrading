@@ -516,6 +516,10 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 		UpdatedAt: time.Now(),
 	}
 
+	if order.Side == model.SideBuy {
+		result.BaseFee = b.buyFee(ctx, string(order.Symbol), placed)
+	}
+
 	logger.Info("REAL order placed on Binance",
 		"orderId", binanceResp.OrderID,
 		"symbol", binanceResp.Symbol,

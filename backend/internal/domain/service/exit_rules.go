@@ -38,10 +38,6 @@ const exitRetryDelay = 10 * time.Second
 // not hold up the price check.
 const exitRuleTimeout = 3 * time.Second
 
-// exitDustShare is the part of a position that may stay unsold (fees, lot
-// rounding) and still count as closed.
-const exitDustShare = 0.01
-
 // SetExitRules sets where the bot loops read stop-loss/take-profit rules.
 func (s *BotServiceImpl) SetExitRules(rules repository.StopLossTakeProfitRepository) {
 	s.runningMu.Lock()
@@ -69,31 +65,40 @@ func (s *BotServiceImpl) loadExitRule(ctx context.Context, symbol string) (model
 
 // exitSizer is implemented by exchanges that know how much can be sold now.
 type exitSizer interface {
-	sellable(ctx context.Context, provider string, quantity float64) (qty, step float64, err error)
+	// smallest is the least the exchange sells at price (0 = not known).
+	sellable(ctx context.Context, provider string, quantity, price float64) (qty, smallest float64, err error)
 }
 
-func (e *liveGridExchange) sellable(ctx context.Context, provider string, quantity float64) (float64, float64, error) {
+func (e *liveGridExchange) sellable(ctx context.Context, provider string, quantity, price float64) (float64, float64, error) {
 	if e.manager == nil {
 		return quantity, 0, nil
 	}
-	return e.manager.SellableQuantity(ctx, config.ExchangeProvider(provider), e.symbol, quantity)
+	return e.manager.SellableQuantity(ctx, config.ExchangeProvider(provider), e.symbol, quantity, price)
 }
 
-// exitSize returns the quantity to sell and how much may stay unsold. When the
-// exchange cannot tell, the whole position is tried: a refused order is
-// retried, an exit that was never sent protects nothing.
-func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position float64) (quantity, dust float64) {
-	quantity, dust = position, position*exitDustShare
+// exitSize returns the quantity to sell of a position of which fees never
+// reached the account, and the size below which a rest cannot be sold. When
+// the exchange cannot tell, all of it is tried: a refused order is retried, an
+// exit that was never sent protects nothing.
+func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees, price float64) (quantity, dust float64) {
+	position -= fees
+	quantity, dust = position, position*1e-9 // float noise
 	sizer, ok := ex.(exitSizer)
 	if !ok {
 		return quantity, dust
 	}
-	qty, step, err := sizer.sellable(ctx, provider, position)
+	qty, smallest, err := sizer.sellable(ctx, provider, position, price)
 	if err != nil {
 		logger.Warn("Exit size not known, trying the whole position", "symbol", symbol, "error", err)
 		return quantity, dust
 	}
-	return qty, math.Max(dust, step)
+	return qty, math.Max(dust, smallest)
+}
+
+// exitClosed reports whether the rest of a position is too small to sell. A
+// rest of exactly dust can be sold, so float noise must not write it off.
+func exitClosed(rest, dust float64) bool {
+	return rest <= positionEpsilon || rest < dust*(1-1e-6)
 }
 
 // reportExit tells the user, once per exit, why a position is being closed.
@@ -118,7 +123,7 @@ func (s *BotServiceImpl) reportNothingSellable(symbol, reason string, position f
 		Timestamp: time.Now(),
 		Activity:  "ORDER_FAILED",
 		Symbol:    symbol,
-		Message:   fmt.Sprintf("%s: the exchange has no free balance to sell for the position of %.8f; will retry", reason, position),
+		Message:   fmt.Sprintf("%s: the exchange can sell nothing of the position of %.8f now; will retry", reason, position),
 		Level:     "error",
 	})
 }
@@ -275,7 +280,7 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust := exitSize(ctx, ex, provider, grid.symbol, book.position)
+	quantity, dust := exitSize(ctx, ex, provider, grid.symbol, book.position, book.fees, price)
 	book.exitRetryAt = book.now().Add(exitRetryDelay)
 	if quantity <= 0 {
 		s.reportNothingSellable(grid.symbol, book.exiting, book.position)
@@ -293,11 +298,11 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 	}, ex), true
 }
 
-// recordExit applies an exit fill. A rest no larger than the order's dust is
-// written off once the order filled completely.
+// recordExit applies an exit fill. Only a rest the exchange would not sell is
+// written off; coins that were locked stay in the position.
 func (b *gridBook) recordExit(order *gridPendingOrder, quantity float64) {
 	b.reduce(quantity)
-	if quantity+positionEpsilon >= order.quantity && b.position <= order.dust {
+	if exitClosed(b.position-b.fees, order.dust) {
 		b.reduce(b.position)
 	}
 	if b.position == 0 {
@@ -310,7 +315,7 @@ func (b *gridBook) recordExit(order *gridPendingOrder, quantity float64) {
 // reduce takes quantity out of the position at its average cost.
 func (b *gridBook) reduce(quantity float64) {
 	if quantity+positionEpsilon >= b.position {
-		b.position, b.cost, b.peak = 0, 0, 0
+		b.position, b.fees, b.cost, b.peak = 0, 0, 0, 0
 		return
 	}
 	b.cost *= (b.position - quantity) / b.position
@@ -378,9 +383,9 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 		return
 	}
 	s.runningMu.RLock()
-	position, provider := 0.0, ""
+	position, fees, provider := 0.0, 0.0, ""
 	if pos := s.positions[symbol]; pos != nil {
-		position, provider = pos.quantity, pos.provider
+		position, fees, provider = pos.quantity, pos.fees, pos.provider
 	}
 	s.runningMu.RUnlock()
 	if position <= positionEpsilon {
@@ -389,7 +394,7 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust := exitSize(ctx, ex, provider, symbol, position)
+	quantity, dust := exitSize(ctx, ex, provider, symbol, position, fees, price)
 	orders.exitRetryAt[symbol] = orders.now().Add(exitRetryDelay)
 	if quantity <= 0 {
 		s.reportNothingSellable(symbol, reason, position)

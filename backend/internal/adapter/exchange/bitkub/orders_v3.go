@@ -10,6 +10,7 @@ package bitkub
 //	GET  /api/v3/market/my-open-orders?sym=
 //	GET  /api/v3/market/my-order-history?sym=&lmt=
 //	GET  /api/v3/market/order-info?sym=&id=&sd=
+//	POST /api/v3/market/wallet        available balance per coin
 //
 // Every response is {"error": <code>, "result": ...}; error 0 is success.
 // Secure endpoints are signed with HMAC-SHA256 (hex) over
@@ -109,6 +110,10 @@ type OrderState struct {
 	ExecutedBase float64
 	// AvgPrice is the average rate of a buy's fills, 0 when not known.
 	AvgPrice float64
+	// BaseFee is a buy's fee (charged in THB) in the base asset. FeeKnown is
+	// false when the fills do not say what was charged.
+	BaseFee  float64
+	FeeKnown bool
 }
 
 type v3Envelope struct {
@@ -159,7 +164,27 @@ func (c *Client) v3Do(ctx context.Context, method, path string, query url.Values
 
 // v3Get performs a signed read and decodes a successful result into out.
 func (c *Client) v3Get(ctx context.Context, path string, query url.Values, out any) error {
-	status, raw, err := c.v3Do(ctx, http.MethodGet, path, query, nil)
+	return c.v3Read(ctx, http.MethodGet, path, query, nil, out)
+}
+
+// AvailableV3 returns the balance of coin that is not locked in an order.
+func (c *Client) AvailableV3(ctx context.Context, coin string) (float64, error) {
+	var wallet map[string]flexFloat
+	if err := c.v3Read(ctx, http.MethodPost, "/api/v3/market/wallet", nil, struct{}{}, &wallet); err != nil {
+		return 0, err
+	}
+	for name, available := range wallet {
+		if strings.EqualFold(name, coin) {
+			return float64(available), nil
+		}
+	}
+	return 0, nil
+}
+
+// v3Read performs a signed read, by GET or POST, and decodes a successful
+// result into out.
+func (c *Client) v3Read(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	status, raw, err := c.v3Do(ctx, method, path, query, body)
 	if err != nil {
 		return fmt.Errorf("bitkub %s: %w", path, err)
 	}
@@ -247,8 +272,10 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 		Status        string    `json:"status"`
 		PartialFilled bool      `json:"partial_filled"`
 		History       []struct {
-			Amount flexFloat `json:"amount"`
-			Rate   flexFloat `json:"rate"`
+			Amount flexFloat  `json:"amount"`
+			Rate   flexFloat  `json:"rate"`
+			Fee    *flexFloat `json:"fee"`
+			Credit flexFloat  `json:"credit"`
 		} `json:"history"`
 	}
 	if err := c.v3Get(ctx, "/api/v3/market/order-info", q, &r); err != nil {
@@ -281,11 +308,17 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 	}
 	if st.Side == "buy" {
 		// A bid's fills are THB amounts, each at its own rate.
-		var quote, base float64
+		var quote, base, fee float64
+		feeKnown := true
 		for _, h := range r.History {
 			if h.Rate > 0 {
 				quote += float64(h.Amount)
 				base += float64(h.Amount / h.Rate)
+				if h.Fee == nil {
+					feeKnown = false
+				} else if *h.Fee > h.Credit { // fee credits pay their part
+					fee += float64((*h.Fee - h.Credit) / h.Rate)
+				}
 			}
 		}
 		// Quantity and price must come from the same fills, and only when
@@ -294,6 +327,7 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 		if base > 0 && quote >= float64(r.Filled)*(1-1e-6) {
 			st.ExecutedBase = base
 			st.AvgPrice = quote / base
+			st.BaseFee, st.FeeKnown = fee, feeKnown
 		}
 	}
 	return st, nil
