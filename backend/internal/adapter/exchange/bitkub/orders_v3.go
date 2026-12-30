@@ -118,20 +118,15 @@ var knownOrders sync.Map // BaseURL|symbol|client id -> orderRef
 // balanceTimeout bounds the balance read before a sell, which must not wait.
 const balanceTimeout = 3 * time.Second
 
-// sellStart is what was known just before a sell was sent.
-type sellStart struct {
-	free float64 // free balance of the coin, negative when it could not be read
-	amt  float64 // quantity of the sell
-}
-
-// soldFrom remembers the start of a sell until its outcome is known. A sell
+// soldFrom remembers the free balance just before a sell (negative when it could
+// not be read) until the outcome of the sell is known. A sell
 // takes its coins at once, so the balance later says whether it went through,
 // whatever the history shows. Same key as knownOrders.
 var soldFrom sync.Map
 
-// NoteSell reads the free balance before a sell of amt is sent with clientID.
+// NoteSell reads the free balance before a sell is sent with clientID.
 // An error means the sell must not be sent any more.
-func (c *Client) NoteSell(ctx context.Context, symbol, clientID string, amt float64) error {
+func (c *Client) NoteSell(ctx context.Context, symbol, clientID string) error {
 	readCtx, cancel := context.WithTimeout(ctx, balanceTimeout)
 	defer cancel()
 	free, err := c.AvailableBalance(readCtx, coinOf(symbol))
@@ -142,42 +137,24 @@ func (c *Client) NoteSell(ctx context.Context, symbol, clientID string, amt floa
 	if err != nil {
 		free = -1
 	}
-	soldFrom.Store(c.orderKey(symbol, clientID), sellStart{free, amt})
+	soldFrom.Store(c.orderKey(symbol, clientID), free)
 	return nil
 }
 
 // coinOf is the coin of a symbol in any form V3Symbol reads.
 func coinOf(symbol string) string { return strings.TrimSuffix(V3Symbol(symbol), "_thb") }
 
-// historyLag is the longest a fill may stay out of the history. After it the
-// balance alone decides, because a stop-loss must not wait for ever.
-const historyLag = 10 * time.Minute
-
-// lostSell judges an unknown sell that is in neither list. It returns the sell
-// as filled when, after historyLag, just its coins are gone; wait when it cannot
-// tell yet. Neither means it never arrived. others is the quantity of the other
-// sells since then, open or filled: those coins are not this sell's.
-func (c *Client) lostSell(ctx context.Context, symbol, clientID string, since time.Time, others float64) (sold *OrderState, wait bool) {
-	v, ok := soldFrom.Load(c.orderKey(symbol, clientID))
+// maybeSold reports whether an unknown sell that is in neither list may still
+// have gone through. Only a free balance that is just what it was proves that it
+// did not. After any change nobody but the owner can tell, so the sell stays
+// pending: neither sold a second time nor taken as sold.
+func (c *Client) maybeSold(ctx context.Context, symbol, clientID string) bool {
+	before, ok := soldFrom.Load(c.orderKey(symbol, clientID))
 	if !ok {
-		return nil, false
-	}
-	start, late := v.(sellStart), time.Since(since) >= historyLag
-	if start.free < 0 {
-		return nil, !late // nothing to compare with
+		return false
 	}
 	now, err := c.AvailableBalance(ctx, coinOf(symbol))
-	if err != nil {
-		return nil, true
-	}
-	gone := start.free - now
-	if !late {
-		return nil, gone > 1e-9
-	}
-	if math.Abs(gone-others-start.amt) <= start.amt*1e-6+1e-8 {
-		return &OrderState{ClientID: clientID, Side: "sell", Status: "FILLED", ExecutedBase: start.amt}, false
-	}
-	return nil, false // coins that left another way
+	return err != nil || before.(float64) < 0 || math.Abs(before.(float64)-now) > 1e-9
 }
 
 func (c *Client) orderKey(symbol, clientID string) string {
@@ -445,7 +422,7 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 // on the symbol since `since` is unattributed. When an open order or fill in
 // that window carries no client ID, or all history pages are full of rows
 // newer than `since`, or an unknown sell may have taken its coins (see
-// lostSell), it returns ErrAmbiguous and the caller must keep the
+// maybeSold), it returns ErrAmbiguous and the caller must keep the
 // order pending.
 func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID string, since time.Time) (*OrderState, error) {
 	if clientID == "" {
@@ -457,14 +434,13 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 	var open []struct {
 		ID       flexString `json:"id"`
 		Side     string     `json:"side"`
-		Amount   flexFloat  `json:"amount"`
 		ClientID *string    `json:"client_id"`
 		TS       int64      `json:"ts"`
 	}
 	if err := c.v3Get(ctx, "/api/v3/market/my-open-orders", sym, &open); err != nil {
 		return nil, err
 	}
-	ambiguous, others := false, 0.0
+	ambiguous := false
 	for _, o := range open {
 		if o.ClientID != nil && *o.ClientID == clientID {
 			return c.stateWithClientID(ctx, symbol, string(o.ID), o.Side, clientID)
@@ -472,21 +448,15 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		if o.ClientID == nil && inWindow(o.TS, cutoff) {
 			ambiguous = true
 		}
-		if strings.EqualFold(o.Side, "sell") && inWindow(o.TS, cutoff) {
-			others += float64(o.Amount) // a sell's amount is in the coin
-		}
 	}
 
 	type historyRow struct {
-		TxnID    flexString `json:"txn_id"`
 		OrderID  flexString `json:"order_id"`
 		Side     string     `json:"side"`
-		Amount   flexFloat  `json:"amount"`
 		ClientID *string    `json:"client_id"`
 		TS       int64      `json:"ts"`
 	}
 	known, seen := knownOrders.Load(c.orderKey(symbol, clientID))
-	counted := map[flexString]bool{} // a new trade moves rows on to the next page
 	for page := 1; ; page++ {
 		hq := url.Values{"sym": sym["sym"], "lmt": {strconv.Itoa(historyPageSize)}}
 		if page > 1 {
@@ -508,10 +478,6 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 			if h.ClientID == nil {
 				ambiguous = true
 			}
-			if strings.EqualFold(h.Side, "sell") && (h.TxnID == "" || !counted[h.TxnID]) {
-				counted[h.TxnID] = true
-				others += float64(h.Amount)
-			}
 		}
 		if recent < historyPageSize {
 			break // the rest is older than the order
@@ -525,11 +491,8 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		ref := known.(orderRef)
 		return c.stateWithClientID(ctx, symbol, ref.id, ref.side, clientID)
 	}
-	if !ambiguous {
-		var sold *OrderState
-		if sold, ambiguous = c.lostSell(ctx, symbol, clientID, since, others); sold != nil {
-			return sold, nil
-		}
+	if !ambiguous && c.maybeSold(ctx, symbol, clientID) {
+		return nil, fmt.Errorf("%w: sell %s may have gone through; check it on Bitkub, nothing more is sold until then", ErrAmbiguous, clientID)
 	}
 	if ambiguous {
 		return nil, fmt.Errorf("%w: client id %s", ErrAmbiguous, clientID)

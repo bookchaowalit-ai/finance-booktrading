@@ -498,7 +498,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		client := m.bitkubClient
 		m.mu.RUnlock()
 		if client != nil {
-			if err := client.NoteSell(ctx, symbol, clientOrderID, quantity); err != nil {
+			if err := client.NoteSell(ctx, symbol, clientOrderID); err != nil {
 				return nil, err
 			}
 		}
