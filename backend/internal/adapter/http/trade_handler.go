@@ -167,7 +167,7 @@ func (h *TradeHandler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 
 	// Persist trade to database
 	if h.db != nil {
-		h.persistTrade(r.Context(), req, result)
+		h.persistTrade(r.Context(), string(provider), req, result)
 	}
 
 	logger.Info("Real trade order placed successfully",
@@ -322,7 +322,7 @@ func (h *TradeHandler) TradeHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 // persistTrade saves a real trade to the database
-func (h *TradeHandler) persistTrade(ctx context.Context, req RealOrderRequest, result interface{}) {
+func (h *TradeHandler) persistTrade(ctx context.Context, provider string, req RealOrderRequest, result interface{}) {
 	pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -359,7 +359,6 @@ func (h *TradeHandler) persistTrade(ctx context.Context, req RealOrderRequest, r
 	// hardcoding — this table must reflect whether the order actually went
 	// to mainnet or testnet.
 	testnet := true
-	provider := string(h.manager.GetCurrentProvider())
 	for _, ex := range h.manager.GetSupportedExchanges() {
 		if ex.Provider == provider {
 			testnet = ex.Testnet

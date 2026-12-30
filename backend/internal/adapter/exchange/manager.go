@@ -12,15 +12,20 @@ import (
 	"trading-bot-system/backend/internal/logger"
 )
 
+// keysTimeout bounds the database call that saves or removes keys.
+const keysTimeout = 10 * time.Second
+
 // ExchangeManager manages multiple exchange connections
 type ExchangeManager struct {
-	mu               sync.RWMutex
+	keysMu           sync.Mutex   // one change of keys at a time; held across the database call
+	mu               sync.RWMutex // never held across a database or network call: orders wait for it
 	currentProvider  config.ExchangeProvider
 	binanceAdapter   *BinanceAdapter
 	binanceExecutor  *BinanceOrderExecutor
 	binanceTHAdapter *BinanceTHAdapter
 	bitkubClient     *bitkub.Client
 	apiKeys          map[string]*config.ExchangeAPIKey
+	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
 }
 
@@ -56,12 +61,14 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	manager := &ExchangeManager{
 		currentProvider: cfg.Provider,
 		apiKeys:         cfg.APIKeys,
+		fromEnv:         map[string]bool{},
 		dbRepo:          dbRepo,
 	}
 
 	// Initialize adapters from env config keys first
 	for provider, key := range cfg.APIKeys {
 		if key.Enabled && key.APIKey != "" {
+			manager.fromEnv[provider] = true
 			switch provider {
 			case string(config.ExchangeBinance):
 				manager.binanceAdapter = NewBinanceAdapter(key.APIKey, key.APISecret, key.UseTestnet)
@@ -128,15 +135,20 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 
 // ConfigureExchange configures API keys for an exchange provider
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.keysMu.Lock()
+	defer m.keysMu.Unlock()
 
 	// Save to database
 	if m.dbRepo != nil {
-		if err := m.dbRepo.SaveAPIKey(context.Background(), provider, apiKey, apiSecret, useTestnet); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+		defer cancel()
+		if err := m.dbRepo.SaveAPIKey(ctx, provider, apiKey, apiSecret, useTestnet); err != nil {
 			return fmt.Errorf("failed to save to database: %w", err)
 		}
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	// Create or update API key configuration in memory
 	m.apiKeys[provider] = &config.ExchangeAPIKey{
@@ -160,31 +172,70 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 	return nil
 }
 
-// DeleteExchange deletes API keys for an exchange provider
+// DeleteExchange deletes API keys for an exchange provider. The clients that hold them
+// are dropped even when the database fails; the error then says the keys are still stored.
 func (m *ExchangeManager) DeleteExchange(provider string) error {
+	m.keysMu.Lock()
+	defer m.keysMu.Unlock()
+
+	m.dropClients(provider)
+
+	// A provider without stored keys is not an error for the database.
+	if m.dbRepo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+		defer cancel()
+		if err := m.dbRepo.DeleteAPIKey(ctx, provider); err != nil {
+			logger.Error("Could not delete API key from database", "provider", provider, "error", err)
+			return fmt.Errorf("the keys are out of use now, but still stored and would come back after a restart: try again")
+		}
+	}
+	if m.fromEnv[provider] {
+		return fmt.Errorf("the keys are out of use now, but the server's environment settings hold keys for %s too: remove them there, or they come back after a restart", provider)
+	}
+	return nil
+}
+
+func (m *ExchangeManager) dropClients(provider string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// Delete from database
-	if m.dbRepo != nil {
-		if err := m.dbRepo.DeleteAPIKey(context.Background(), provider); err != nil {
-			// Don't fail if key doesn't exist in database
-			logger.Info("Could not delete API key from database", "provider", provider, "error", err)
-		}
-	}
-
-	// Remove from memory
 	delete(m.apiKeys, provider)
-
-	// Reset the appropriate adapter based on provider
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:
 		m.binanceAdapter = nil
+		m.binanceExecutor = nil
+	case config.ExchangeBinanceTH:
+		m.binanceTHAdapter = nil
 	case config.ExchangeBitkub:
 		m.bitkubClient = nil
 	}
+}
 
-	return nil
+// The clients below change when keys are saved or removed, so each call takes its own
+// copy under the lock instead of reading the field twice.
+
+func (m *ExchangeManager) binance() *BinanceAdapter {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.binanceAdapter
+}
+
+func (m *ExchangeManager) executor() *BinanceOrderExecutor {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.binanceExecutor
+}
+
+func (m *ExchangeManager) binanceTH() *BinanceTHAdapter {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.binanceTHAdapter
+}
+
+func (m *ExchangeManager) bitkub() *bitkub.Client {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.bitkubClient
 }
 
 // StoredAPIKeyInfo represents masked API key info for display
@@ -492,46 +543,51 @@ func (m *ExchangeManager) GetTickerOn(ctx context.Context, provider config.Excha
 
 // GetBinanceTHBalances gets balances from Binance Thailand
 func (m *ExchangeManager) getBinanceTHBalances(ctx context.Context) ([]Balance, error) {
-	if m.binanceTHAdapter == nil {
+	adapter := m.binanceTH()
+	if adapter == nil {
 		return nil, fmt.Errorf("Binance TH adapter not initialized")
 	}
-	return m.binanceTHAdapter.GetBalances(ctx)
+	return adapter.GetBalances(ctx)
 }
 
 // GetBinanceTHTicker gets ticker from Binance Thailand
 func (m *ExchangeManager) getBinanceTHTicker(ctx context.Context, symbol string) (*TickerInfo, error) {
-	if m.binanceTHAdapter == nil {
+	adapter := m.binanceTH()
+	if adapter == nil {
 		// Binance TH's public ticker endpoint does not require credentials.
 		// Keep private account/order operations disabled until API keys exist.
 		return NewBinanceTHAdapter("", "").GetTicker(ctx, symbol)
 	}
-	return m.binanceTHAdapter.GetTicker(ctx, symbol)
+	return adapter.GetTicker(ctx, symbol)
 }
 
 // GetBinanceBalances gets balances from Binance
 func (m *ExchangeManager) getBinanceBalances(ctx context.Context) ([]Balance, error) {
-	if m.binanceAdapter == nil {
+	adapter := m.binance()
+	if adapter == nil {
 		return nil, fmt.Errorf("Binance adapter not initialized")
 	}
-	return m.binanceAdapter.GetBalances(ctx)
+	return adapter.GetBalances(ctx)
 }
 
 // GetBinanceTicker gets ticker from Binance
 func (m *ExchangeManager) getBinanceTicker(ctx context.Context, symbol string) (*TickerInfo, error) {
-	if m.binanceAdapter == nil {
+	adapter := m.binance()
+	if adapter == nil {
 		return nil, fmt.Errorf("Binance adapter not initialized")
 	}
-	return m.binanceAdapter.GetTicker(ctx, symbol)
+	return adapter.GetTicker(ctx, symbol)
 }
 
 // GetBitkubBalances gets balances from Bitkub
 func (m *ExchangeManager) getBitkubBalances() ([]Balance, error) {
-	if m.bitkubClient == nil {
+	client := m.bitkub()
+	if client == nil {
 		return nil, fmt.Errorf("Bitkub client not initialized")
 	}
 
 	// Get balances from Bitkub API
-	balances, err := m.bitkubClient.GetBalances()
+	balances, err := client.GetBalances()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get Bitkub balances: %w", err)
 	}
@@ -551,10 +607,11 @@ func (m *ExchangeManager) getBitkubBalances() ([]Balance, error) {
 
 // GetBitkubTicker gets ticker from Bitkub
 func (m *ExchangeManager) getBitkubTicker(symbol string) (*TickerInfo, error) {
-	if m.bitkubClient == nil {
+	client := m.bitkub()
+	if client == nil {
 		return nil, fmt.Errorf("Bitkub client not initialized")
 	}
-	ticker, err := m.bitkubClient.GetTicker(symbol)
+	ticker, err := client.GetTicker(symbol)
 	if err != nil {
 		return nil, err
 	}
@@ -569,7 +626,8 @@ func (m *ExchangeManager) getBitkubTicker(symbol string) (*TickerInfo, error) {
 
 // placeBinanceOrder places a REAL order on Binance Global via the order executor
 func (m *ExchangeManager) placeBinanceOrder(ctx context.Context, symbol string, side string, quantity float64, price float64) (interface{}, error) {
-	if m.binanceExecutor == nil {
+	executor := m.executor()
+	if executor == nil {
 		return nil, fmt.Errorf("Binance order executor not initialized — configure API keys first")
 	}
 
@@ -588,7 +646,7 @@ func (m *ExchangeManager) placeBinanceOrder(ctx context.Context, symbol string, 
 		Price:    price,
 	}
 
-	result, err := m.binanceExecutor.PlaceOrder(ctx, order)
+	result, err := executor.PlaceOrder(ctx, order)
 	if err != nil {
 		return nil, fmt.Errorf("Binance order failed: %w", err)
 	}
@@ -598,7 +656,8 @@ func (m *ExchangeManager) placeBinanceOrder(ctx context.Context, symbol string, 
 
 // placeBinanceTHOrder places an order on Binance Thailand
 func (m *ExchangeManager) placeBinanceTHOrder(ctx context.Context, symbol string, side string, quantity float64, price float64) (interface{}, error) {
-	if m.binanceTHAdapter == nil {
+	adapter := m.binanceTH()
+	if adapter == nil {
 		return nil, fmt.Errorf("Binance TH adapter not initialized")
 	}
 
@@ -611,7 +670,7 @@ func (m *ExchangeManager) placeBinanceTHOrder(ctx context.Context, symbol string
 		timeInForce = "GTC" // Good Til Canceled
 	}
 
-	return m.binanceTHAdapter.PlaceOrder(ctx, symbol, side, orderType, quantity, price, timeInForce)
+	return adapter.PlaceOrder(ctx, symbol, side, orderType, quantity, price, timeInForce)
 }
 
 // GetOpenOrders gets all open orders for the current exchange
@@ -626,10 +685,11 @@ func (m *ExchangeManager) GetOpenOrdersOn(ctx context.Context, provider config.E
 	case config.ExchangeBinance:
 		return nil, fmt.Errorf("Binance open orders not yet implemented")
 	case config.ExchangeBinanceTH:
-		if m.binanceTHAdapter == nil {
+		adapter := m.binanceTH()
+		if adapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
 		}
-		return m.binanceTHAdapter.GetOpenOrders(ctx, symbol)
+		return adapter.GetOpenOrders(ctx, symbol)
 	case config.ExchangeBitkub:
 		return nil, fmt.Errorf("Bitkub open orders not yet implemented")
 	default:
@@ -647,10 +707,11 @@ func (m *ExchangeManager) CancelOrderOn(ctx context.Context, provider config.Exc
 
 	switch provider {
 	case config.ExchangeBinanceTH:
-		if m.binanceTHAdapter == nil {
+		adapter := m.binanceTH()
+		if adapter == nil {
 			return fmt.Errorf("Binance TH adapter not initialized")
 		}
-		return m.binanceTHAdapter.CancelOrder(ctx, symbol, orderID)
+		return adapter.CancelOrder(ctx, symbol, orderID)
 	default:
 		return fmt.Errorf("cancel order not supported for exchange: %s", provider)
 	}
@@ -666,10 +727,11 @@ func (m *ExchangeManager) GetOrderStatusOn(ctx context.Context, provider config.
 
 	switch provider {
 	case config.ExchangeBinanceTH:
-		if m.binanceTHAdapter == nil {
+		adapter := m.binanceTH()
+		if adapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
 		}
-		return m.binanceTHAdapter.GetOrderStatus(ctx, symbol, orderID)
+		return adapter.GetOrderStatus(ctx, symbol, orderID)
 	default:
 		return nil, fmt.Errorf("order status not supported for exchange: %s", provider)
 	}
@@ -677,10 +739,11 @@ func (m *ExchangeManager) GetOrderStatusOn(ctx context.Context, provider config.
 
 // placeBitkubOrder places an order on Bitkub
 func (m *ExchangeManager) placeBitkubOrder(symbol string, side string, quantity float64, price float64) (interface{}, error) {
-	if m.bitkubClient == nil {
+	client := m.bitkub()
+	if client == nil {
 		return nil, fmt.Errorf("Bitkub client not initialized")
 	}
-	return m.bitkubClient.PlaceOrder(symbol, side, "LIMIT", quantity, price)
+	return client.PlaceOrder(symbol, side, "LIMIT", quantity, price)
 }
 
 // Connect connects to the current exchange WebSocket
