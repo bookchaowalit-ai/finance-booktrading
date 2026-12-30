@@ -83,3 +83,21 @@ func TestAccountMutationsRequireOwnership(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountUpdateCanLeaveTheBalanceAlone(t *testing.T) {
+	for body, want := range map[string]model.FinanceAccount{
+		`{"name":"renamed","balance":75,"keep_balance":true}`: {Balance: 75, KeepBalance: true},
+		`{"name":"renamed","balance":75}`:                     {Balance: 75},
+	} {
+		repo := &accountAuthRepo{owner: "user-a"}
+		sessions := &memorySessionStore{}
+		_ = sessions.SetSession(context.Background(), "fixture", "user-a", time.Hour)
+		handler := &FinanceHandler{accountService: service.NewFinanceAccountService(repo), authHandler: &AuthHandler{sessions: sessions}}
+		req := httptest.NewRequest(http.MethodPut, "/api/finance/accounts/account-a", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer fixture")
+		handler.UpdateAccount(httptest.NewRecorder(), req)
+		if repo.updated == nil || repo.updated.Name != "renamed" || repo.updated.Balance != want.Balance || repo.updated.KeepBalance != want.KeepBalance {
+			t.Fatalf("%s: got %+v", body, repo.updated)
+		}
+	}
+}

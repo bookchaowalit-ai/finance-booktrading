@@ -111,4 +111,28 @@ describe('calls to the API', () => {
       expect(headers.get('content-type'), url).toBe('application/json');
     }
   });
+
+  it('renaming an account leaves its balance to the server', async () => {
+    const account = { id: 'a1', name: 'Wallet', type: 'cash', currency: 'THB', balance: 500 };
+    respond = (method) => answer(method === 'GET' ? [account] : account);
+    const { container } = render(<AccountsPage />);
+    await screen.findByText('Wallet');
+    const edit = [...container.querySelectorAll('button')].find((b) => /lucide-(pen|edit)/.test(b.innerHTML));
+    fireEvent.click(edit!);
+    fireEvent.change(await screen.findByDisplayValue('Wallet'), { target: { value: 'Pocket' } });
+    fireEvent.click(screen.getByRole('button', { name: /save|update/i }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ name: 'Pocket', balance: 500, keep_balance: true }));
+  });
+
+  it('counts budgets instead of adding up spending that overlaps', async () => {
+    const row = (id: string, name: string, amount: number, spent: number) => ({
+      budget: { id, name, amount, period: 'monthly' }, status: { spent_amount: spent },
+    });
+    respond = (_, path) => answer(path.includes('categories') ? [] : [row('a', 'Everything', 1000, 500), row('f', 'Food', 300, 500)]);
+    render(<BudgetsPage />);
+    expect(await screen.findByText('Everything')).toBeInTheDocument();
+    expect(screen.queryByText('Total Spent')).not.toBeInTheDocument();
+    expect(screen.getByText('Within budget').nextSibling).toHaveTextContent('1');
+    expect(screen.getByText('Over budget').nextSibling).toHaveTextContent('1');
+  });
 });

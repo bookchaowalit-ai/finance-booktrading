@@ -79,7 +79,7 @@ export const financeApi = {
     return handleResponse<FinanceAccount>(response);
   },
 
-  async updateAccount(id: string, data: Partial<FinanceAccount>): Promise<FinanceAccount> {
+  async updateAccount(id: string, data: Partial<FinanceAccount> & { keepBalance?: boolean }): Promise<FinanceAccount> {
     const response = await fetch(`${API_BASE_URL}/api/finance/accounts/${id}`, {
       method: 'PUT',
       headers: authHeaders(),
