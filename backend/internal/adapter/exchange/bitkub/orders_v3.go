@@ -267,6 +267,10 @@ func (c *Client) PlaceOrderV3(ctx context.Context, symbol, side string, amt, rat
 
 	if side == "sell" && clientID != "" {
 		free := c.freeBefore(ctx, symbol)
+		if ctx.Err() != nil {
+			// %v, not %w: nothing was sent, so this is no unknown outcome.
+			return nil, fmt.Errorf("bitkub: order not sent: %v", ctx.Err())
+		}
 		defer func() {
 			if errors.Is(err, ErrOutcomeUnknown) {
 				soldFrom.Store(c.orderKey(symbol, clientID), free)

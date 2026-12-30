@@ -271,3 +271,25 @@ func TestAutoKeepsAStopThatTriggeredOnASecondBuy(t *testing.T) {
 		t.Fatalf("position = %+v", pos)
 	}
 }
+
+// A second buy raises the average cost, not the market: with the price still
+// above the trailing stop, nothing is sold.
+func TestGridSecondBuyDoesNotTriggerTheTrailingStop(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(model.StopLossTakeProfit{TrailingStop: true, TrailingStopPercent: 5, Enabled: true})
+	ctx := context.Background()
+	book.record("BUY", 1, 1)
+	book.addCost(1, 100, "")
+	book.peak = 120
+	book.pending = &gridPendingOrder{clientOrderID: "b2", side: "BUY", level: 2, quantity: 1, price: 119, submittedAt: *now}
+	ex.status["b2"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	svc.gridStep(ctx, testGrid, book, 119, ex)
+	if book.exiting != "" || book.position != 2 {
+		t.Fatalf("exiting=%q position=%v", book.exiting, book.position)
+	}
+	book.pending = &gridPendingOrder{clientOrderID: "s", side: "SELL", quantity: 1, price: 140, submittedAt: *now}
+	ex.status["s"] = gridOrderReport{state: gridOrderOpen}
+	svc.gridStep(ctx, testGrid, book, 113, ex) // below 114: now it does
+	if book.exiting == "" {
+		t.Fatal("the trailing stop must still work")
+	}
+}

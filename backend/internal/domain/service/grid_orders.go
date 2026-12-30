@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"trading-bot-system/backend/internal/adapter/exchange"
@@ -199,14 +198,14 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		order.cancelNow = book.exiting != "" && !order.exit
 		before, _ := book.held()
 		filled := s.reconcileGridOrder(ctx, grid, book, ex)
-		price := currentPrice
-		if held, cost := book.held(); held > before+positionEpsilon {
-			// The price was read before these coins were bought: it can be from
-			// before the fall that filled the order, so it is no profit.
-			price = math.Min(price, cost/held)
-		}
 		// Only now, so that a trigger sees the fills the lookup just reported.
-		s.watchExit(grid.symbol, book, price)
+		// The price was read before those coins were bought. Above their cost
+		// it can be from before the fall that filled the order: no profit and
+		// no new peak, so the next price decides.
+		held, cost := book.held()
+		if held <= before+positionEpsilon || currentPrice <= cost/held {
+			s.watchExit(grid.symbol, book, currentPrice)
+		}
 		if book.pending == order && book.exiting != "" && !order.exit && !order.unknown && !order.cancelNow {
 			order.cancelNow = true
 			s.cancelStaleGridOrder(ctx, grid, book, order, ex)

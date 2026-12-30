@@ -210,3 +210,24 @@ func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
 		t.Fatal("nothing to compare with, no proof")
 	}
 }
+
+// Stopping the bot during the balance read before a sell: nothing was sent, so
+// there is no order to look for.
+func TestBitkubSellCanceledBeforeItIsSentIsNotUnknown(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "place-") {
+			t.Error("order sent after the stop")
+		}
+		cancel()
+		w.Write([]byte(`{"code":"0","data":[{"symbol":"BTC","available":"2"}]}`))
+	}))
+	defer srv.Close()
+	c := bitkub.NewClient("k", "s", false)
+	c.BaseURL = srv.URL
+	m := &ExchangeManager{currentProvider: config.ExchangeBitkub, bitkubClient: c}
+	if _, err := m.PlaceOrderWithClientID(ctx, "THB_BTC", "SELL", 1, 0, "grid-stop-1"); err == nil || IsOrderStateUnknown(err) {
+		t.Fatalf("err = %v, want a definite failure", err)
+	}
+}
