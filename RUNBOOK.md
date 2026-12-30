@@ -68,15 +68,19 @@ docker compose exec strategy env | grep '^POLY_'
 docker compose up -d --build
 docker compose ps            # all services "running"; backend/strategy "healthy"
 
-# production host
-./deploy.sh production       # pre-flight, git pull, compose down/up, health wait
-# or by hand
+# production host: if real grid may be trading, first finish §Emergency stop
+# (step 1 must show contained: true). Only then:
+./deploy.sh production       # pre-flight, git pull, compose down (deploy.sh:80), up, health wait
+# or by hand (recreates the containers; the same rule applies)
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 Stop without losing data: `docker compose down` (named volumes `postgres_data`
 and `redis_data` are kept). Never add `-v` unless the data is backed up and
-meant to go.
+meant to go. Stopping or recreating a container does **not** cancel its open
+orders (`strategy/infrastructure/api/app.py:511` cancels the grid task only;
+`backend/cmd/main.go:608-629` stops no bot). If real grid may be trading, run
+§Emergency stop first.
 
 Logs: `docker compose logs -f <service>`.
 
@@ -122,19 +126,30 @@ entries day to day).
 ## Emergency stop
 
 If real grid (mainnet) may be trading, kill it **before** stopping any
-container — the kill endpoint lives in `strategy`, and it also stops the Go
-grid loop and cancels open orders:
+container. Stopping a container does not cancel open orders.
 
-1. `POST /strategy-api/api/real-grid/kill` (admin).
-2. Read the response. Go on only with `contained: true`. With
+1. `POST /strategy-api/api/real-grid/kill` (admin). The kill endpoint lives in
+   `strategy`; it also stops the Go grid loop and cancels open orders.
+   Read the response. Go on only with `contained: true`. With
    `contained: false`, read `failed` / `uncertain` and follow
    `strategy/RUNBOOK.md` §Real grid kill (retry after 60 s, check the exchange
    by hand).
+2. Only if strategy does not answer (container down, or the proxy times out):
+   stop the Go loop on the backend. This does not cancel orders.
+   ```bash
+   curl -s -X POST http://127.0.0.1:8080/api/bot/stop -H "Authorization: Bearer $AUTH_TOKEN"
+   ```
+   `200` = loop stopped, `409` = no loop running.
 3. Then stop the strategy service:
    ```bash
    docker compose stop strategy                                # local
    docker compose -f docker-compose.prod.yml stop strategy     # production
    ```
+4. If step 1 did not show `contained: true`, or step 2 was used: the repo has
+   no command to list or cancel orders. In the exchange's own app or website
+   (Binance TH), list every open order and fill on the `REAL_SYMBOLS`, cancel
+   each open one, and record what you saw in `docs/EVIDENCE_LOG.md`. Do not
+   restart real grid until this is done.
 
 There is no Redis switch for a stop (`poly_paper:kill_override` is not read by
 any code).
@@ -169,6 +184,12 @@ curl -s -X POST http://127.0.0.1:8001/api/poly-paper/reset-kill-switch \
 # 4. Run the monitor again and log the reset in docs/EVIDENCE_LOG.md
 docker compose exec strategy python /app/scripts/monitor.py
 ```
+
+Dry-run days must come from before the switch fired. While it is active the
+bot logs no would-trade entries (`strategy/app/polymarket/paper_bot.py:383-385`
+returns before the dry-run log at lines 1006-1017). If `docs/EVIDENCE_LOG.md`
+does not hold two weeks of such evidence from before the trigger, do not
+reset: the owner decides.
 
 Never edit `poly_paper:state` in Redis to clear it: that skips the token, the
 evidence checklist and the journal (`docs/postmortems/2026-11-29-polymarket-paper-drawdown.md`).
@@ -212,10 +233,11 @@ Keep a file as a backup only when its command printed `ok`.
 All commands here are for production (`-f docker-compose.prod.yml`).
 
 1. Safety first. If real grid may be trading, run the kill from
-   §Emergency stop and wait for `contained: true`. Then make sure the new
-   containers cannot send real orders: `BINANCE_TH_USE_TESTNET` must not be
-   `false` for `strategy` (see §Configure), and `POLY_DRY_RUN=true`. Leave the
-   paper kill switch active.
+   §Emergency stop and wait for `contained: true`. Leave the paper kill switch
+   active. Older code reads an unset `BINANCE_TH_USE_TESTNET` as mainnet
+   (before commit `0df5ec4` the default was `false`, see
+   `strategy/app/real_grid_bot.py`), and the prod compose does not pass the
+   variable. So step 4 sets it explicitly before any container starts.
 2. Stop the services that write data:
    ```bash
    docker compose -f docker-compose.prod.yml stop backend strategy frontend
@@ -269,11 +291,17 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    set -o pipefail -o noclobber
    gunzip -c db_<before-deploy>.sql.gz > restore_<before-deploy>.sql && echo "backup file ok" \
    && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
+   && docker exec bookfinance-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" -c "SELECT timescaledb_pre_restore();"' \
    && docker exec -i bookfinance-postgres \
      sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -f -' \
-     < restore_<before-deploy>.sql && echo "restore ok"
+     < restore_<before-deploy>.sql \
+   && docker exec bookfinance-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -c "SELECT timescaledb_post_restore();"' \
+   && echo "restore ok"
    ```
    The file is unpacked in full first, so `psql` never sees a cut-off dump.
+   The database holds TimescaleDB hypertables, so `timescaledb_pre_restore()`
+   runs before the restore and `timescaledb_post_restore()` after it, in the
+   restore database (https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
    Delete `restore_<before-deploy>.sql` afterwards (the `.gz` stays).
    `createdb` must succeed: it fails if `restore_check` is left from an
    earlier try, and then nothing is restored. `restore_check` is only ever
@@ -292,19 +320,29 @@ All commands here are for production (`-f docker-compose.prod.yml`).
        -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"${POSTGRES_DB}_bad_$(date +%Y%m%d)\"" \
        -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""'
    ```
-4. Check out the last good commit or tag and rebuild:
+4. Check out the last good commit or tag. Before any container starts, put
+   `BINANCE_TH_USE_TESTNET=true` in the `strategy` service `environment:` of an
+   override file `<override-file>` (not in the tracked compose file). `true` is
+   safe for old and new code; unset is not safe for old code. Check by name
+   only, never print values:
+   ```bash
+   grep -q 'BINANCE_TH_USE_TESTNET=true' <override-file> && echo "flag in override: yes" || echo "flag in override: no"
+   ```
+   Then start. Use the same `-f` list for every later compose command, or
+   `up` will recreate `strategy` without the flag:
    ```bash
    git fetch --tags
    git checkout <previous-tag-or-commit>
-   docker compose -f docker-compose.prod.yml up -d --build
+   docker compose -f docker-compose.prod.yml -f <override-file> up -d --build
    ```
-   Do not run `./deploy.sh` for this step: it pulls `main` again.
-5. Right after the restart, check `BINANCE_TH_USE_TESTNET` in the new
-   `strategy` container, then kill real grid again and confirm
-   `contained: true`. The real-grid on/off switch lives in memory and a new
+   Do not run `./deploy.sh` for this step: it pulls `main` again and runs
+   `down` without the override.
+5. Right after the restart, run the §Configure check with
+   `-f docker-compose.prod.yml -f <override-file>`, then kill real grid again
+   and confirm `contained: true`. The real-grid on/off switch lives in memory and a new
    `strategy` container starts with it on.
 6. Run the health checks and `monitor.py` above with
-   `-f docker-compose.prod.yml`; record the rollback in `docs/EVIDENCE_LOG.md`.
+   `-f docker-compose.prod.yml -f <override-file>`; record the rollback in `docs/EVIDENCE_LOG.md`.
 
 ## Re-key DEX wallets (one time, owner-approved)
 
