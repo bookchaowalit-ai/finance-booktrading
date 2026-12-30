@@ -134,15 +134,19 @@ func (c *Client) freeBefore(ctx context.Context, symbol string) float64 {
 // coinOf is the coin of a symbol in any form V3Symbol reads.
 func coinOf(symbol string) string { return strings.TrimSuffix(V3Symbol(symbol), "_thb") }
 
+// historyLag is how long a fill may stay out of the history when there is no
+// balance from before the sell to compare with.
+const historyLag = 10 * time.Minute
+
 // maybeSold reports whether an unknown sell that is nowhere to be found may
 // still have gone through.
-func (c *Client) maybeSold(ctx context.Context, symbol, clientID string) bool {
+func (c *Client) maybeSold(ctx context.Context, symbol, clientID string, since time.Time) bool {
 	before, ok := soldFrom.Load(c.orderKey(symbol, clientID))
 	if !ok {
 		return false
 	}
 	if before.(float64) < 0 {
-		return true
+		return time.Since(since) < historyLag
 	}
 	now, err := c.AvailableBalance(ctx, coinOf(symbol))
 	return err != nil || now < before.(float64)-1e-9
@@ -404,8 +408,9 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 // since. It checks open orders first, then the trade history, and reads the
 // order state with OrderInfo.
 //
-// An order whose Bitkub ID is known is read by that ID; then ErrNotFound is
-// never returned. Otherwise, as
+// An order in neither list whose Bitkub ID is known is read by that ID; then
+// ErrNotFound is never returned. The lists come first, because they name the ID
+// to cancel now should Bitkub give the rest of an order another one. Otherwise, as
 // Bitkub cannot query by client ID directly, absence is only proved
 // indirectly: it returns ErrNotFound when the order is not open and no fill
 // on the symbol since `since` is unattributed. When an open order or fill in
@@ -416,10 +421,6 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID string, since time.Time) (*OrderState, error) {
 	if clientID == "" {
 		return nil, fmt.Errorf("bitkub: empty client id")
-	}
-	if ref, ok := knownOrders.Load(c.orderKey(symbol, clientID)); ok {
-		r := ref.(orderRef)
-		return c.stateWithClientID(ctx, symbol, r.id, r.side, clientID)
 	}
 	cutoff := since.Add(-clockSkew).UnixMilli()
 	sym := url.Values{"sym": {V3Symbol(symbol)}}
@@ -454,6 +455,7 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		return nil, err
 	}
 	recent := 0
+	known, seen := knownOrders.Load(c.orderKey(symbol, clientID))
 	for _, h := range history {
 		if h.ClientID != nil && *h.ClientID == clientID {
 			return c.stateWithClientID(ctx, symbol, string(h.OrderID), h.Side, clientID)
@@ -468,7 +470,11 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 	if recent >= historyPageSize {
 		ambiguous = true
 	}
-	if !ambiguous && c.maybeSold(ctx, symbol, clientID) {
+	if seen {
+		ref := known.(orderRef)
+		return c.stateWithClientID(ctx, symbol, ref.id, ref.side, clientID)
+	}
+	if !ambiguous && c.maybeSold(ctx, symbol, clientID, since) {
 		ambiguous = true
 	}
 	if ambiguous {

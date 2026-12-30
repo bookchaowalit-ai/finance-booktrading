@@ -3,6 +3,7 @@ package exchange
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -209,6 +210,10 @@ func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
 	if absent("grid-lost-2") {
 		t.Fatal("nothing to compare with, no proof")
 	}
+	since = since.Add(-11 * time.Minute) // longer than a fill stays out of the history
+	if !absent("grid-lost-2") {
+		t.Fatal("a stop-loss must not wait for ever")
+	}
 }
 
 // Stopping the bot during the balance read before a sell: nothing was sent, so
@@ -229,5 +234,38 @@ func TestBitkubSellCanceledBeforeItIsSentIsNotUnknown(t *testing.T) {
 	m := &ExchangeManager{currentProvider: config.ExchangeBitkub, bitkubClient: c}
 	if _, err := m.PlaceOrderWithClientID(ctx, "THB_BTC", "SELL", 1, 0, "grid-stop-1"); err == nil || IsOrderStateUnknown(err) {
 		t.Fatalf("err = %v, want a definite failure", err)
+	}
+}
+
+// Should the rest of a partly filled order get another ID, the open orders name
+// it: that one is canceled, not the ID from the placement.
+func TestBitkubCancelsTheOrderThatIsOpenNow(t *testing.T) {
+	canceled := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v3/market/place-bid":
+			w.Write([]byte(`{"error":0,"result":{"id":"700"}}`))
+		case "/api/v3/market/my-open-orders":
+			w.Write([]byte(`{"error":0,"result":[{"id":"701","side":"buy","client_id":"grid-re-1"}]}`))
+		case "/api/v3/market/order-info":
+			w.Write([]byte(`{"error":0,"result":{"amount":1000,"rate":1000000,"filled":400,"status":"unfilled"}}`))
+		case "/api/v3/market/cancel-order":
+			b, _ := io.ReadAll(r.Body)
+			canceled = string(b)
+			w.Write([]byte(`{"error":0}`))
+		default:
+			w.Write([]byte(`{"error":0,"result":[]}`))
+		}
+	}))
+	defer srv.Close()
+	c := bitkub.NewClient("k", "s", false)
+	c.BaseURL = srv.URL
+	m := &ExchangeManager{currentProvider: config.ExchangeBitkub, bitkubClient: c}
+	ctx, since := context.Background(), time.Now()
+	if _, err := m.PlaceOrderWithClientID(ctx, "THB_BTC", "BUY", 0.001, 1_000_000, "grid-re-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CancelOrderByClientID(ctx, "THB_BTC", "grid-re-1", since); err != nil || !strings.Contains(canceled, `"701"`) {
+		t.Fatalf("canceled %s, %v", canceled, err)
 	}
 }

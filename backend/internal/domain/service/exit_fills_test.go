@@ -293,3 +293,17 @@ func TestGridSecondBuyDoesNotTriggerTheTrailingStop(t *testing.T) {
 		t.Fatal("the trailing stop must still work")
 	}
 }
+
+// The stop of the coins already held is not put off by a fill in the same tick.
+func TestGridTrailingStopHoldsWhileAnotherBuyFills(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(model.StopLossTakeProfit{TrailingStop: true, TrailingStopPercent: 10, TakeProfitPercent: 5, Enabled: true})
+	book.record("BUY", 1, 1)
+	book.addCost(1, 95, "")
+	book.peak = 120
+	book.pending = &gridPendingOrder{clientOrderID: "b2", side: "BUY", level: 2, quantity: 1, price: 105, submittedAt: *now}
+	ex.status["b2"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	svc.gridStep(context.Background(), testGrid, book, 107, ex)
+	if book.exiting == "" || book.exiting == model.ExitTakeProfit || book.rule.TakeProfitPercent != 5 {
+		t.Fatalf("exiting=%q rule=%+v", book.exiting, book.rule)
+	}
+}

@@ -201,10 +201,16 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		// Only now, so that a trigger sees the fills the lookup just reported.
 		// The price was read before those coins were bought. Above their cost
 		// it can be from before the fall that filled the order: no profit and
-		// no new peak, so the next price decides.
+		// no new peak. Coins held before can still have hit a trailing stop.
 		held, cost := book.held()
-		if held <= before+positionEpsilon || currentPrice <= cost/held {
+		switch {
+		case held <= before+positionEpsilon || currentPrice <= cost/held:
 			s.watchExit(grid.symbol, book, currentPrice)
+		case before > positionEpsilon && currentPrice <= book.peak:
+			rule := book.rule
+			book.rule.TakeProfitPercent = 0
+			s.watchExit(grid.symbol, book, currentPrice)
+			book.rule = rule
 		}
 		if book.pending == order && book.exiting != "" && !order.exit && !order.unknown && !order.cancelNow {
 			order.cancelNow = true

@@ -66,6 +66,8 @@ export default function TradingPage() {
 
   const [activeTab, setActiveTab] = useState<'overview' | 'config' | 'signal' | 'risk' | 'orders'>('overview');
   const [isRunning, setIsRunning] = useState(false);
+  // Symbol of the running bot, null while none runs.
+  const [runningSymbol, setRunningSymbol] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [chartSymbol, setChartSymbol] = useState('BINANCE:BTCUSDT');
   const [chartInterval, setChartInterval] = useState('60');
@@ -173,6 +175,7 @@ export default function TradingPage() {
       const data = await response.json().catch(() => null);
       if (data) {
         setIsRunning(data.is_active);
+        setRunningSymbol(data.is_active ? data.symbol || null : null);
         setBotMode(data.bot_mode || 'AUTO');
         setStartedAt(data.started_at || null);
         setStats({
@@ -1239,7 +1242,7 @@ export default function TradingPage() {
         {activeTab === 'risk' && (
           <div className="h-full overflow-y-auto p-4">
             <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <StopLossTakeProfit symbol={botMode === 'GRID' ? gridConfig.symbol : signalConfig.symbol} botMode={botMode} />
+              <StopLossTakeProfit symbol={runningSymbol ?? (botMode === 'GRID' ? gridConfig.symbol : signalConfig.symbol)} botMode={botMode} />
               <PositionSizingCalculator
                 accountBalance={gridConfig.investmentAmount}
                 entryPrice={gridConfig.lowerPrice}
