@@ -198,3 +198,59 @@ func TestCancelOrderByClientID(t *testing.T) {
 		t.Fatalf("err = %v, want ErrReconcileUnsupported", err)
 	}
 }
+
+// A cancel can replace the client order ID (Binance invents one when none is
+// sent). The partial fill must still be found afterwards, on both exchanges.
+func TestPartialFillIsFoundAfterACancel(t *testing.T) {
+	for _, tc := range []struct {
+		provider config.ExchangeProvider
+		quote    string
+		keepsID  bool
+	}{
+		{config.ExchangeBinance, "cummulativeQuoteQty", true},
+		{config.ExchangeBinanceTH, "cumulativeQuoteQty", false},
+	} {
+		t.Run(string(tc.provider), func(t *testing.T) {
+			cancelled := false
+			var newID string
+			h := func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				status := "PARTIALLY_FILLED"
+				switch {
+				case q.Get("orderId") != "" && q.Get("orderId") != "77",
+					q.Get("orderId") == "" && cancelled:
+					w.WriteHeader(http.StatusBadRequest)
+					w.Write([]byte(`{"code":-2013,"msg":"Order does not exist."}`))
+					return
+				case r.Method == http.MethodDelete:
+					cancelled, newID = true, q.Get("newClientOrderId")
+				}
+				if cancelled {
+					status = "CANCELED"
+				}
+				w.Write([]byte(`{"orderId":77,"clientOrderId":"x","status":"` + status + `","side":"SELL","executedQty":"0.4","` + tc.quote + `":"36"}`))
+			}
+			srv := httptest.NewServer(http.HandlerFunc(h))
+			defer srv.Close()
+			m := &ExchangeManager{
+				currentProvider:  tc.provider,
+				binanceExecutor:  NewBinanceOrderExecutorWithBaseURL("k", "s", srv.URL),
+				binanceTHAdapter: newTestTHAdapter(t, h),
+			}
+			ctx := context.Background()
+			if _, err := m.LookupOrderByClientID(ctx, "BTCUSDT", "grid-part-1"); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.CancelOrderByClientID(ctx, "BTCUSDT", "grid-part-1", time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if (newID == "grid-part-1") != tc.keepsID {
+				t.Fatalf("newClientOrderId = %q", newID)
+			}
+			r, err := m.LookupOrderByClientID(ctx, "BTCUSDT", "grid-part-1")
+			if err != nil || r.Status != "CANCELED" || r.ExecutedQty != 0.4 || r.AvgPrice != 90 {
+				t.Fatalf("report = %+v, %v", r, err)
+			}
+		})
+	}
+}

@@ -228,6 +228,8 @@ type Order struct {
 	Side          string `json:"side"`
 	TransactTime  int64  `json:"transactTime"`
 	CumQuote      string `json:"cummulativeQuoteQty"`
+	// CumQuoteTH is the same number under the name Binance TH uses.
+	CumQuoteTH string `json:"cumulativeQuoteQty,omitempty"`
 	// Fills is the trade list of an order response, read by feeOfFills.
 	Fills json.RawMessage `json:"fills,omitempty"`
 }
@@ -298,6 +300,7 @@ func (b *BinanceTHAdapter) PlaceOrderWithClientID(ctx context.Context, symbol, s
 		return nil, fmt.Errorf("Binance TH order: %w", err)
 	}
 
+	rememberOrderID(b.baseURL, symbol, clientOrderID, order)
 	logger.Info("Binance TH order placed", "orderId", order.OrderID, "symbol", order.Symbol, "status", order.Status)
 
 	return order, nil
@@ -313,11 +316,16 @@ func (b *BinanceTHAdapter) GetOrderByClientID(ctx context.Context, symbol, clien
 	defer b.mu.RUnlock()
 
 	req, err := signedGet(ctx, b.baseURL, "/api/v1/order", b.apiKey,
-		fmt.Sprintf("symbol=%s&origClientOrderId=%s", symbol, clientOrderID), b.generateSignature)
+		orderQuery(b.baseURL, symbol, clientOrderID), b.generateSignature)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
-	return classifyLookupResponse(b.httpClient.Do(req))
+	order, err := classifyLookupResponse(b.httpClient.Do(req))
+	if err != nil {
+		return nil, err
+	}
+	rememberOrderID(b.baseURL, symbol, clientOrderID, order)
+	return order, nil
 }
 
 // CancelOrderByClientID cancels an open order by the client order ID it was
@@ -325,7 +333,7 @@ func (b *BinanceTHAdapter) GetOrderByClientID(ctx context.Context, symbol, clien
 func (b *BinanceTHAdapter) CancelOrderByClientID(ctx context.Context, symbol, clientOrderID string) error {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return cancelByClientID(ctx, b.httpClient, b.baseURL, "/api/v1/order", b.apiKey, symbol, clientOrderID, b.generateSignature)
+	return cancelByClientID(ctx, b.httpClient, b.baseURL, "/api/v1/order", b.apiKey, symbol, clientOrderID, "", b.generateSignature)
 }
 
 // GetOpenOrders retrieves all open orders for a symbol

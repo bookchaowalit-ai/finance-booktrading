@@ -88,3 +88,29 @@ func TestAutoPriceCheckLooksUpOpenOrdersWithNoPosition(t *testing.T) {
 		t.Fatalf("activities=%+v", rb.activities)
 	}
 }
+
+// A partial buy that ends on one exchange must not be topped up on another:
+// the exit would sell both on the first.
+func TestAutoDoesNotBuyOnAnotherExchangeWhileHolding(t *testing.T) {
+	svc, rb := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	signalClock(orders)
+	ex := newExitExchange()
+	ctx := context.Background()
+	ex.placeResp.provider = "binance"
+	ex.leaveNew = true
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
+	ex.leaveNew = false
+	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderDone, executedQty: 0.4}
+	ex.placeResp.provider = "binance_th"
+	if svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex) || len(ex.orders) != 1 {
+		t.Fatalf("bought on a second exchange: %+v", ex.orders)
+	}
+	if pos := svc.positions["BTCUSDT"]; pos == nil || pos.quantity != 0.4 || pos.provider != "binance" || activities(rb, "WAITING") != 1 {
+		t.Fatalf("position = %+v", pos)
+	}
+	svc.autoExitStep(ctx, orders, "BTCUSDT", stopAt(5), 90, ex)
+	if s := ex.sells(); len(s) != 1 || s[0].provider != "binance" || s[0].quantity != 0.4 {
+		t.Fatalf("sells = %+v", s)
+	}
+}

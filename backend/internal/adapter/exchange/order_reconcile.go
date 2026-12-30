@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -78,7 +79,40 @@ type OrderReport struct {
 
 func reportFromOrder(o *Order) *OrderReport {
 	qty, _ := strconv.ParseFloat(o.ExecutedQty, 64)
-	return &OrderReport{ClientOrderID: o.ClientOrderID, OrderID: o.OrderID, Status: o.Status, ExecutedQty: qty, AvgPrice: avgFillPrice(o.CumQuote, qty)}
+	return &OrderReport{ClientOrderID: o.ClientOrderID, OrderID: o.OrderID, Status: o.Status, ExecutedQty: qty, AvgPrice: avgFillPrice(o.cumQuote(), qty)}
+}
+
+// cumQuote is the cumulative quote quantity, whichever way the exchange spells it.
+func (o *Order) cumQuote() string {
+	if o.CumQuote != "" {
+		return o.CumQuote
+	}
+	return o.CumQuoteTH
+}
+
+// exchangeOrderIDs remembers the exchange's own order ID of every order seen
+// here. A cancel can give the order another client order ID, after which a
+// lookup by the original one finds nothing and a partial fill would be lost.
+// It is not part of an adapter, because new API keys replace the adapter.
+var exchangeOrderIDs sync.Map // baseURL|symbol|client order ID -> int64
+
+func orderIDKey(baseURL, symbol, clientOrderID string) string {
+	return baseURL + "|" + symbol + "|" + clientOrderID
+}
+
+func rememberOrderID(baseURL, symbol, clientOrderID string, order *Order) {
+	if order != nil && order.OrderID > 0 && clientOrderID != "" {
+		exchangeOrderIDs.Store(orderIDKey(baseURL, symbol, clientOrderID), order.OrderID)
+	}
+}
+
+// orderQuery names one order in a query: by the exchange's order ID when it is
+// known, else by client order ID.
+func orderQuery(baseURL, symbol, clientOrderID string) string {
+	if id, ok := exchangeOrderIDs.Load(orderIDKey(baseURL, symbol, clientOrderID)); ok {
+		return fmt.Sprintf("symbol=%s&orderId=%d", symbol, id)
+	}
+	return fmt.Sprintf("symbol=%s&origClientOrderId=%s", symbol, clientOrderID)
 }
 
 // avgFillPrice is Binance's cumulative quote quantity over the executed one.
@@ -179,13 +213,14 @@ func signedRequest(ctx context.Context, method, baseURL, path, apiKey, query str
 
 // cancelByClientID cancels a Binance-style order by client order ID. It
 // returns ErrOrderNotFound when the order is not open any more (already
-// final, or never placed); the caller learns the final state by lookup.
-func cancelByClientID(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID string, sign func(string) string) error {
+// final, or never placed); the caller learns the final state by lookup. extra
+// is appended to the query.
+func cancelByClientID(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID, extra string, sign func(string) string) error {
 	if !ValidClientOrderID(clientOrderID) {
 		return fmt.Errorf("invalid client order ID %q", clientOrderID)
 	}
 	req, err := signedRequest(ctx, http.MethodDelete, baseURL, path, apiKey,
-		fmt.Sprintf("symbol=%s&origClientOrderId=%s", symbol, clientOrderID), sign)
+		orderQuery(baseURL, symbol, clientOrderID)+extra, sign)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
@@ -199,6 +234,10 @@ func cancelByClientID(ctx context.Context, client *http.Client, baseURL, path, a
 		return fmt.Errorf("failed to read cancel response: %w", err)
 	}
 	if resp.StatusCode == http.StatusOK {
+		var cancelled Order
+		if json.Unmarshal(body, &cancelled) == nil {
+			rememberOrderID(baseURL, symbol, clientOrderID, &cancelled)
+		}
 		return nil
 	}
 	var apiErr struct {

@@ -91,6 +91,18 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		return false
 	}
 	if side == "BUY" {
+		// One position is on one exchange: a buy on another would be sold,
+		// later, on the first.
+		if selected := ex.currentProvider(); position > positionEpsilon && provider != "" && provider != selected {
+			s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+				Timestamp: time.Now(),
+				Activity:  "WAITING",
+				Symbol:    symbol,
+				Message:   fmt.Sprintf("Position is held on %s; no buy on %s until it is closed (exit rules still apply)", provider, selected),
+				Level:     "warning",
+			})
+			return false
+		}
 		provider = ""
 	}
 	if provider == "" {
