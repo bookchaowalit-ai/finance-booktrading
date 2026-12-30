@@ -809,6 +809,8 @@ type unresolvedOrder struct {
 	provider      string
 	// stored is set for the record of an earlier process.
 	stored bool
+	// cancelUnsure: see gridPendingOrder.
+	cancelUnsure bool
 }
 
 // leftOrders names the orders of earlier runs whose end is not known yet, the
@@ -877,6 +879,7 @@ func (s *BotServiceImpl) closeOrders(orders map[string]*gridPendingOrder) {
 func (s *BotServiceImpl) cancelAndLookup(ctx context.Context, symbol string, o *gridPendingOrder) (gridOrderReport, bool) {
 	ex := s.lookupFor(symbol)
 	if err := ex.cancel(ctx, o.provider, o.clientOrderID, o.submittedAt); err != nil {
+		o.cancelUnsure = true
 		logger.Warn("Order not cancelled at stop", "symbol", symbol, "clientOrderId", o.clientOrderID, "error", err)
 	}
 	report, err := ex.lookup(ctx, o.provider, o.clientOrderID, o.submittedAt)
@@ -915,7 +918,7 @@ func (s *BotServiceImpl) parkUnknownOrders(symbol string, orders ...*gridPending
 		if s.unresolved == nil {
 			s.unresolved = make(map[string]unresolvedOrder)
 		}
-		s.unresolved[o.clientOrderID] = unresolvedOrder{symbol: symbol, clientOrderID: o.clientOrderID, submittedAt: o.submittedAt, provider: o.provider}
+		s.unresolved[o.clientOrderID] = unresolvedOrder{symbol: symbol, clientOrderID: o.clientOrderID, submittedAt: o.submittedAt, provider: o.provider, cancelUnsure: o.cancelUnsure}
 	}
 }
 
@@ -1007,11 +1010,13 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills []string) 
 		}
 		if report.state == gridOrderOpen {
 			var final bool
-			if report, final = s.cancelAndLookup(ctx, o.symbol, &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt}); !final {
+			open := &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt, unknown: true}
+			if report, final = s.cancelAndLookup(ctx, o.symbol, open); !final {
+				s.parkUnknownOrders(o.symbol, open)
 				continue
 			}
 		}
-		if report.state == gridOrderNotFound && (time.Since(o.submittedAt) < gridUnknownGrace || o.stored && !believeMiss) {
+		if report.state == gridOrderNotFound && (time.Since(o.submittedAt) < gridUnknownGrace || o.stored && !believeMiss || o.cancelUnsure) {
 			continue
 		}
 		s.tradedMu.Lock()

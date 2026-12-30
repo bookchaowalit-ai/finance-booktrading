@@ -342,6 +342,9 @@ func TestASnapshotKeepsItsKeys(t *testing.T) {
 	if snap.AccountTag("binance") != accountTag("one", false) || snap.binanceExecutor == m.binanceExecutor {
 		t.Fatal("the snapshot changed with the keys")
 	}
+	if _, err := snap.PlaceOrderWithClientIDOn(context.Background(), config.ExchangeBinance, "BTCUSDT", "BUY", 1, 1, "grid-r-1-"+accountTag("one", false)); !errors.Is(err, ErrOtherKeys) {
+		t.Fatalf("replaced keys still place orders: %v", err)
+	}
 	if m.ConfigureExchange("binance_th", "k", "s", true) == nil {
 		t.Fatal("Binance TH has no testnet")
 	}

@@ -585,3 +585,39 @@ func TestNoStopByThePriceOfOtherKeys(t *testing.T) {
 		t.Fatal("judged with keys that are not proven")
 	}
 }
+
+// Cancelled after a part was sold, and not found any more: only the rest is sold.
+func TestALostSellThatSoldAPart(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	ex := newExitExchange()
+	ex.free, ex.gone, ex.step, ex.placeErr = 5, true, 0.001, exchange.ErrOrderStateUnknown
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
+	ex.free = 4.6
+	for i := 0; i < 5; i++ {
+		now = now.Add(gridUnknownGrace)
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	}
+	if s := ex.sells(); len(s) != 2 || s[1].quantity < 0.599 || s[1].quantity > 0.601 {
+		t.Fatalf("sells=%v", s)
+	}
+}
+
+// After a cancel without a clear answer a miss does not clear the order.
+func TestAnUnsureCancelIsNotForgotten(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	ex := newExitExchange()
+	ex.cancelErr = errors.New("timeout")
+	ex.status["b"] = gridOrderReport{state: gridOrderNotFound}
+	svc.orderLookup = func(string) gridExchange { return ex }
+	svc.isRunning = false
+	svc.closeOrders(map[string]*gridPendingOrder{"BTCUSDT": {clientOrderID: "b", side: "BUY", unknown: true, submittedAt: time.Now().Add(-time.Hour)}})
+	svc.reconcileUnresolved(true)
+	if left, _ := svc.leftOrders(context.Background()); len(left) != 1 {
+		t.Fatalf("left=%v", left)
+	}
+}

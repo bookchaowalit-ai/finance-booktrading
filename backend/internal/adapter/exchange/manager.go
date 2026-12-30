@@ -32,6 +32,7 @@ type ExchangeManager struct {
 	apiKeys          map[string]*config.ExchangeAPIKey
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
+	live             *ExchangeManager // what this is a Snapshot of, nil otherwise
 }
 
 // Balance represents exchange balance
@@ -140,6 +141,7 @@ func (m *ExchangeManager) Snapshot() *ExchangeManager {
 		binanceTHAdapter: m.binanceTHAdapter,
 		bitkubClient:     m.bitkubClient,
 		apiKeys:          maps.Clone(m.apiKeys),
+		live:             m,
 	}
 }
 
@@ -471,7 +473,8 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	if provider == config.ExchangeBinanceTH && key != nil && key.UseTestnet {
 		return nil, errNoTestnetTH
 	}
-	if otherKeys {
+	// Keys removed or replaced since the snapshot are not used for a new order.
+	if otherKeys || m.live != nil && m.live.AccountTag(string(provider)) != m.AccountTag(string(provider)) {
 		return nil, ErrOtherKeys // not sent
 	}
 

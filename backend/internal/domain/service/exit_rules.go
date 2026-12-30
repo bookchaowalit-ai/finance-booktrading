@@ -229,9 +229,11 @@ func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gri
 	if err != nil {
 		return report, fmt.Errorf("sell not found, and whether its coins are still there is not known: %w", err)
 	}
-	if order.ownedBefore-owned > order.quantity/2 {
-		logger.Warn("Sell not found on the exchange, but its coins are gone: taken as sold", "symbol", symbol, "clientOrderId", order.clientOrderID)
-		return gridOrderReport{state: gridOrderFilled, executedQty: order.quantity}, nil
+	// It may have been cancelled after a part was sold.
+	sold := math.Min(order.ownedBefore-owned, order.quantity)
+	if sold > math.Max(order.dust/2, positionEpsilon) {
+		logger.Warn("Sell not found on the exchange, but coins are gone: taken as sold", "symbol", symbol, "clientOrderId", order.clientOrderID, "quantity", sold)
+		return gridOrderReport{state: gridOrderDone, executedQty: sold}, nil
 	}
 	return report, nil
 }

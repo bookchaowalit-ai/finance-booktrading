@@ -264,6 +264,10 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
           </p>
           <p>It works only while the bot is running, and does not cover coins bought before the last start.</p>
           <p>
+            Do not sell the bot&apos;s coins by hand while it runs. If you hold more of the same coin, it cannot tell them
+            apart and may sell yours.
+          </p>
+          <p>
             Not used on Bitkub: the grid has no stop there, and Auto uses the levels it was started with. Auto also uses
             those when everything here is off.
           </p>

@@ -109,6 +109,9 @@ type gridPendingOrder struct {
 	cancelRequestedAt time.Time
 	// cancelNow asks for the cancel without waiting for gridOrderMaxAge.
 	cancelNow bool
+	// cancelUnsure is set when a cancel at stop got no clear answer: Binance TH
+	// gives a cancelled order another ID, so a miss proves nothing after it.
+	cancelUnsure bool
 	// exit marks a stop-loss/take-profit order: it is sent as a MARKET order
 	// (price is only the last price seen, for the record). dust is the
 	// smallest quantity the exchange sells: a rest below it is written off.

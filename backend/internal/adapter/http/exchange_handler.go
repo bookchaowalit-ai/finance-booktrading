@@ -322,16 +322,13 @@ func (h *ExchangeHandler) GetAllBalances(w http.ResponseWriter, r *http.Request)
 	for _, key := range configuredKeys {
 		exchangeProvider := config.ExchangeProvider(key.Exchange)
 		var balances []exchange.Balance
-		var err error
 
-		// Temporarily switch provider to get balances
-		originalProvider := h.manager.GetCurrentProvider()
-		_ = h.manager.SetCurrentProvider(exchangeProvider)
-
-		balances, err = h.manager.GetBalances(ctx)
-
-		// Switch back
-		_ = h.manager.SetCurrentProvider(originalProvider)
+		// On a copy: a bot must never see another provider selected.
+		source := h.manager.Snapshot()
+		err := source.SetCurrentProvider(exchangeProvider)
+		if err == nil {
+			balances, err = source.GetBalances(ctx)
+		}
 
 		if err != nil {
 			logger.Warn("Failed to fetch balances from exchange", "exchange", key.Exchange, "error", err)
