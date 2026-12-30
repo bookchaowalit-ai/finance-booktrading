@@ -135,21 +135,28 @@ container. Stopping a container does not cancel open orders.
    `strategy/RUNBOOK.md` §Real grid kill (retry after 60 s, check the exchange
    by hand).
 2. Only if strategy does not answer (container down, or the proxy times out):
-   stop the Go loop on the backend. This does not cancel orders.
+   stop the Go loop on the backend. This does not cancel orders. First note
+   the exchange and symbol it traded (`/api/bot/status`), then stop it:
    ```bash
-   curl -s -X POST http://127.0.0.1:8080/api/bot/stop -H "Authorization: Bearer $AUTH_TOKEN"
+   curl -s http://127.0.0.1:8080/api/bot/status -H "Authorization: Bearer $AUTH_TOKEN"; echo
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/api/bot/stop -H "Authorization: Bearer $AUTH_TOKEN"
    ```
-   `200` = loop stopped, `409` = no loop running.
+   Only `200` (loop stopped) or `409` (no loop running) counts as stopped.
+   After any other answer the loop may still place orders: stop the container
+   (`docker compose stop backend`, on production with
+   `-f docker-compose.prod.yml`) before step 4.
 3. Then stop the strategy service:
    ```bash
    docker compose stop strategy                                # local
    docker compose -f docker-compose.prod.yml stop strategy     # production
    ```
 4. If step 1 did not show `contained: true`, or step 2 was used: the repo has
-   no command to list or cancel orders. In the exchange's own app or website
-   (Binance TH), list every open order and fill on the `REAL_SYMBOLS`, cancel
-   each open one, and record what you saw in `docs/EVIDENCE_LOG.md`. Do not
-   restart real grid until this is done.
+   no command to list or cancel orders. Use the app or website of every
+   exchange that has a key configured, not Binance TH alone: the Go bot can
+   trade another exchange and symbols outside `REAL_SYMBOLS`. List the open
+   orders and fills of **all** symbols, cancel each open one the bots placed,
+   and record what you saw in `docs/EVIDENCE_LOG.md`. Do not restart real grid
+   until this is done.
 
 There is no Redis switch for a stop (`poly_paper:kill_override` is not read by
 any code).
@@ -323,22 +330,23 @@ All commands here are for production (`-f docker-compose.prod.yml`).
 4. Check out the last good commit or tag. Before any container starts, put
    `BINANCE_TH_USE_TESTNET=true` in the `strategy` service `environment:` of an
    override file `<override-file>` (not in the tracked compose file). `true` is
-   safe for old and new code; unset is not safe for old code. Check by name
-   only, never print values:
+   safe for old and new code; unset is not safe for old code. The commands
+   check what compose will really give `strategy` (without printing other
+   values) and start nothing when the flag is not there:
    ```bash
-   grep -q 'BINANCE_TH_USE_TESTNET=true' <override-file> && echo "flag in override: yes" || echo "flag in override: no"
+   git fetch --tags && git checkout <previous-tag-or-commit> \
+   && docker compose -f docker-compose.prod.yml -f <override-file> config strategy \
+     | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
+   && docker compose -f docker-compose.prod.yml -f <override-file> up -d --build \
+   || echo "STOPPED: checkout failed, flag not true, or start failed"
    ```
-   Then start. Use the same `-f` list for every later compose command, or
-   `up` will recreate `strategy` without the flag:
-   ```bash
-   git fetch --tags
-   git checkout <previous-tag-or-commit>
-   docker compose -f docker-compose.prod.yml -f <override-file> up -d --build
-   ```
+   Use the same `-f` list for every later compose command, or `up` will
+   recreate `strategy` without the flag.
    Do not run `./deploy.sh` for this step: it pulls `main` again and runs
    `down` without the override.
 5. Right after the restart, run the §Configure check with
-   `-f docker-compose.prod.yml -f <override-file>`, then kill real grid again
+   `-f docker-compose.prod.yml -f <override-file>`. After a rollback only an
+   explicit `true` is safe; "unset" is not. Then kill real grid again
    and confirm `contained: true`. The real-grid on/off switch lives in memory and a new
    `strategy` container starts with it on.
 6. Run the health checks and `monitor.py` above with
