@@ -1602,6 +1602,8 @@ class RealGridBot:
 
         # Step 1: Sync open orders from Binance TH
         await self._sync_open_orders(cfg, state)
+        if state.halted:
+            return  # the sync found something an operator must look at first
 
         # Step 2: Fetch current price
         price = await self._fetch_price(cfg.symbol)
@@ -1958,9 +1960,22 @@ class RealGridBot:
             # exchange about those, and they would hide the real order at that price.
             # Dropped only here, with the exchange's list in hand: what is still open is
             # imported below with its id, before anything new can be placed.
+            open_sells = {
+                float(o.get("price", 0)) for o in orders
+                if o.get("side") == "SELL" and o.get("status") in ("NEW", "PARTIALLY_FILLED")
+            }
             for side, book in (("BUY", state.active_buys), ("SELL", state.active_sells)):
                 for price in [p for p, oid in book.items() if not oid]:
                     del book[price]
+                    if side == "SELL" and price not in open_sells and self._stop_lot_for(state, price) is not None:
+                        # A stop-loss that filled or was cancelled: nobody can say which, so
+                        # neither selling again nor leaving the lot bare is safe to choose here.
+                        state.halted = True
+                        await self._webhook.send_kill_switch_alert(
+                            symbol=cfg.symbol,
+                            reason=f"Stop-loss SELL @ {price} has no order id and is not open: check the "
+                                   "exchange's trade history and the lot before trading goes on",
+                        )
                     logger.error(
                         "[RealGrid %s] Saved %s @ %s has no order id: dropped. If it is no longer open, "
                         "its fill was not booked: check the exchange's trade history",

@@ -48,7 +48,7 @@ describe('finance pages keep what is entered on the server', () => {
     respond = (method) => answer(method === 'GET' ? [{ goal, progress: {} }] : goal);
     render(<GoalsPage />);
     expect(await screen.findByText('House')).toBeInTheDocument();
-    fireEvent.click(screen.getByTitle(/Add ฿1,000/));
+    fireEvent.click(screen.getByTitle(/Add 1,000 THB/));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(calls).toContainEqual({ method: 'POST', path: '/api/finance/goals/g1/add', body: { amount: 1000 } });
   });

@@ -227,6 +227,7 @@ type Order struct {
 	Type          string `json:"type"`
 	Side          string `json:"side"`
 	TransactTime  int64  `json:"transactTime"`
+	Time          int64  `json:"time,omitempty"` // when it was placed (order lists)
 	CumQuote      string `json:"cummulativeQuoteQty"`
 }
 

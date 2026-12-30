@@ -138,7 +138,7 @@ export default function FinanceGoalsPage() {
                     </Badge>
                   </div>
                   <div className="flex gap-1">
-                    <button onClick={() => goal.id && addMoney(goal.id, 1000)} className="p-1.5 text-green-600 hover:text-green-700 rounded" title="Add ฿1,000"><DollarSign className="w-4 h-4" /></button>
+                    <button onClick={() => goal.id && addMoney(goal.id, 1000)} className="p-1.5 text-green-600 hover:text-green-700 rounded" title={`Add 1,000 ${goal.currency || 'THB'}`}><DollarSign className="w-4 h-4" /></button>
                     <button onClick={() => goal.id && handleDelete(goal.id)} className="p-1.5 text-gray-400 hover:text-red-500 rounded"><X className="w-4 h-4" /></button>
                   </div>
                 </div>

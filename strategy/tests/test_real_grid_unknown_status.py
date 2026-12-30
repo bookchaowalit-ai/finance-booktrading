@@ -68,3 +68,22 @@ async def test_saved_orders_without_an_id_keep_their_place_until_the_list_is_rea
 
     assert state.active_buys == {100.0: ""}
     assert state.active_sells == {200.0: ""}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("still_open", [True, False])
+async def test_a_nameless_stop_that_is_gone_halts_the_grid(still_open):
+    listing = MagicMock(status_code=200)
+    order = {"orderId": 8, "price": "200", "side": "SELL", "status": "NEW", "time": 1}
+    listing.json.return_value = {"orders": [order] if still_open else []}
+    bot, config, state = _bot_with_nameless_orders(listing)
+    state.buy_fill_prices = {210.0: 1.0}
+    state.stop_loss_orders = {210.0: 200.0}
+    state.stop_loss_triggered = {210.0: True}
+    bot._webhook = MagicMock(send_kill_switch_alert=AsyncMock())
+
+    await bot._sync_open_orders(config, state)
+
+    assert state.halted is not still_open
+    assert bot._webhook.send_kill_switch_alert.await_count == (0 if still_open else 1)
+    assert state.active_sells == ({200.0: "8"} if still_open else {})

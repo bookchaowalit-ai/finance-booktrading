@@ -9,7 +9,7 @@ import (
 )
 
 func TestBinanceOpenOrders(t *testing.T) {
-	const open = `[{"symbol":"BTCUSDT","orderId":7,"price":"10","origQty":"2","executedQty":"1","status":"PARTIALLY_FILLED","side":"BUY"}]`
+	const open = `[{"symbol":"BTCUSDT","orderId":7,"price":"10","origQty":"2","executedQty":"1","status":"PARTIALLY_FILLED","side":"BUY","time":1700000000000}]`
 	var refuse atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -28,7 +28,7 @@ func TestBinanceOpenOrders(t *testing.T) {
 	executor.baseURL = server.URL
 
 	orders, err := executor.GetOpenOrders(context.Background(), "BTCUSDT")
-	if err != nil || len(orders) != 1 || orders[0].OrderID != 7 || orders[0].ExecutedQty != "1" {
+	if err != nil || len(orders) != 1 || orders[0].OrderID != 7 || orders[0].ExecutedQty != "1" || orders[0].Time != 1700000000000 {
 		t.Fatalf("got %+v %v", orders, err)
 	}
 	refuse.Store(true)
