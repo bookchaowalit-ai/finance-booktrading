@@ -37,6 +37,9 @@ type FinanceAccount struct {
 	Notes             string      `json:"notes,omitempty"`
 	CreatedAt         time.Time   `json:"created_at"`
 	UpdatedAt         time.Time   `json:"updated_at"`
+
+	// KeepBalance leaves the stored balance as it is on an update.
+	KeepBalance bool `json:"keep_balance,omitempty"`
 }
 
 // ============================================

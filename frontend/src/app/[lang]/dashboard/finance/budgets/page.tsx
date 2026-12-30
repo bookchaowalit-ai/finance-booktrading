@@ -125,9 +125,9 @@ export default function FinanceBudgetsPage() {
     }).format(amount);
   };
 
-  const totalBudget = budgets.reduce((sum, b) => sum + (b.amount || 0), 0);
-  const totalSpent = budgets.reduce((sum, b) => sum + (b.spent || 0), 0);
-  const remaining = totalBudget - totalSpent;
+  // Counted, not added up: budgets overlap ("All spending" holds Food too) and run over
+  // different periods, so one purchase would count twice in a total.
+  const overBudget = budgets.filter((b) => (b.spent || 0) > (b.amount || 0)).length;
 
   if (loading) {
     return (
@@ -158,18 +158,16 @@ export default function FinanceBudgetsPage() {
       {budgets.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card variant="elevated" className="p-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Total Budget</p>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">{formatCurrency(totalBudget)}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Budgets</p>
+            <p className="text-2xl font-bold text-gray-900 dark:text-white">{budgets.length}</p>
           </Card>
           <Card variant="elevated" className="p-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Total Spent</p>
-            <p className="text-2xl font-bold text-red-600">{formatCurrency(totalSpent)}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Within budget</p>
+            <p className="text-2xl font-bold text-green-600">{budgets.length - overBudget}</p>
           </Card>
           <Card variant="elevated" className="p-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Remaining</p>
-            <p className={`text-2xl font-bold ${remaining >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {formatCurrency(remaining)}
-            </p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Over budget</p>
+            <p className={`text-2xl font-bold ${overBudget ? 'text-red-600' : 'text-gray-900 dark:text-white'}`}>{overBudget}</p>
           </Card>
         </div>
       )}

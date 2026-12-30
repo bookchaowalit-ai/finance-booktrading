@@ -131,10 +131,9 @@ export default function AccountsPage() {
     };
     try {
       if (editingAccount) {
-        // A balance nobody edited goes back as it is now, not as it was when the form opened.
-        const now = (await financeApi.getAccounts()).find((account) => account.id === editingAccount.id) ?? editingAccount;
-        const balance = values.balance === (editingAccount.balance || 0) ? now.balance : values.balance;
-        await financeApi.updateAccount(editingAccount.id, { ...now, ...values, balance });
+        // A balance nobody edited stays as the server has it: a transaction may have moved it since.
+        const keepBalance = values.balance === (editingAccount.balance || 0);
+        await financeApi.updateAccount(editingAccount.id, { ...editingAccount, ...values, keepBalance });
       } else {
         await financeApi.createAccount(values);
       }

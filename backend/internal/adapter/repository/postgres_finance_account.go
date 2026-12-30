@@ -136,7 +136,7 @@ func (r *PostgresFinanceAccountRepository) Update(ctx context.Context, account *
 	query := `
 		UPDATE finance_accounts SET
 			name = $2, type = $3, institution = $4, account_number = $5,
-			currency = $6, balance = $7, credit_limit = $8, interest_rate = $9,
+			currency = $6, balance = CASE WHEN $16 THEN balance ELSE $7 END, credit_limit = $8, interest_rate = $9,
 			color = $10, icon = $11, is_active = $12, include_in_net_worth = $13,
 			notes = $14, updated_at = $15
 		WHERE id = $1
@@ -145,7 +145,7 @@ func (r *PostgresFinanceAccountRepository) Update(ctx context.Context, account *
 		account.ID, account.Name, account.Type, account.Institution, account.AccountNumber,
 		account.Currency, account.Balance, account.CreditLimit, account.InterestRate,
 		account.Color, account.Icon, account.IsActive, account.IncludeInNetWorth,
-		account.Notes, account.UpdatedAt,
+		account.Notes, account.UpdatedAt, account.KeepBalance,
 	)
 	return err
 }

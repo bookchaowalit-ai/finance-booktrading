@@ -39,7 +39,7 @@ export default function SettingsPage() {
   const [resetConfirm, setResetConfirm] = useState(false);
   const [preferences, setPreferences] = useState<UserPreferences>({
     language: 'en',
-    theme: 'system',
+    theme: currentTheme,
     notifications: {
       trade_executions: true,
       price_alerts: false,
@@ -66,12 +66,12 @@ export default function SettingsPage() {
     const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
     // First, load saved preference from localStorage (for immediate UI update)
     const savedLang = localStorage.getItem('preferred_locale');
-    if (savedLang) {
-      setPreferences(prev => ({
-        ...prev,
-        language: savedLang,
-      }));
-    }
+    const savedTheme = localStorage.getItem('theme');
+    setPreferences(prev => ({
+      ...prev,
+      language: savedLang || prev.language,
+      theme: savedTheme || prev.theme,
+    }));
 
     // The server holds one set for everybody: it only fills in what this browser has not saved.
     try {
@@ -81,7 +81,7 @@ export default function SettingsPage() {
         setPreferences({
           ...data,
           language: savedLang || data.language,
-          theme: localStorage.getItem('theme') || data.theme,
+          theme: savedTheme || data.theme,
         });
       }
     } catch {
@@ -136,8 +136,14 @@ export default function SettingsPage() {
       });
 
       if (response.ok) {
-        const data = await response.json();
-        success(data.message || 'Data exported successfully');
+        const { data } = await response.json();
+        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `booktrading-settings-${new Date().toISOString().split('T')[0]}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+        success('Saved settings downloaded');
       } else {
         error('Failed to export data');
       }
@@ -398,11 +404,11 @@ export default function SettingsPage() {
                 </div>
               </div>
 
-              {/* Database Backup */}
+              {/* Saved settings: the server's export holds the preferences, no trades */}
               <div className="flex items-center justify-between py-2 border-t border-gray-200 dark:border-gray-700 pt-3">
                 <div>
-                  <p className="text-sm font-medium">Database Backup</p>
-                  <p className="text-xs text-gray-500">Export your trading data</p>
+                  <p className="text-sm font-medium">Saved settings</p>
+                  <p className="text-xs text-gray-500">Download language, theme and notifications. Trades are not in this file.</p>
                 </div>
                 <Button
                   variant="secondary"

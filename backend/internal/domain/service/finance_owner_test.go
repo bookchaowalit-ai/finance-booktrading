@@ -60,3 +60,21 @@ func TestBudgetCountsOnlyItsOwnersSpending(t *testing.T) {
 		t.Fatalf("got %+v %v, want 40 spent", status, err)
 	}
 }
+
+type spendingPeriod struct {
+	repository.FinanceTransactionRepository
+	days float64
+}
+
+func (r *spendingPeriod) GetTotalByType(_ context.Context, _ string, _ model.TransactionType, from, to time.Time) (float64, error) {
+	r.days = to.Sub(from).Hours() / 24
+	return 10, nil
+}
+
+func TestWeeklyBudgetIsMeasuredOverAWeek(t *testing.T) {
+	seen := &spendingPeriod{}
+	_, err := NewFinanceBudgetService(nil, seen).GetBudgetStatus(context.Background(), &model.FinanceBudget{Period: model.BudgetPeriodWeekly, Amount: 100})
+	if err != nil || seen.days != 7 {
+		t.Fatalf("got %v days, %v", seen.days, err)
+	}
+}

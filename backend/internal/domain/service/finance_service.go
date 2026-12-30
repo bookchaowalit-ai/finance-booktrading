@@ -1003,27 +1003,14 @@ func (s *DashboardService) GetDashboardSummary(ctx context.Context, userID strin
 	// Budget status
 	budgets, _ := s.budgetRepo.GetActive(ctx, userID)
 	budgetStatus := make([]model.BudgetStatus, 0, len(budgets))
+	budgetService := NewFinanceBudgetService(s.budgetRepo, s.transactionRepo)
 	for _, budget := range budgets {
-		var spent float64
-		if budget.CategoryID != nil {
-			txnByCat, _ := s.transactionRepo.GetByCategoryID(ctx, userID, *budget.CategoryID, monthStart, monthEnd)
-			for _, t := range txnByCat {
-				spent += t.Amount
-			}
-		} else {
-			spent, _ = s.transactionRepo.GetTotalByType(ctx, userID, model.TransactionTypeExpense, monthStart, monthEnd)
+		// Over the budget's own period, as the Budgets page shows it.
+		status, err := budgetService.GetBudgetStatus(ctx, budget)
+		if err != nil {
+			continue
 		}
-
-		percentUsed := boundedPercent(spent, budget.Amount)
-		budgetStatus = append(budgetStatus, model.BudgetStatus{
-			BudgetID:     budget.ID,
-			BudgetName:   budget.Name,
-			BudgetAmount: budget.Amount,
-			SpentAmount:  spent,
-			Remaining:    budget.Amount - spent,
-			PercentUsed:  percentUsed,
-			IsOverBudget: spent > budget.Amount,
-		})
+		budgetStatus = append(budgetStatus, *status)
 	}
 
 	// Spending by category
