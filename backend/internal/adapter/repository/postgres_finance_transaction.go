@@ -108,15 +108,15 @@ func (r *PostgresFinanceTransactionRepository) GetByAccountID(ctx context.Contex
 }
 
 // GetByCategoryID retrieves transactions by category within a date range
-func (r *PostgresFinanceTransactionRepository) GetByCategoryID(ctx context.Context, categoryID string, startDate, endDate time.Time) ([]*model.FinanceTransaction, error) {
+func (r *PostgresFinanceTransactionRepository) GetByCategoryID(ctx context.Context, userID, categoryID string, startDate, endDate time.Time) ([]*model.FinanceTransaction, error) {
 	query := `
 		SELECT id, user_id, account_id, category_id, type, amount, currency,
 			description, payee, date, is_recurring, recurring_id, tags,
 			attachments, latitude, longitude, location_name, created_at, updated_at
-		FROM finance_transactions WHERE category_id = $1 AND date >= $2 AND date <= $3
+		FROM finance_transactions WHERE user_id = $1 AND category_id = $2 AND date >= $3 AND date <= $4
 		ORDER BY date DESC
 	`
-	rows, err := r.pool.Query(ctx, query, categoryID, startDate, endDate)
+	rows, err := r.pool.Query(ctx, query, userID, categoryID, startDate, endDate)
 	if err != nil {
 		return nil, err
 	}

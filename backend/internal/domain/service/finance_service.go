@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"trading-bot-system/backend/internal/domain/model"
 	"trading-bot-system/backend/internal/domain/repository"
+	"trading-bot-system/backend/internal/logger"
 )
 
 // FinanceAccountService implements finance account operations
@@ -383,7 +384,7 @@ func (s *FinanceBudgetService) GetBudgetStatus(ctx context.Context, budget *mode
 
 	var spent float64
 	if budget.CategoryID != nil {
-		transactions, err := s.transactionRepo.GetByCategoryID(ctx, *budget.CategoryID, startDate, endDate)
+		transactions, err := s.transactionRepo.GetByCategoryID(ctx, budget.UserID, *budget.CategoryID, startDate, endDate)
 		if err != nil {
 			return nil, err
 		}
@@ -550,19 +551,15 @@ func (s *FinanceGoalService) UpdateGoal(ctx context.Context, goal *model.Finance
 }
 
 func (s *FinanceGoalService) AddToGoal(ctx context.Context, id string, amount float64) error {
-	goal, err := s.goalRepo.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-
 	if err := s.goalRepo.UpdateProgress(ctx, id, amount, true); err != nil {
 		return err
 	}
 
-	// Check if completed
-	if goal.CurrentAmount+amount >= goal.TargetAmount {
-		goal.Status = model.GoalStatusCompleted
-		s.goalRepo.Update(ctx, goal)
+	// Only the status is written: saving the whole goal as read before the
+	// contribution would put the old balance back. The money is saved by now, so
+	// a failure here is not an error the caller should retry.
+	if err := s.goalRepo.CompleteIfReached(ctx, id); err != nil {
+		logger.Error("Failed to mark goal completed", "goal", id, "error", err)
 	}
 
 	return nil
@@ -1009,7 +1006,7 @@ func (s *DashboardService) GetDashboardSummary(ctx context.Context, userID strin
 	for _, budget := range budgets {
 		var spent float64
 		if budget.CategoryID != nil {
-			txnByCat, _ := s.transactionRepo.GetByCategoryID(ctx, *budget.CategoryID, monthStart, monthEnd)
+			txnByCat, _ := s.transactionRepo.GetByCategoryID(ctx, userID, *budget.CategoryID, monthStart, monthEnd)
 			for _, t := range txnByCat {
 				spent += t.Amount
 			}

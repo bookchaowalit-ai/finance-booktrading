@@ -6,6 +6,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
+import { authHeaders } from '@/services/auth-headers';
 import {
   DollarSign,
   TrendingUp,
@@ -84,7 +85,7 @@ export default function MoneyDashboardPage() {
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const res = await fetch('/api/dashboard/money');
+      const res = await fetch('/api/dashboard/money', { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       setData(json);
@@ -217,7 +218,9 @@ export default function MoneyDashboardPage() {
                 <div className="flex justify-between">
                   <span className="text-gray-400">Win Rate</span>
                   <span className="text-green-400">
-                    {((data.paper_portfolio.win_trades / data.paper_portfolio.total_trades) * 100).toFixed(1)}%
+                    {data.paper_portfolio.total_trades > 0
+                      ? `${((data.paper_portfolio.win_trades / data.paper_portfolio.total_trades) * 100).toFixed(1)}%`
+                      : '—'}
                   </span>
                 </div>
               </div>

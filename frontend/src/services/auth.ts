@@ -141,6 +141,12 @@ export const REGISTRATION_ERRORS_TH: Record<string, string> = {
   invite_invalid: 'รหัสเชิญไม่ถูกต้อง — โปรดตรวจสอบรหัสเชิญจากผู้ดูแลระบบ',
 };
 
+/** The account was saved but no session could be: signing up again would fail. */
+export const ACCOUNT_CREATED_ERROR: Record<string, string> = {
+  th: 'สร้างบัญชีแล้ว แต่ยังเข้าสู่ระบบไม่ได้ในขณะนี้ — โปรดเข้าสู่ระบบภายหลัง ไม่ต้องสมัครใหม่',
+  en: 'Your account was created, but sign-in is not available right now. Please sign in later; do not register again.',
+};
+
 /**
  * Register a new user via backend API. inviteCode is sent only when the
  * server is invite-only.
@@ -163,6 +169,10 @@ export async function register(
       signal: controller.signal,
     });
     clearTimeout(timeout);
+
+    if (response.status === 503 && (await readErrorBody(response.clone()))?.code === 'account_created') {
+      return { success: false, error: ACCOUNT_CREATED_ERROR[currentLocale()] ?? ACCOUNT_CREATED_ERROR.en };
+    }
 
     const offline = await offlineErrorForStatus(response.status, currentLocale());
     if (offline) {

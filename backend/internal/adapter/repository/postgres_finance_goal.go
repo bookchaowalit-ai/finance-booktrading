@@ -175,6 +175,14 @@ func (r *PostgresFinanceGoalRepository) UpdateProgress(ctx context.Context, id s
 	return err
 }
 
+// CompleteIfReached marks a goal completed when its stored balance has reached
+// the target. It never writes the balance.
+func (r *PostgresFinanceGoalRepository) CompleteIfReached(ctx context.Context, id string) error {
+	query := `UPDATE finance_goals SET status = $1, updated_at = $2 WHERE id = $3 AND current_amount >= target_amount`
+	_, err := r.pool.Exec(ctx, query, model.GoalStatusCompleted, time.Now(), id)
+	return err
+}
+
 func (r *PostgresFinanceGoalRepository) Delete(ctx context.Context, id string) error {
 	query := `DELETE FROM finance_goals WHERE id = $1`
 	_, err := r.pool.Exec(ctx, query, id)

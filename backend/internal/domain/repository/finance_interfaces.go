@@ -36,7 +36,7 @@ type FinanceTransactionRepository interface {
 	GetByID(ctx context.Context, id string) (*model.FinanceTransaction, error)
 	GetByUserID(ctx context.Context, userID string, limit, offset int) ([]*model.FinanceTransaction, error)
 	GetByAccountID(ctx context.Context, accountID string, limit int) ([]*model.FinanceTransaction, error)
-	GetByCategoryID(ctx context.Context, categoryID string, startDate, endDate time.Time) ([]*model.FinanceTransaction, error)
+	GetByCategoryID(ctx context.Context, userID, categoryID string, startDate, endDate time.Time) ([]*model.FinanceTransaction, error)
 	GetByDateRange(ctx context.Context, userID string, startDate, endDate time.Time) ([]*model.FinanceTransaction, error)
 	GetByType(ctx context.Context, userID string, transactionType model.TransactionType, startDate, endDate time.Time) ([]*model.FinanceTransaction, error)
 	Update(ctx context.Context, transaction *model.FinanceTransaction) error
@@ -66,6 +66,7 @@ type FinanceGoalRepository interface {
 	GetByStatus(ctx context.Context, userID string, status model.GoalStatus) ([]*model.FinanceGoal, error)
 	Update(ctx context.Context, goal *model.FinanceGoal) error
 	UpdateProgress(ctx context.Context, id string, amount float64, isAdd bool) error
+	CompleteIfReached(ctx context.Context, id string) error
 	Delete(ctx context.Context, id string) error
 }
 

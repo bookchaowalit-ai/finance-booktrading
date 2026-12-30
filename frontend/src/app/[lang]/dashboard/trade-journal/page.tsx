@@ -192,7 +192,7 @@ export default function TradeJournalPage() {
       {/* Entries Table */}
       <Card className="p-4">
         <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Activity className="w-5 h-5 text-emerald-500" />
             <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
               Journal Entries
@@ -201,7 +201,7 @@ export default function TradeJournalPage() {
               {filteredEntries.length}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {/* Source toggle */}
             <div className="flex border border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
               <button

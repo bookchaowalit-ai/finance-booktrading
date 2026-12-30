@@ -2,6 +2,7 @@
  * News and Sentiment Analysis Service
  * Connects to backend API for real data with mock fallback
  */
+import { authHeaders } from './auth-headers';
 import {
   NewsArticle,
   SentimentAnalysis,
@@ -30,7 +31,7 @@ export const newsService = {
       if (filters?.sentiment?.length) params.append('sentiment', filters.sentiment[0]);
       if (filters?.categories?.length) params.append('category', filters.categories[0]);
 
-      const response = await fetch(`${API_BASE_URL}/news?${params.toString()}`);
+      const response = await fetch(`${API_BASE_URL}/news?${params.toString()}`, { headers: authHeaders() });
       if (!response.ok) throw new Error('Failed to fetch news');
       return await response.json();
     } catch (error) {
@@ -44,7 +45,7 @@ export const newsService = {
    */
   async getSentiment(symbol: string): Promise<SentimentResponse> {
     try {
-      const response = await fetch(`${API_BASE_URL}/sentiment/${symbol}`);
+      const response = await fetch(`${API_BASE_URL}/sentiment/${symbol}`, { headers: authHeaders() });
       if (!response.ok) throw new Error('Failed to fetch sentiment');
       const data = await response.json();
       return data;
@@ -78,7 +79,7 @@ export const newsService = {
   async getTradingSignals(symbol?: string): Promise<TradingSignalsResponse> {
     try {
       const params = symbol ? `?symbol=${symbol}` : '';
-      const response = await fetch(`${API_BASE_URL}/signals${params}`);
+      const response = await fetch(`${API_BASE_URL}/signals${params}`, { headers: authHeaders() });
       if (!response.ok) throw new Error('Failed to fetch signals');
       return await response.json();
     } catch (error) {
@@ -92,7 +93,7 @@ export const newsService = {
    */
   async getMarketSentiment(): Promise<MarketSentiment> {
     try {
-      const response = await fetch(`${API_BASE_URL}/market/sentiment`);
+      const response = await fetch(`${API_BASE_URL}/market/sentiment`, { headers: authHeaders() });
       if (!response.ok) throw new Error('Failed to fetch market sentiment');
       return await response.json();
     } catch (error) {

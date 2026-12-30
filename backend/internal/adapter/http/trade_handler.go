@@ -514,8 +514,8 @@ func (h *TradeHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		orderIDStr := fmt.Sprintf("%d", req.OrderID)
 		_, _ = h.db.Exec(pctx,
-			`UPDATE real_trades SET status = 'CANCELLED', updated_at = NOW() WHERE exchange_order_id = $1`,
-			orderIDStr)
+			`UPDATE real_trades SET status = 'CANCELLED', updated_at = NOW() WHERE exchange_order_id = $1 AND symbol = $2 AND exchange = $3`,
+			orderIDStr, req.Symbol, string(provider))
 	}
 
 	logger.Info("Order cancelled", "symbol", req.Symbol, "orderId", req.OrderID)

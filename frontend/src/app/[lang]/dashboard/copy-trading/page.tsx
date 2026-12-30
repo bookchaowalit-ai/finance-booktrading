@@ -178,7 +178,7 @@ export default function CopyTradingPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex gap-2 overflow-x-auto whitespace-nowrap border-b border-gray-200 dark:border-gray-700">
         {[
           { id: 'leaderboard', label: 'Leaderboard', icon: <Trophy className="w-4 h-4" /> },
           { id: 'my-strategies', label: 'My Strategies', icon: <BarChart3 className="w-4 h-4" /> },

@@ -61,7 +61,8 @@ export default function MobileBottomNav() {
       className="fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-gray-950/95 backdrop-blur border-t border-gray-200 dark:border-gray-800 md:hidden z-50"
       style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
     >
-      <div className="grid grid-cols-5 gap-1">
+      {/* Inline: globals.css turns grid-cols-5 into one column on phones, and this menu is for phones. */}
+      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))` }}>
         {navItems.map((item) => {
           const Icon = item.icon;
           const href = `/${locale}${item.href}`;

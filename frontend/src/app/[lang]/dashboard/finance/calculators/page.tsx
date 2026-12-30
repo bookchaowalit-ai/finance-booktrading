@@ -44,7 +44,7 @@ export default function FinanceCalculatorsPage() {
       </div>
 
       {/* Calculator Tabs */}
-      <div className="flex gap-2 border-b border-gray-200 dark:border-gray-700">
+      <div className="flex gap-2 overflow-x-auto border-b border-gray-200 dark:border-gray-700">
         {[
           { id: 'compound', label: 'Compound Interest', icon: <TrendingUp className="w-4 h-4" /> },
           { id: 'loan', label: 'Loan Calculator', icon: <DollarSign className="w-4 h-4" /> },
@@ -52,7 +52,7 @@ export default function FinanceCalculatorsPage() {
           { id: 'roi', label: 'ROI Calculator', icon: <Calculator className="w-4 h-4" /> },
         ].map((tab) => (
           <button key={tab.id} onClick={() => setActiveCalc(tab.id as any)}
-            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeCalc === tab.id ? 'border-purple-600 text-purple-600 dark:text-purple-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}>
+            className={`flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 transition-colors ${activeCalc === tab.id ? 'border-purple-600 text-purple-600 dark:text-purple-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}`}>
             {tab.icon}{tab.label}
           </button>
         ))}

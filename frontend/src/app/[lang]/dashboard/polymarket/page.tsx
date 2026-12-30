@@ -354,7 +354,7 @@ export default function PolymarketPage() {
 
       {/* Tabs */}
       <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex gap-6">
+        <nav className="flex gap-6 overflow-x-auto whitespace-nowrap">
           {[
             { id: 'positions' as const, label: 'Positions', count: positions.length },
             { id: 'signals' as const, label: 'Alpha Signals', count: signals.length },
