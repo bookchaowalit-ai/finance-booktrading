@@ -1411,3 +1411,64 @@ async def test_a_stop_waits_when_every_lower_price_is_taken(monkeypatch):
     state.active_sells = Full({price: "12"})
     await bot._check_stop_loss(cfg, state, 1.0)
     bot._place_grid_order.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, gone", [
+    ({"status": "CANCELED", "executedQty": "0"}, True),
+    ({"status": "CANCELED", "executedQty": "0.2"}, False),
+    ({"status": "FILLED"}, False),
+    ({"status": "CANCELED"}, False),
+])
+async def test_a_sell_that_sold_nothing_does_not_wait_for_an_unread_buy(monkeypatch, status, gone):
+    state = _lots(p100=1.0)
+    state.active_buys = {90.0: "11"}
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    async def read(_client, _symbol, oid):
+        return status if oid == "12" else None
+
+    bot._order_status = read
+    await bot._sync_open_orders(cfg, state)
+    assert bot._pending_buys(state) and state.cumulative_pnl == 0
+    assert (110.0 not in state.active_sells) is gone
+    assert (bot._lots_maybe_sold(state) == set()) is gone
+
+
+@pytest.mark.asyncio
+async def test_a_stop_does_not_reuse_the_price_of_an_unresolved_cancel(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._unresolved_cancels[("BTCTHB", "12")] = ("SELL", 50.0, 200.0)
+    bot._sell_sizes[("BTCTHB", "12")] = 1.0
+    bot._place_grid_order = AsyncMock(return_value=True)
+
+    await bot._check_stop_loss(cfg, state, 50.0)
+
+    prices = [c.args[3] for c in bot._place_grid_order.call_args_list]
+    assert prices and 50.0 not in prices
+
+
+@pytest.mark.asyncio
+async def test_an_unfilled_stop_re_arms_even_when_a_tick_drops_its_price(monkeypatch):
+    state = _lots(p100=1.0)
+    state.active_buys = {90.0: "11"}
+    state.active_sells = {95.0: "12"}
+    state.stop_loss_orders = {100.0: 95.0}
+    state.stop_loss_triggered = {100.0: True}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    async def read(_client, _symbol, oid):
+        return {"status": "CANCELED", "executedQty": "0"} if oid == "12" else None
+
+    async def tick(*_a, **_k):
+        if 95.0 not in state.active_sells:
+            state.stop_loss_orders.pop(100.0, None)
+
+    bot._order_status = read
+    bot._journal.record_exit = AsyncMock(side_effect=tick)
+    await bot._sync_open_orders(cfg, state)
+    assert 95.0 not in state.active_sells and not state.stop_loss_triggered.get(100.0)

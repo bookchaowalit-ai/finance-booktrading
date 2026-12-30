@@ -961,16 +961,18 @@ class RealGridBot:
             # Containment cancels every order anyway; elsewhere cancel it here.
             if booking and booking["stops"] and not getattr(self, "_containing", 0):
                 await self._cancel_superseded_stops(state.symbol, state, booking["stops"])
-        else:
-            try:
-                await self._journal.record_exit(order_id, 0.0, "CANCELLED", 0.0)
-            except Exception as e:
-                logger.warning("Journal exit (cancel) failed: %s", e)
         if stop_lot is not None and state.stop_loss_orders.get(stop_lot) == sell_price:
             state.stop_loss_orders.pop(stop_lot, None)
             if stop_lot in state.buy_fill_prices:
                 state.stop_loss_triggered[stop_lot] = False
         self._unresolved_cancels.pop((state.symbol, order_id), None)
+        if executed_qty <= 0:
+            # Last: a tick may run during this write, and the lot is re-armed
+            # by then.
+            try:
+                await self._journal.record_exit(order_id, 0.0, "CANCELLED", 0.0)
+            except Exception as e:
+                logger.warning("Journal exit (cancel) failed: %s", e)
 
     async def _cancel_superseded_stops(self, symbol: str, state: RealGridState, stop_prices: List[float]) -> Set[str]:
         """Cancel resting stop-loss SELLs sized for lots another sell shrank or closed.
@@ -1088,6 +1090,15 @@ class RealGridBot:
             return float(status.get("executedQty") or 0)
         except (TypeError, ValueError):
             return None
+
+    def _ended_unfilled(self, status: Optional[Dict]) -> bool:
+        """The exchange says the order ended and names an executed quantity of 0."""
+        if not status or status.get("status") == "FILLED" or status.get("status") not in self.FINAL_ORDER_STATUSES:
+            return False
+        try:
+            return float(status["executedQty"]) == 0
+        except (KeyError, TypeError, ValueError):
+            return False
 
     async def _book_cancelled_buy(self, symbol: str, state: RealGridState, price: float, order_id: str) -> bool:
         """Drop a BUY the exchange confirmed cancelled, keeping any fill as a lot.
@@ -2201,6 +2212,7 @@ class RealGridBot:
             for price, oid in filled_sell_prices:
                 unread_sells[oid] = (price, time.time())
 
+            ended_unfilled = False
             for sell_price, oid in filled_sell_prices:
                 if state.active_sells.get(sell_price) != oid:
                     continue  # cancelled earlier in this pass (superseded stop)
@@ -2209,7 +2221,17 @@ class RealGridBot:
                     # the cancel retry (or the next kill), never assumed here.
                     continue
                 if self._pending_buys(state):
-                    continue  # stays tracked: its BUY has to be booked first
+                    # A fill stays tracked: its BUY has to be booked first. One
+                    # that ended without selling anything needs no lot.
+                    known = await self._order_status(self._http, cfg.symbol, oid)
+                    if self._ended_unfilled(known) and state.active_sells.get(sell_price) == oid:
+                        # Recorded with its lot first: a tick beside this sync
+                        # may drop the stop's price while it is booked.
+                        self._unresolved_cancels.setdefault(
+                            (cfg.symbol, oid), ("SELL", sell_price, self._stop_lot_for(state, sell_price))
+                        )
+                        ended_unfilled = True
+                    continue
                 # Verify against the exchange before booking profit — an
                 # externally-cancelled sell booked as a fill would fabricate PnL
                 asked = time.time()
@@ -2272,6 +2294,9 @@ class RealGridBot:
                 del state.active_sells[sell_price]
                 state.order_times.pop(oid, None)
                 await self._cancel_superseded_stops(cfg.symbol, state, booking["stops"])
+
+            if ended_unfilled:  # once for all of them: each run reads every open record
+                await self._retry_unresolved_sell_cancels(cfg.symbol, state)
 
             # Update fill rate
             if state.orders_placed > 0:
@@ -2967,11 +2992,17 @@ class RealGridBot:
                 ticks = round(price / tick)
                 sell_price = float(f"{ticks * tick:.10g}")
                 # SELLs are tracked by price: one at the same price would
-                # replace the other's record, so take the next free tick down.
-                while sell_price in state.active_sells and ticks > 1:
+                # replace the other's record, and a cancelled one whose fill is
+                # not known yet is booked by price later. Take the next free
+                # tick down.
+                held = {
+                    p for (sym, _), (side, p, _) in self._unresolved_cancels.items()
+                    if sym == cfg.symbol and side != "BUY"
+                }
+                while (sell_price in state.active_sells or sell_price in held) and ticks > 1:
                     ticks -= 1
                     sell_price = float(f"{ticks * tick:.10g}")
-                if sell_price in state.active_sells:
+                if sell_price in state.active_sells or sell_price in held:
                     logger.warning("[RealGrid %s] STOP-LOSS for buy@%s waits: no free price", cfg.symbol, buy_price)
                     continue
 
