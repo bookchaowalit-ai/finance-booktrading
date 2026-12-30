@@ -2,6 +2,8 @@ package exchange
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync"
@@ -29,9 +31,11 @@ type ExchangeManager struct {
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
 	// botRun says whether a bot run uses the keys, keyChanges how many saves or
-	// removals are under way. Neither starts while the other is. Guarded by mu.
-	botRun     botRunState
-	keyChanges int
+	// removals are under way, removedKeys which account's keys were removed
+	// during the run. Guarded by mu.
+	botRun      bool
+	keyChanges  int
+	removedKeys map[string]string
 }
 
 // Balance represents exchange balance
@@ -117,13 +121,27 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	return manager
 }
 
-type botRunState int
+// accountTag tells one account (API key and network) from another without
+// holding the key itself.
+func accountTag(apiKey string, testnet bool) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%t", apiKey, testnet)))
+	return hex.EncodeToString(sum[:8])
+}
 
-const (
-	botIdle     botRunState = iota
-	botActive               // its orders and positions belong to the saved keys
-	botStopping             // it places nothing more, but may still cancel
-)
+// AccountTag is the tag of the keys in use on provider, "" without keys.
+func (m *ExchangeManager) AccountTag(provider string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.accountTagLocked(provider)
+}
+
+func (m *ExchangeManager) accountTagLocked(provider string) string {
+	key := m.apiKeys[provider]
+	if key == nil {
+		return ""
+	}
+	return accountTag(key.APIKey, key.UseTestnet)
+}
 
 // BeginBotRun keeps the saved keys as they are until EndBotRun: with others
 // (another account, testnet) the bot would lose sight of its orders and coins.
@@ -133,30 +151,25 @@ func (m *ExchangeManager) BeginBotRun() error {
 	if m.keyChanges > 0 {
 		return errors.New("exchange keys are being changed: try again in a moment")
 	}
-	m.botRun = botActive
+	m.botRun, m.removedKeys = true, map[string]string{}
 	return nil
-}
-
-// StoppingBotRun allows keys to be removed again, but not yet replaced.
-func (m *ExchangeManager) StoppingBotRun() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.botRun = botStopping
 }
 
 // EndBotRun allows every change of keys again.
 func (m *ExchangeManager) EndBotRun() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.botRun = botIdle
+	m.botRun, m.removedKeys = false, nil
 }
 
-// beginKeyChange refuses a change of keys that a bot run still needs. The
-// caller calls endKeyChange when it is done.
-func (m *ExchangeManager) beginKeyChange(remove bool) error {
+// beginKeyChange starts a save of keys (tag names their account) or, with an
+// empty tag, a removal. Removing is always possible: it is what one does when a
+// key leaked. During a run nothing is replaced; only removed keys can be put
+// back. The caller calls endKeyChange when it is done.
+func (m *ExchangeManager) beginKeyChange(provider, tag string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.botRun == botActive || (m.botRun == botStopping && !remove) {
+	if m.botRun && tag != "" && (m.apiKeys[provider] != nil || m.removedKeys[provider] != tag) {
 		return errors.New("the bot is running with the saved exchange keys: stop the bot first, then change them")
 	}
 	m.keyChanges++
@@ -195,7 +208,7 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
-	if err := m.beginKeyChange(false); err != nil {
+	if err := m.beginKeyChange(provider, accountTag(apiKey, useTestnet)); err != nil {
 		return err
 	}
 	defer m.endKeyChange()
@@ -236,12 +249,12 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 
 // DeleteExchange deletes API keys for an exchange provider. The clients that hold them
 // are dropped even when the database fails; the error then says the keys are still stored.
-// While a bot runs they are not removed: its position would be left without a stop.
+// A running bot can then do nothing on that exchange until they are saved again.
 func (m *ExchangeManager) DeleteExchange(provider string) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
-	if err := m.beginKeyChange(true); err != nil {
+	if err := m.beginKeyChange(provider, ""); err != nil {
 		return err
 	}
 	defer m.endKeyChange()
@@ -266,6 +279,9 @@ func (m *ExchangeManager) dropClients(provider string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if m.botRun && m.apiKeys[provider] != nil {
+		m.removedKeys[provider] = m.accountTagLocked(provider)
+	}
 	delete(m.apiKeys, provider)
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:

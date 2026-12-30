@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -94,7 +95,27 @@ func (o *Order) cumQuote() string {
 // here. A cancel can give the order another client order ID, after which a
 // lookup by the original one finds nothing and a partial fill would be lost.
 // It is not part of an adapter, because new API keys replace the adapter.
-var exchangeOrderIDs sync.Map // baseURL|symbol|client order ID -> int64
+// Entries are dropped after a day; the bots close an open order long before.
+var (
+	exchangeOrderIDs   sync.Map // baseURL|symbol|client order ID -> knownOrderID
+	exchangeOrderCount atomic.Int64
+)
+
+type knownOrderID struct {
+	id   int64
+	seen time.Time
+}
+
+const orderIDMaxAge = 24 * time.Hour
+
+func dropOldOrderIDs(now time.Time) {
+	exchangeOrderIDs.Range(func(key, value any) bool {
+		if now.Sub(value.(knownOrderID).seen) > orderIDMaxAge {
+			exchangeOrderIDs.Delete(key)
+		}
+		return true
+	})
+}
 
 func orderIDKey(baseURL, symbol, clientOrderID string) string {
 	return baseURL + "|" + symbol + "|" + clientOrderID
@@ -102,7 +123,10 @@ func orderIDKey(baseURL, symbol, clientOrderID string) string {
 
 func rememberOrderID(baseURL, symbol, clientOrderID string, order *Order) {
 	if order != nil && order.OrderID > 0 && clientOrderID != "" {
-		exchangeOrderIDs.Store(orderIDKey(baseURL, symbol, clientOrderID), order.OrderID)
+		exchangeOrderIDs.Store(orderIDKey(baseURL, symbol, clientOrderID), knownOrderID{order.OrderID, time.Now()})
+		if exchangeOrderCount.Add(1)%256 == 0 {
+			dropOldOrderIDs(time.Now())
+		}
 	}
 }
 
@@ -110,7 +134,7 @@ func rememberOrderID(baseURL, symbol, clientOrderID string, order *Order) {
 // known, else by client order ID.
 func orderQuery(baseURL, symbol, clientOrderID string) string {
 	if id, ok := exchangeOrderIDs.Load(orderIDKey(baseURL, symbol, clientOrderID)); ok {
-		return fmt.Sprintf("symbol=%s&orderId=%d", symbol, id)
+		return fmt.Sprintf("symbol=%s&orderId=%d", symbol, id.(knownOrderID).id)
 	}
 	return fmt.Sprintf("symbol=%s&origClientOrderId=%s", symbol, clientOrderID)
 }

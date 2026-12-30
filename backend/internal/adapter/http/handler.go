@@ -179,6 +179,7 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 		if v, ok := reqBody["investment"].(float64); ok {
 			params.Investment = v
 		}
+		params.OrdersChecked, _ = reqBody["ordersChecked"].(bool)
 		if v, ok := reqBody["botMode"].(string); ok {
 			params.BotMode = v
 		}
@@ -210,6 +211,10 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.botHandler.Start(r.Context(), params); err != nil {
+		if errors.Is(err, input.ErrOrdersLeft) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "orders_left"})
+			return
+		}
 		respondError(w, "Internal server error", err, http.StatusInternalServerError)
 		return
 	}

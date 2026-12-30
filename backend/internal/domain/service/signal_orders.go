@@ -164,7 +164,7 @@ func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrde
 	}
 	report, orderErr := ex.place(ctx, order.provider, order.clientOrderID, side, quantity, order.placePrice())
 	order.provider = report.provider
-	s.settleSubmission(symbol, order, orderErr != nil && exchange.IsOrderStateUnknown(orderErr))
+	s.settleSubmission(symbol, order, stillOpen(report, orderErr))
 	if orderErr != nil {
 		if exchange.IsOrderStateUnknown(orderErr) {
 			order.unknown = true
@@ -196,7 +196,10 @@ func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrde
 // reconcileSignalOrder looks a pending order up and applies the answer. It
 // never submits an order. final is false while the order is still pending.
 func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, ex gridExchange) (filledSide string, final bool) {
-	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
+	// The limit is for the lookup only: what it finds must still be booked.
+	lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
+	report, err := ex.lookup(lookupCtx, order.provider, order.clientOrderID, order.submittedAt)
+	cancel()
 	if err != nil {
 		logger.Warn("Signal order reconciliation failed", "symbol", symbol, "clientOrderId", order.clientOrderID, "error", err)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
@@ -208,9 +211,8 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 		})
 		return "", false
 	}
-	wasUnknown := order.unknown
 	filledSide, final = s.applySignalReport(ctx, book, symbol, order, report)
-	if wasUnknown && (final || !order.unknown) {
+	if final {
 		s.settleSubmission(symbol, order, false)
 	}
 	if !final && report.state == gridOrderOpen {

@@ -303,11 +303,24 @@ export default function TradingPage() {
         };
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/bot/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(requestBody),
-      });
+      const start = (body: Record<string, unknown>) =>
+        fetch(`${API_BASE_URL}/api/bot/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify(body),
+        });
+      let response = await start(requestBody);
+      if (response.status === 409) {
+        const data = await response.clone().json().catch(() => null);
+        if (
+          data?.code === 'orders_left' &&
+          window.confirm(
+            `${data.error}\n\nบอทหาผลของคำสั่งจากรอบก่อนไม่ได้ กดตกลงเมื่อเช็กในแอปของตลาดแล้วว่าไม่มีคำสั่งนี้ค้างอยู่`
+          )
+        ) {
+          response = await start({ ...requestBody, ordersChecked: true });
+        }
+      }
       if (response.ok) {
         success('✅ เปิดใช้งานบอทเทรดสำเร็จ! บอทกำลังเริ่มต้นระบบ...');
         setIsRunning(true);

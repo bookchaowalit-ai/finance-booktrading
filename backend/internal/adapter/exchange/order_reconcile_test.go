@@ -270,22 +270,24 @@ func TestKeysStayAsTheyAreWhileTheBotRuns(t *testing.T) {
 	if err := m.BeginBotRun(); err != nil {
 		t.Fatal(err)
 	}
-	if save() == nil || m.DeleteExchange("bitkub") == nil || m.apiKeys["bitkub"].APIKey != "old" {
-		t.Fatal("keys changed under a running bot")
-	}
-	m.StoppingBotRun()
-	if save() == nil {
-		t.Fatal("keys replaced while the bot may still cancel its orders")
+	if save() == nil || m.apiKeys["bitkub"].APIKey != "old" {
+		t.Fatal("keys replaced under a running bot")
 	}
 	if err := m.DeleteExchange("bitkub"); err != nil {
-		t.Fatal(err)
+		t.Fatal(err) // a leaked key must go at once
+	}
+	if save() == nil {
+		t.Fatal("another account's keys saved under a running bot")
+	}
+	if err := m.ConfigureExchange("bitkub", "old", "s", false); err != nil {
+		t.Fatal(err) // the same keys again
 	}
 	m.EndBotRun()
 	if err := save(); err != nil {
 		t.Fatal(err)
 	}
 	// And no run starts in the middle of a change.
-	if err := m.beginKeyChange(false); err != nil {
+	if err := m.beginKeyChange("bitkub", "x"); err != nil {
 		t.Fatal(err)
 	}
 	if m.BeginBotRun() == nil {
@@ -294,5 +296,17 @@ func TestKeysStayAsTheyAreWhileTheBotRuns(t *testing.T) {
 	m.endKeyChange()
 	if err := m.BeginBotRun(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOldOrderIDsAreDropped(t *testing.T) {
+	rememberOrderID("u", "OLD", "id-1", &Order{OrderID: 7})
+	dropOldOrderIDs(time.Now().Add(time.Hour))
+	if q := orderQuery("u", "OLD", "id-1"); q != "symbol=OLD&orderId=7" {
+		t.Fatal(q)
+	}
+	dropOldOrderIDs(time.Now().Add(25 * time.Hour))
+	if q := orderQuery("u", "OLD", "id-1"); q != "symbol=OLD&origClientOrderId=id-1" {
+		t.Fatal(q)
 	}
 }

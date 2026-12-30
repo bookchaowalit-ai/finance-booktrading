@@ -101,6 +101,8 @@ type gridPendingOrder struct {
 	// provider is the exchange the order went to; lookups and cancels go
 	// there even after a provider switch.
 	provider string
+	// account tags the keys it was sent with (memory only).
+	account string
 	// unknown is true while the exchange has never confirmed the order.
 	unknown bool
 	// missingSince is when lookups began to find nothing, zero while they do.
@@ -139,13 +141,15 @@ func (o *gridPendingOrder) note(report gridOrderReport) {
 // gone reports whether a lookup that finds nothing may be believed. An order
 // the exchange never confirmed was never placed once gridUnknownGrace has
 // passed. One it did confirm was there: it can leave the open orders before its
-// fill shows in the history, so it must be missing for that long.
+// fill shows in the history, so it must be missing for that long. So must a
+// SELL: taken as never placed, it is sent again, and one late answer after a
+// time without any must not sell twice.
 func (o *gridPendingOrder) gone(now time.Time) bool {
 	if o.missingSince.IsZero() {
 		o.missingSince = now
 	}
 	since := o.submittedAt
-	if !o.unknown {
+	if !o.unknown || o.side == "SELL" {
 		since = o.missingSince
 	}
 	return now.Sub(since) >= gridUnknownGrace
@@ -285,6 +289,15 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 	}, ex)
 }
 
+// stillOpen reports whether the outcome of a submission is not final: its
+// record stays until it is, so that a later run knows of it.
+func stillOpen(report gridOrderReport, err error) bool {
+	if err != nil {
+		return exchange.IsOrderStateUnknown(err)
+	}
+	return report.state == gridOrderOpen
+}
+
 // submitGridOrder records and submits one order and applies the answer. It
 // returns the side that was filled, or "".
 func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, book *gridBook, order *gridPendingOrder, ex gridExchange) string {
@@ -305,7 +318,7 @@ func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, b
 	}
 	report, orderErr := ex.place(ctx, order.provider, clientOrderID, side, quantity, order.placePrice())
 	order.provider = report.provider
-	s.settleSubmission(symbol, order, orderErr != nil && exchange.IsOrderStateUnknown(orderErr))
+	s.settleSubmission(symbol, order, stillOpen(report, orderErr))
 	if orderErr != nil {
 		if exchange.IsOrderStateUnknown(orderErr) {
 			// The exchange may have accepted it: never re-send blindly.
@@ -360,9 +373,8 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 		})
 		return ""
 	}
-	wasUnknown := order.unknown
 	filled := s.applyGridReport(grid, book, order, report)
-	if wasUnknown && (book.pending != order || !order.unknown) {
+	if book.pending != order {
 		s.settleSubmission(grid.symbol, order, false)
 	}
 	if book.pending == order && report.state == gridOrderOpen {

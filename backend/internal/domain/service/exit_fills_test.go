@@ -346,16 +346,17 @@ func TestStoppingCancelsTheOpenBuy(t *testing.T) {
 	ex.status["b"] = gridOrderReport{state: gridOrderOpen}
 	open := map[string]*gridPendingOrder{testGrid.symbol: buy}
 	svc.closeOrders(open)
-	if len(ex.cancels) != 1 || len(svc.leftOrders()) != 1 {
-		t.Fatalf("cancels=%v left=%v", ex.cancels, svc.leftOrders())
+	left := func() int { l, _ := svc.leftOrders(context.Background()); return len(l) }
+	if len(ex.cancels) != 1 || left() != 1 {
+		t.Fatalf("cancels=%v left=%d", ex.cancels, left())
 	}
-	if err := svc.Start(context.Background(), nil); err == nil {
-		t.Fatal("a new run started beside an order of the last one")
+	if err := svc.Start(context.Background(), nil); !errors.Is(err, input.ErrOrdersLeft) {
+		t.Fatalf("a new run started beside an order of the last one: %v", err)
 	}
 	ex.status["b"] = gridOrderReport{state: gridOrderDone}
 	svc.reconcileUnresolved()
-	if left := svc.leftOrders(); len(left) != 0 {
-		t.Fatalf("left = %v", left)
+	if left() != 0 {
+		t.Fatalf("left = %d", left())
 	}
 }
 
@@ -365,5 +366,40 @@ func TestBitkubHasNoGridExit(t *testing.T) {
 	svc.gridStep(context.Background(), testGrid, book, 50, ex)
 	if s := ex.sells(); len(s) != 0 || book.exiting != "" {
 		t.Fatalf("sells=%+v exiting=%q", s, book.exiting)
+	}
+}
+
+// After a restart only the stored record knows of the order.
+func TestStartKnowsTheOrderOfAnEarlierProcess(t *testing.T) {
+	repo := &unresolvedStoreRepo{}
+	first := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	book := newGridBook(testGrid)
+	fixedClock(book)
+	ex := newScriptedExchange()
+	ex.placeResp = gridOrderReport{state: gridOrderOpen}
+	first.gridStep(context.Background(), testGrid, book, 110, ex)
+	if len(repo.orders) != 1 {
+		t.Fatalf("records %v", repo.orders)
+	}
+	restarted := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	restarted.orderLookup = func(string) gridExchange { return &lookupStub{report: gridOrderReport{state: gridOrderOpen}} }
+	if err := restarted.Start(context.Background(), nil); !errors.Is(err, input.ErrOrdersLeft) {
+		t.Fatalf("start = %v", err)
+	}
+	if err := restarted.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL", OrdersChecked: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.orders) != 0 {
+		t.Fatalf("records %v", repo.orders)
+	}
+	_ = restarted.Stop(context.Background())
+}
+
+// One late "no such order" after a minute without answers is not proof.
+func TestALostExitIsNotSentAgainOnOneMiss(t *testing.T) {
+	now := time.Now()
+	sell := &gridPendingOrder{side: "SELL", unknown: true, submittedAt: now.Add(-2 * gridUnknownGrace)}
+	if sell.gone(now) || !sell.gone(now.Add(gridUnknownGrace)) {
+		t.Fatal("a sell must be missing for the whole grace")
 	}
 }

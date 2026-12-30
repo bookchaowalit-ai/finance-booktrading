@@ -37,8 +37,13 @@ import (
 // exitRetryDelay is the wait after an exit order that was refused.
 const exitRetryDelay = 10 * time.Second
 
-// autoLookupTimeout bounds one lookup of an open auto order.
-const autoLookupTimeout = 5 * time.Second
+// autoLookupTimeout bounds one lookup of an open auto order, latchedPriceTimeout
+// the price request of an exit that already triggered: it needs no price, and
+// must not wait for one.
+const (
+	autoLookupTimeout   = 5 * time.Second
+	latchedPriceTimeout = 2 * time.Second
+)
 
 // exitRuleTimeout bounds one read of the rule, so that a slow database does
 // not hold up the price check.
@@ -216,6 +221,16 @@ func fetchPriceOn(ctx context.Context, manager *exchange.ExchangeManager, client
 	return ticker.LastPrice, nil
 }
 
+// fetchPriceFor is fetchPriceOn that hardly waits when an exit is latched.
+func fetchPriceFor(ctx context.Context, latched bool, manager *exchange.ExchangeManager, client *bitkub.Client, provider, symbol string) (float64, error) {
+	if latched {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, latchedPriceTimeout)
+		defer cancel()
+	}
+	return fetchPriceOn(ctx, manager, client, provider, symbol)
+}
+
 // positionProvider is the exchange an auto position was bought on.
 func (s *BotServiceImpl) positionProvider(symbol string) string {
 	s.runningMu.RLock()
@@ -235,10 +250,7 @@ func (s *BotServiceImpl) reconcileAutoOrders(ctx context.Context, orders *signal
 			return
 		}
 		ex := s.liveExchange(ctx, symbol, manager, client)
-		// One slow exchange must not hold up the stops on another.
-		lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
-		_, final := s.reconcileSignalOrder(lookupCtx, orders, symbol, order, ex)
-		cancel()
+		_, final := s.reconcileSignalOrder(ctx, orders, symbol, order, ex)
 		if final || noExitRules(order.provider) {
 			continue
 		}
