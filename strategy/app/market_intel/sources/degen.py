@@ -616,5 +616,5 @@ class DegenSource(BaseSource):
                 }
                 for q in sorted(quotes, key=lambda x: abs(x.change_pct_24h or 0), reverse=True)[:5]
             ],
-            last_updated=datetime.utcnow(),
+            last_updated=datetime.now(UTC).replace(tzinfo=None),
         )

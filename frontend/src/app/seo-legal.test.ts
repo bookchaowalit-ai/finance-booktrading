@@ -12,15 +12,39 @@ function stripAiOptOut<T extends { rules?: unknown }>(result: T): T {
 
 
 // next/font only works inside a Next build; the metadata needs none of it.
-vi.mock('next/font/google', () => ({ Inter: () => ({ className: 'f', variable: 'v' }) }));
 vi.mock('next/font/local', () => ({ default: () => ({ className: 'f', variable: 'v' }) }));
 const { metadata } = await import('./[lang]/layout');
+const { metadata: rootMetadata } = await import('./layout');
+const { metadata: notFoundMetadata } = await import('./not-found');
+
+const NAME = 'TradeBot Pro';
 
 // Interface coverage (ADR-0015 §1.2, product): SEO basics and footer links to privacy and status.
 describe('SEO basics and legal links', () => {
   it('has Open Graph metadata', () => {
     expect(metadata.openGraph?.title).toBeTruthy();
     expect(metadata.openGraph?.description).toBeTruthy();
+  });
+
+  // BookFinance is a different product, so the tab and the share card must carry the name on the page.
+  it('uses the name shown on the page in the tab, description and share data, with no profit promise', () => {
+    const landing = readFileSync('src/app/[lang]/LandingPageClient.tsx', 'utf8');
+    expect(landing).toContain(`<span className="text-xl font-bold">${NAME}</span>`);
+
+    expect(metadata.title).toBe(NAME);
+    expect(rootMetadata.title).toBe(NAME);
+    expect(metadata.openGraph.siteName).toBe(NAME);
+    for (const text of [
+      metadata.description,
+      metadata.openGraph.title,
+      metadata.openGraph.description,
+      rootMetadata.description,
+      notFoundMetadata.title,
+    ]) {
+      expect(text).toContain(NAME);
+      expect(text).not.toMatch(/BookFinance/i);
+      expect(text).not.toMatch(/profit|guarantee|earn|returns|passive income|กำไร|การันตี|รับประกัน|ผลตอบแทน/i);
+    }
   });
 
   it('robots.txt points at a sitemap of both locales and keeps the dashboard out', () => {

@@ -2,7 +2,7 @@
  * Locale Layout - Dynamic [lang] route
  */
 import { notFound } from 'next/navigation';
-import { fontClassName } from '@/lib/fonts';
+import { fontClassName, inter, preloadFonts } from '@/lib/fonts';
 import '../globals.css';
 
 const supportedLocales = ['en', 'th'];
@@ -12,14 +12,14 @@ export function generateStaticParams() {
 }
 
 export const metadata = {
-  title: 'BookFinance',
-  description: 'Rule-based, paper-first crypto trading bots',
+  title: 'TradeBot Pro',
+  description: 'TradeBot Pro: rule-based, paper-first crypto trading bots',
   metadataBase: new URL('https://booktrading.bookchaowalit.com'),
   openGraph: {
     type: 'website',
-    siteName: 'BookFinance',
-    title: 'BookFinance — rule-based, paper-first crypto trading bots',
-    description: 'Rule-based trading bots that run on paper first, with kill switches before any real execution.',
+    siteName: 'TradeBot Pro',
+    title: 'TradeBot Pro — rule-based, paper-first crypto trading bots',
+    description: 'TradeBot Pro has rule-based trading bots that run on paper first, with kill switches before any real execution.',
   },
 };
 
@@ -32,6 +32,7 @@ export default async function LocaleLayout({
   children,
   params,
 }: LocaleLayoutProps) {
+  preloadFonts(inter);
   const { lang } = await params;
 
   if (!supportedLocales.includes(lang)) {

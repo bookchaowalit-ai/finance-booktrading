@@ -4,8 +4,8 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'BookFinance',
-  description: 'Rule-based, paper-first crypto trading bots',
+  title: 'TradeBot Pro',
+  description: 'TradeBot Pro: rule-based, paper-first crypto trading bots',
 };
 
 export default function RootLayout({
