@@ -21,6 +21,30 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
 `docker-compose.prod.yml` adds Caddy on 80/443 and serves the frontend on
 `127.0.0.1:3000`; container names there are `bookfinance-<service>`.
 
+## Real money: three rules for the production host
+
+1. **Before any stop, restart, deploy or rollback, do all of §Emergency stop**,
+   whatever the flags say. `BINANCE_TH_USE_TESTNET` covers `strategy` only; the
+   Go grid in `backend` trades with its own keys and does not read it. A kill
+   lives in memory: a new container starts with real grid switched on again.
+2. **Every start uses the safe override**, so `strategy` always comes back
+   unable to place real orders. Make it once, next to the compose file (it is
+   not tracked):
+   ```bash
+   printf 'services:\n  strategy:\n    environment:\n      BINANCE_TH_USE_TESTNET: "true"\n' > docker-compose.safe.yml
+   PC="docker compose -f docker-compose.prod.yml -f docker-compose.safe.yml"
+   ```
+   `$PC` below means these two files. Add your own override files (for example
+   for `POLY_DRY_RUN`) between them, never after the safe one.
+   Do not use `./deploy.sh production`: it starts without the safe override.
+3. **Safety mode stops new orders, not cancels.** `strategy` still reads the open
+   orders of its symbols and cancels those older than 4 hours or too far from the
+   price, also ones placed by hand. An order you want to keep on those symbols
+   needs `strategy` stopped, or its Binance TH key taken out first.
+
+Going back to real money is a step of its own, only with the owner's approval and
+the gates in `docs/READINESS_CHECKLIST.md`.
+
 ## Configure (names only)
 
 Copy `.env.example` to `.env` and fill values from the private secrets store
@@ -78,14 +102,10 @@ recreate it, and check what the bot sees:
 # local
 docker compose up -d strategy
 docker compose exec strategy env | grep '^POLY_'
-# production: always with the production file. The local one passes
-# BINANCE_TH_USE_TESTNET from .env into the same containers.
-docker compose -f docker-compose.prod.yml up -d strategy
-docker compose -f docker-compose.prod.yml exec strategy env | grep '^POLY_'
+# production: §Emergency stop first (this recreates the container), then
+$PC up -d strategy
+$PC exec strategy env | grep '^POLY_'
 ```
-
-On production finish §Emergency stop first if real grid may be trading: this
-recreates the container.
 
 ## Start (docker compose up)
 
@@ -94,25 +114,26 @@ recreates the container.
 docker compose up -d --build
 docker compose ps            # all services "running"; backend/strategy "healthy"
 
-# production host: if real grid may be trading, first finish §Emergency stop
-# (step 1 must show contained: true). Only then:
-./deploy.sh production       # pre-flight, git pull, compose down (deploy.sh:80), up, health wait
-# or by hand (recreates the containers; the same rule applies)
-docker compose -f docker-compose.prod.yml up -d --build
+# production host: §Emergency stop first, then §Backup, then
+git pull --ff-only origin main
+$PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
+  && $PC up -d --build || echo "STOPPED: flag not true, or start failed"
+$PC exec -T strategy printenv BINANCE_TH_USE_TESTNET    # must print: true
 ```
 
 Stop without losing data: `docker compose down` (named volumes `postgres_data`
 and `redis_data` are kept). Never add `-v` unless the data is backed up and
 meant to go. Stopping or recreating a container does **not** cancel its open
 orders (`strategy/infrastructure/api/app.py:511` cancels the grid task only;
-`backend/cmd/main.go:608-629` stops no bot). If real grid may be trading, run
-§Emergency stop first.
+`backend/cmd/main.go:608-629` stops no bot): on production run §Emergency stop
+first.
 
 Logs: `docker compose logs -f <service>`.
 
 All `docker compose` commands below use the local file. On the production
-host add `-f docker-compose.prod.yml` to every one of them (stop, exec, ps,
-logs); without it compose targets the local stack, not production.
+host write `$PC` instead of `docker compose` in every one of them (stop, exec,
+ps, logs); without the production file compose uses the local settings on the
+same containers.
 
 ## Health check
 
@@ -146,13 +167,14 @@ The strategy API does not start the Polymarket paper bot (the start call in
 `strategy/infrastructure/api/app.py` is commented out), and there is no
 supported start command in this deployment yet. Setting `POLY_DRY_RUN=true`
 alone runs nothing. Do not start counting a 2-4 week dry run until the paper
-bot is shown running (e.g. `/api/poly-paper/performance` shows new would-trade
-entries day to day).
+bot is shown running: new would-trade lines day to day in
+`docker compose logs strategy` (the counter in `/api/poly-paper/performance`
+stops at 200 and starts again with the process).
 
 ## Emergency stop
 
-If real grid (mainnet) may be trading, kill it **before** stopping any
-container. Stopping a container does not cancel open orders.
+Kill **before** stopping any container. Stopping a container does not cancel
+open orders.
 
 1. `POST /strategy-api/api/real-grid/kill` (admin). The kill endpoint lives in
    `strategy`; it also stops the Go grid loop and cancels open orders.
@@ -171,12 +193,12 @@ container. Stopping a container does not cancel open orders.
    Each call gives up after 10 seconds; send the stop even when the status
    does not come. Only `200` (loop stopped) or `409` (no loop running) counts as stopped.
    After any other answer the loop may still place orders: stop the container
-   (`docker compose stop backend`, on production with
-   `-f docker-compose.prod.yml`) before step 4.
+   (`docker compose stop backend`, on production `$PC stop backend`) before
+   step 4.
 3. Then stop the strategy service:
    ```bash
-   docker compose stop strategy                                # local
-   docker compose -f docker-compose.prod.yml stop strategy     # production
+   docker compose stop strategy     # local
+   $PC stop strategy                # production
    ```
 4. If step 1 did not show `contained: true`, or step 2 was used: the repo has
    no command to list or cancel orders. Use the app or website of every
@@ -249,6 +271,8 @@ makes a failed `pg_dump` fail the whole command.
 umask 077                      # the dump holds money records: only you may read it
 set -o pipefail -o noclobber   # never overwrite an existing backup file
 D=$(date +%F-%H%M%S)
+docker exec bookfinance-postgres sh -c 'psql -At -U "$POSTGRES_USER" "$POSTGRES_DB" \
+  -c "SELECT extversion FROM pg_extension WHERE extname = '"'timescaledb'"'"' > db_$D.timescaledb
 docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
   | gzip > db_$D.sql.gz && gunzip -t db_$D.sql.gz && echo "db backup ok"
 
@@ -273,18 +297,17 @@ Keep a file as a backup only when its command printed `ok`.
 
 All commands here are for production (`-f docker-compose.prod.yml`).
 
-1. Safety first. If real grid may be trading, run the kill from
-   §Emergency stop and wait for `contained: true`. If the bad deploy broke
-   `strategy` and that answer cannot come, finish §Emergency stop steps 2 to 4
-   instead: both loops stopped, no open bot order left on any exchange, and
-   that written in `docs/EVIDENCE_LOG.md`. Leave the paper kill switch active.
+1. Safety first: run the kill from §Emergency stop. When `contained: true` does
+   not come, for whatever reason, finish §Emergency stop steps 2 to 4: both loops
+   stopped, no open bot order left on any exchange, and that written in
+   `docs/EVIDENCE_LOG.md`. Leave the paper kill switch active.
    Older code reads an unset `BINANCE_TH_USE_TESTNET` as mainnet
    (before commit `0df5ec4` the default was `false`, see
    `strategy/app/real_grid_bot.py`), and the prod compose does not pass the
    variable. So step 4 sets it explicitly before any container starts.
 2. Stop the services that write data:
    ```bash
-   docker compose -f docker-compose.prod.yml stop backend strategy frontend
+   $PC stop backend strategy frontend
    ```
 3. Database, only if the bad deploy ran a migration. Do this step **before**
    step 4, while the newer checkout (with its `.down.sql` files) is still in
@@ -334,9 +357,10 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    ```bash
    umask 077
    set -o pipefail -o noclobber
+   V=$(cat db_<before-deploy>.timescaledb)   # the version the backup was made with
    gunzip -c db_<before-deploy>.sql.gz > restore_<before-deploy>.sql && echo "backup file ok" \
    && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
-   && docker exec bookfinance-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -c "CREATE EXTENSION IF NOT EXISTS timescaledb;" -c "SELECT timescaledb_pre_restore();"' \
+   && docker exec -e V="$V" bookfinance-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -c "CREATE EXTENSION timescaledb VERSION '"'\$V'"';" -c "SELECT timescaledb_pre_restore();"' \
    && docker exec -i bookfinance-postgres \
      sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -f -' \
      < restore_<before-deploy>.sql \
@@ -365,38 +389,24 @@ All commands here are for production (`-f docker-compose.prod.yml`).
        -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"${POSTGRES_DB}_bad_$(date +%Y%m%d)\"" \
        -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""'
    ```
-4. Check out the last good commit or tag. Before any container starts, put
-   `BINANCE_TH_USE_TESTNET=true` in the `strategy` service `environment:` of an
-   override file `<override-file>` (not in the tracked compose file). `true` is
-   safe for old and new code; unset is not safe for old code. The commands
-   check what compose will really give `strategy` (without printing other
-   values) and start nothing when the flag is not there:
+4. Check out the last good commit or tag and start it with the safe override
+   (rule 2 at the top). `true` is safe for old and new code; unset is not safe for
+   old code. Nothing starts when the flag is not there:
    ```bash
    git fetch --tags && git checkout <previous-tag-or-commit> \
-   && docker compose -f docker-compose.prod.yml -f <override-file> config strategy \
-     | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
-   && docker compose -f docker-compose.prod.yml -f <override-file> up -d --build \
+   && $PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
+   && $PC up -d --build \
    || echo "STOPPED: checkout failed, flag not true, or start failed"
    ```
-   Use the same `-f` list for every later compose command, or `up` will
-   recreate `strategy` without the flag.
-   Do not run `./deploy.sh` for this step: it pulls `main` again and runs
-   `down` without the override.
-5. Right after the restart, read the flag itself. Do not use the §Configure
-   check here: it calls an unset flag safety mode, and older code trades real
-   money when the flag is unset.
+5. Right after the restart, read the flag in the running container:
    ```bash
-   docker compose -f docker-compose.prod.yml -f <override-file> exec -T strategy printenv BINANCE_TH_USE_TESTNET
+   $PC exec -T strategy printenv BINANCE_TH_USE_TESTNET
    ```
-   Only when this prints exactly `true` is the bot in safety mode: then do
-   **not** call the kill: it cancels every open order on its symbols, also
-   ones placed by hand. When it prints anything else or nothing, kill real grid again and
-   confirm `contained: true` (the on/off switch lives in memory, and a new
-   `strategy` container starts with it on). An answer without the field
-   `contained` (older releases answer only `status: killed`) confirms
-   nothing: do §Emergency stop steps 2 to 4.
-6. Run the health checks and `monitor.py` above with
-   `-f docker-compose.prod.yml -f <override-file>`; record the rollback in `docs/EVIDENCE_LOG.md`.
+   It must print exactly `true`. Anything else, or nothing: do all of §Emergency
+   stop again. An answer to the kill without the field `contained` (older releases
+   answer only `status: killed`) confirms nothing: do its steps 2 to 4.
+6. Run the health checks and `monitor.py` above with `$PC`; record the rollback in
+   `docs/EVIDENCE_LOG.md`.
 
 ## Re-key DEX wallets (one time, owner-approved)
 
