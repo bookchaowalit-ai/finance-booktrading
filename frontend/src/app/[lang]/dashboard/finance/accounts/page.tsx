@@ -141,7 +141,7 @@ export default function AccountsPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this account?')) return;
+    if (!confirm('Delete this account? All of its transaction history is permanently deleted too.')) return;
     try {
       await financeApi.deleteAccount(id);
       success('Account deleted');

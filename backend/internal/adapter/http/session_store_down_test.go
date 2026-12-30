@@ -30,6 +30,10 @@ func TestNoSessionIsHandedOutWhenItCannotBeStored(t *testing.T) {
 			t.Errorf("%s handed out a token: %s", name, w)
 		}
 	}
+	// The browser tells this apart from an offline server by the code.
+	if !strings.Contains(register.Body.String(), `"code":"account_created"`) {
+		t.Errorf("register does not say the account exists: %s", register.Body)
+	}
 	if register.Code != http.StatusServiceUnavailable || login.Code != http.StatusServiceUnavailable {
 		t.Errorf("got %d and %d, want 503", register.Code, login.Code)
 	}

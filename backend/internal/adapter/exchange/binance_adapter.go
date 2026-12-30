@@ -511,6 +511,8 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 		Status:    status,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
+
+		ExchangeOrderID: binanceResp.OrderID,
 	}
 
 	logger.Info("REAL order placed on Binance",
@@ -543,6 +545,20 @@ func (b *BinanceOrderExecutor) GetOrderByClientID(ctx context.Context, symbol, c
 	}
 	req, err := signedGet(ctx, b.baseURL, b.orderEndpoint(), b.apiKey,
 		fmt.Sprintf("symbol=%s&origClientOrderId=%s", symbol, clientOrderID), b.generateSignature)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create request: %w", err)
+	}
+	return classifyLookupResponse(b.httpClient.Do(req))
+}
+
+// GetOrderByID returns one order by the exchange's order number, with the
+// status and executed quantity as Binance wrote them.
+func (b *BinanceOrderExecutor) GetOrderByID(ctx context.Context, symbol string, orderID int64) (*Order, error) {
+	if b.apiKey == "" || b.apiSecret == "" {
+		return nil, fmt.Errorf("Binance API credentials not configured")
+	}
+	req, err := signedGet(ctx, b.baseURL, b.orderEndpoint(), b.apiKey,
+		fmt.Sprintf("symbol=%s&orderId=%d", url.QueryEscape(symbol), orderID), b.generateSignature)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}

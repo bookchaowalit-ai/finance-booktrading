@@ -588,7 +588,12 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	if err := h.sessions.SetSession(r.Context(), token, newUser.ID, sessionTTL); err != nil {
 		logger.Error("Failed to set session", "error", err)
-		http.Error(w, "The account was created, but sign-in is not available right now", http.StatusServiceUnavailable)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"error": "The account was created, but sign-in is not available right now. Please sign in later.",
+			"code":  "account_created",
+		})
 		return
 	}
 

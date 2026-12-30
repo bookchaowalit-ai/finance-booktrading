@@ -1977,7 +1977,7 @@ class RealGridBot:
             # goes once a final status is booked (or the order is untracked).
 
             # ── Detect fills: orders that disappeared from exchange = FILLED ──
-            # (This runs BEFORE _cancel_stale_orders, so missing orders were filled, not cancelled)
+            # Only a FILLED answer from the exchange books a missing order as filled.
 
             # Detect filled BUYs
             filled_buy_prices = []
@@ -1997,14 +1997,12 @@ class RealGridBot:
                     await self._book_cancelled_buy(cfg.symbol, state, buy_price, oid)
                     continue
                 if verdict == "unknown":
-                    if (cfg.symbol, oid) in self._unresolved_cancels or oid in self._uncertain(cfg.symbol):
-                        # A kill cancelled it and awaits its real outcome: no
-                        # assumed fill, keep it tracked for the retry.
-                        continue
+                    # Never booked as a fill: it stays tracked until the exchange says.
                     logger.warning(
-                        "[RealGrid %s] Could not verify BUY @ %d (order %s) — assuming filled (legacy behavior)",
+                        "[RealGrid %s] Could not verify BUY @ %d (order %s) — kept, will ask again",
                         cfg.symbol, buy_price, oid,
                     )
+                    continue
                 # Book the fill through the shared ledger, added to any lot
                 # already open at this price (e.g. a cancelled partial BUY).
                 order_qty = state.current_order_size if state.current_order_size > 0 else cfg.order_size
@@ -2078,9 +2076,10 @@ class RealGridBot:
                     continue
                 if verdict == "unknown":
                     logger.warning(
-                        "[RealGrid %s] Could not verify SELL @ %d (order %s) — assuming filled (legacy behavior)",
+                        "[RealGrid %s] Could not verify SELL @ %d (order %s) — kept, will ask again",
                         cfg.symbol, sell_price, oid,
                     )
+                    continue
 
                 # Book the sell against the lots it sold, sized by what it
                 # actually executed (a smaller fill shrinks its lot).

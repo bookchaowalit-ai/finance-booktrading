@@ -480,7 +480,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/savings-goal`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(toSnake(data)),
+      body: JSON.stringify(data), // this handler reads camelCase
     });
     return handleResponse<{ monthsToGoal: number; yearsToGoal: number }>(response);
   },
@@ -492,7 +492,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/roi`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(toSnake(data)),
+      body: JSON.stringify(data), // this handler reads camelCase
     });
     return handleResponse<{ roi: number }>(response);
   },
@@ -504,7 +504,7 @@ export const financeApi = {
     const response = await fetch(`${API_BASE_URL}/api/finance/calculators/asset-allocation`, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(toSnake(data)),
+      body: JSON.stringify(data), // this handler reads camelCase
     });
     return handleResponse<AssetAllocationResult>(response);
   },

@@ -64,6 +64,28 @@ describe('finance pages keep what is entered on the server', () => {
     expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ title: 'Today', mood: 'neutral' });
   });
 
+  it('says that deleting an account deletes its transactions', async () => {
+    respond = () => answer([{ id: 'a1', name: 'Main', type: 'cash', balance: 1 }]);
+    const ask = vi.fn((_message?: string) => false);
+    vi.stubGlobal('confirm', ask);
+    render(<AccountsPage />);
+    const card = (await screen.findByText('Main')).closest('.pl-3')!;
+    const buttons = card.querySelectorAll('button');
+    fireEvent.click(buttons[buttons.length - 1]);
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining('transaction history'));
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('sends the calculator fields as their handlers read them', async () => {
+    const savings = { targetAmount: 1, currentAmount: 0, monthlyContribution: 1, annualRate: 2 };
+    const roi = { initialInvestment: 1, finalValue: 2 };
+    const allocation = { age: 30, riskTolerance: 'low' as const };
+    await financeApi.calculateSavingsGoal(savings);
+    await financeApi.calculateROI(roi);
+    await financeApi.calculateAssetAllocation(allocation);
+    expect(calls.map((c) => c.body)).toEqual([savings, roi, allocation]);
+  });
+
   it('turns the field names both ways', async () => {
     respond = () => answer({ net_worth: 5, spending_by_category: [{ category_name: 'Food' }] });
     expect(await financeApi.getDashboard()).toEqual({ netWorth: 5, spendingByCategory: [{ categoryName: 'Food' }] });
