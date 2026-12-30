@@ -98,7 +98,7 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 	}
 	dust := 0.0
 	if side == "SELL" && position > 0 {
-		quantity, dust = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice)
+		quantity, dust = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
 		if quantity <= 0 {
 			s.reportNothingSellable(symbol, "SELL signal", position)
 			return false

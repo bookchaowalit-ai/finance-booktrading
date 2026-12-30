@@ -3,10 +3,12 @@ package exchange
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -86,6 +88,10 @@ func orderTrades(ctx context.Context, client *http.Client, baseURL, path, apiKey
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err // without the signed URL: the caller logs it
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()

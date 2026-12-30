@@ -48,7 +48,7 @@ func (e *exitExchange) place(ctx context.Context, provider, id, side string, qua
 	return report, nil
 }
 
-func (e *exitExchange) sellable(ctx context.Context, provider string, quantity, price float64) (float64, float64, error) {
+func (e *exitExchange) sellable(ctx context.Context, provider string, quantity float64, market bool) (float64, float64, error) {
 	if e.sizeErr != nil {
 		return 0, 0, e.sizeErr
 	}

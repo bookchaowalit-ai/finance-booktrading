@@ -38,23 +38,27 @@ func TestSellableQuantityFollowsTheMarketLotSize(t *testing.T) {
 		if r.URL.Path == "/api/v1/exchangeInfo" {
 			w.Write([]byte(`{"symbols":[{"symbol":"BTCTHB","baseAsset":"BTC","filters":[
 				{"filterType":"LOT_SIZE","minQty":"0.01","maxQty":"9000","stepSize":"0.01"},
-				{"filterType":"MARKET_LOT_SIZE","minQty":"0.1","maxQty":"50","stepSize":"0.1"},
-				{"filterType":"NOTIONAL","minNotional":"100","applyMinToMarket":true}]}]}`))
+				{"filterType":"MARKET_LOT_SIZE","minQty":"0.1","maxQty":"50","stepSize":"0.1"}]}]}`))
 			return
 		}
 		w.Write([]byte(`{"balances":[{"asset":"BTC","free":"1000","locked":"0"}]}`))
 	})
 	m := &ExchangeManager{binanceTHAdapter: a}
-	cases := []struct{ quantity, price, want, smallest float64 }{
-		{120, 1000, 50, 0.1},
-		{1.29, 1000, 1.2, 0.1},
-		{0.09, 1000, 0, 0.1},
-		{2, 200, 2, 0.5}, // less than 100 THB is refused
+	cases := []struct {
+		quantity       float64
+		market         bool
+		want, smallest float64
+	}{
+		{120, true, 50, 0.1},
+		{1.29, true, 1.2, 0.1},
+		{0.09, true, 0, 0.1},
+		{120, false, 120, 0.01}, // a limit order only has to pass LOT_SIZE
+		{1.29, false, 1.29, 0.01},
 	}
 	for _, c := range cases {
-		qty, smallest, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "BTCTHB", c.quantity, c.price)
+		qty, smallest, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "BTCTHB", c.quantity, c.market)
 		if err != nil || qty != c.want || smallest != c.smallest {
-			t.Errorf("%v at %v: qty=%v smallest=%v err=%v; want %v, %v", c.quantity, c.price, qty, smallest, err, c.want, c.smallest)
+			t.Errorf("%v market=%v: qty=%v smallest=%v err=%v; want %v, %v", c.quantity, c.market, qty, smallest, err, c.want, c.smallest)
 		}
 	}
 	if got := commonStep(0.02, 0.05); got != 0.1 {
@@ -65,20 +69,32 @@ func TestSellableQuantityFollowsTheMarketLotSize(t *testing.T) {
 	}
 }
 
-func TestSellableQuantityOnBitkubReadsTheV3Wallet(t *testing.T) {
+func TestSellableQuantityOnBitkubReadsTheV4Balances(t *testing.T) {
+	var data string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v3/market/wallet" {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v4/wallet/balances" {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
-		w.Write([]byte(`{"error":0,"result":{"THB":188379.27,"BTC":0.4}}`))
+		w.Write([]byte(`{"code":"0","message":"success","data":` + data + `}`))
 	}))
 	defer srv.Close()
 	c := bitkub.NewClient("dummy-key", "dummy-secret", false)
 	c.BaseURL = srv.URL
 	m := &ExchangeManager{bitkubClient: c}
-	qty, smallest, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 0.5, 1000)
-	if err != nil || qty != 0.4 || smallest != 0.01 {
-		t.Fatalf("qty=%v smallest=%v err=%v", qty, smallest, err)
+	for _, data = range []string{
+		`[{"symbol":"THB","available":"900"},{"symbol":"BTC","available":"0.4","reserved":"1"}]`,
+		`{"items":[{"symbol":"BTC","available":0.4}]}`,
+		`{"BTC":{"available":0.4,"reserved":1}}`,
+	} {
+		qty, smallest, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 0.5, true)
+		if err != nil || qty != 0.4 || smallest != bitkubStep {
+			t.Errorf("%s: qty=%v smallest=%v err=%v", data, qty, smallest, err)
+		}
+	}
+	for _, data = range []string{`[]`, `{"BTC":0.4}`, `[{"symbol":"BTC"}]`} {
+		if _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 0.5, true); err == nil {
+			t.Errorf("%s: an answer without the balance must be an error, not zero", data)
+		}
 	}
 }
 
@@ -125,15 +141,15 @@ func TestSellableQuantityOnBinanceTH(t *testing.T) {
 	m := &ExchangeManager{binanceTHAdapter: a}
 	ctx := context.Background()
 
-	qty, step, err := m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, 100)
+	qty, step, err := m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, true)
 	if err != nil || qty != 0.00999 || step != 0.00001 {
 		t.Fatalf("after the fee: qty=%v step=%v err=%v", qty, step, err)
 	}
 	free = "5"
-	if qty, _, _ = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, 100); qty != 0.01 {
+	if qty, _, _ = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "BTCTHB", 0.01, true); qty != 0.01 {
 		t.Fatalf("the owner's other coins must not be sold: qty=%v", qty)
 	}
-	if _, _, err = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "ETHTHB", 1, 100); err == nil {
+	if _, _, err = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "ETHTHB", 1, true); err == nil {
 		t.Fatal("a symbol without a lot size must be an error")
 	}
 }

@@ -14,31 +14,27 @@ import (
 	"trading-bot-system/backend/internal/config"
 )
 
-// bitkubStep and bitkubMinOrderTHB are Bitkub's amount precision and smallest
-// order.
-const (
-	bitkubStep        = 1e-8
-	bitkubMinOrderTHB = 10
-)
+// bitkubStep is Bitkub's amount precision.
+const bitkubStep = 1e-8
 
-// sellRules is what an exchange accepts as the quantity of a market sell.
-// Zero means no limit.
+// sellRules is what an exchange accepts as the quantity of a sell. Zero means
+// no limit.
 type sellRules struct {
-	base        string
-	step        float64
-	minQty      float64
-	maxQty      float64
-	minNotional float64
+	base   string
+	step   float64
+	minQty float64
+	maxQty float64
 }
 
-// SellableQuantity returns how much of a position of quantity can be sold at
-// market on provider right now, and the smallest quantity the exchange accepts
-// at price: a rest below it cannot be sold.
+// SellableQuantity returns how much of a position of quantity can be sold on
+// provider right now, by a market or a limit order, and the smallest quantity
+// the exchange accepts: a rest below it can never be sold. A minimum order
+// value is not part of it, because that changes with the price.
 //
 // It is never more than quantity. It can be less: part of the coins can be
 // locked in another order, an order has a maximum size, and quantities have to
 // be a multiple of the lot step.
-func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity, price float64) (sellable, smallest float64, err error) {
+func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest float64, err error) {
 	m.mu.RLock()
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
@@ -53,7 +49,7 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 		if executor == nil {
 			return 0, 0, fmt.Errorf("Binance order executor not initialized")
 		}
-		if rules, err = fetchSellRules(ctx, executor.httpClient, executor.baseURL+executor.apiRoot()+"/exchangeInfo", symbol); err != nil {
+		if rules, err = fetchSellRules(ctx, executor.httpClient, executor.baseURL+executor.apiRoot()+"/exchangeInfo", symbol, market); err != nil {
 			return 0, 0, err
 		}
 		balances, err = m.getBinanceBalances(ctx)
@@ -61,7 +57,7 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 		if thAdapter == nil {
 			return 0, 0, fmt.Errorf("Binance TH adapter not initialized")
 		}
-		if rules, err = fetchSellRules(ctx, thAdapter.httpClient, thAdapter.baseURL+"/api/v1/exchangeInfo", symbol); err != nil {
+		if rules, err = fetchSellRules(ctx, thAdapter.httpClient, thAdapter.baseURL+"/api/v1/exchangeInfo", symbol, market); err != nil {
 			return 0, 0, err
 		}
 		balances, err = thAdapter.GetBalances(ctx)
@@ -69,8 +65,8 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 		if bk == nil {
 			return 0, 0, fmt.Errorf("Bitkub client not initialized")
 		}
-		rules = sellRules{base: bitkubBase(symbol), step: bitkubStep, minNotional: bitkubMinOrderTHB}
-		free, err = bk.AvailableV3(ctx, rules.base)
+		rules = sellRules{base: bitkubBase(symbol), step: bitkubStep}
+		free, err = bk.AvailableBalance(ctx, rules.base)
 	default:
 		return 0, 0, fmt.Errorf("unsupported exchange: %s", provider)
 	}
@@ -83,25 +79,19 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 		}
 	}
 
-	sellable, smallest = rules.fit(math.Min(quantity, free), price)
-	return sellable, smallest, nil
+	return rules.fit(math.Min(quantity, free)), math.Max(rules.step, rules.minQty), nil
 }
 
-// fit returns the largest quantity up to quantity that the rules allow, and
-// the smallest one they allow at price.
-func (r sellRules) fit(quantity, price float64) (sellable, smallest float64) {
-	smallest = math.Max(r.step, r.minQty)
-	if price > 0 {
-		smallest = math.Max(smallest, r.minNotional/price)
-	}
+// fit returns the largest quantity up to quantity that the rules allow.
+func (r sellRules) fit(quantity float64) float64 {
 	if r.maxQty > 0 {
 		quantity = math.Min(quantity, r.maxQty)
 	}
-	sellable = floorToStep(quantity, r.step)
+	sellable := floorToStep(quantity, r.step)
 	if sellable < r.minQty {
-		sellable = 0
+		return 0
 	}
-	return sellable, smallest
+	return sellable
 }
 
 // bitkubBase is the coin of a Bitkub symbol ("BTC_THB", "THB_BTC", "BTCTHB").
@@ -144,9 +134,10 @@ func commonStep(a, b float64) float64 {
 	return float64(x/g*y) / 1e8
 }
 
-// fetchSellRules reads a symbol's coin and the filters a market sell has to
-// pass from a Binance-style exchangeInfo endpoint (public, no key).
-func fetchSellRules(ctx context.Context, client *http.Client, endpoint, symbol string) (sellRules, error) {
+// fetchSellRules reads a symbol's coin and the lot filters a sell has to pass
+// from a Binance-style exchangeInfo endpoint (public, no key).
+// MARKET_LOT_SIZE applies to market orders only.
+func fetchSellRules(ctx context.Context, client *http.Client, endpoint, symbol string, market bool) (sellRules, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?symbol="+url.QueryEscape(symbol), nil)
 	if err != nil {
 		return sellRules{}, err
@@ -168,13 +159,10 @@ func fetchSellRules(ctx context.Context, client *http.Client, endpoint, symbol s
 			Symbol    string `json:"symbol"`
 			BaseAsset string `json:"baseAsset"`
 			Filters   []struct {
-				FilterType       string `json:"filterType"`
-				StepSize         string `json:"stepSize"`
-				MinQty           string `json:"minQty"`
-				MaxQty           string `json:"maxQty"`
-				MinNotional      string `json:"minNotional"`
-				ApplyToMarket    bool   `json:"applyToMarket"`
-				ApplyMinToMarket bool   `json:"applyMinToMarket"`
+				FilterType string `json:"filterType"`
+				StepSize   string `json:"stepSize"`
+				MinQty     string `json:"minQty"`
+				MaxQty     string `json:"maxQty"`
 			} `json:"filters"`
 		} `json:"symbols"`
 	}
@@ -188,21 +176,17 @@ func fetchSellRules(ctx context.Context, client *http.Client, endpoint, symbol s
 		rules := sellRules{base: s.BaseAsset}
 		hasLot := false
 		for _, f := range s.Filters {
-			switch f.FilterType {
-			case "LOT_SIZE", "MARKET_LOT_SIZE":
-				step, maxQty := decimal(f.StepSize), decimal(f.MaxQty)
-				if f.FilterType == "LOT_SIZE" && step > 0 {
-					hasLot = true
-				}
-				rules.step = commonStep(rules.step, step)
-				rules.minQty = math.Max(rules.minQty, decimal(f.MinQty))
-				if maxQty > 0 && (rules.maxQty == 0 || maxQty < rules.maxQty) {
-					rules.maxQty = maxQty
-				}
-			case "MIN_NOTIONAL", "NOTIONAL":
-				if f.ApplyToMarket || f.ApplyMinToMarket {
-					rules.minNotional = math.Max(rules.minNotional, decimal(f.MinNotional))
-				}
+			if f.FilterType != "LOT_SIZE" && (f.FilterType != "MARKET_LOT_SIZE" || !market) {
+				continue
+			}
+			step, maxQty := decimal(f.StepSize), decimal(f.MaxQty)
+			if f.FilterType == "LOT_SIZE" && step > 0 {
+				hasLot = true
+			}
+			rules.step = commonStep(rules.step, step)
+			rules.minQty = math.Max(rules.minQty, decimal(f.MinQty))
+			if maxQty > 0 && (rules.maxQty == 0 || maxQty < rules.maxQty) {
+				rules.maxQty = maxQty
 			}
 		}
 		if hasLot && rules.base != "" {

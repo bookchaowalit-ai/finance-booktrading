@@ -65,29 +65,30 @@ func (s *BotServiceImpl) loadExitRule(ctx context.Context, symbol string) (model
 
 // exitSizer is implemented by exchanges that know how much can be sold now.
 type exitSizer interface {
-	// smallest is the least the exchange sells at price (0 = not known).
-	sellable(ctx context.Context, provider string, quantity, price float64) (qty, smallest float64, err error)
+	// market tells a market from a limit order; smallest is the least the
+	// exchange sells (0 = not known).
+	sellable(ctx context.Context, provider string, quantity float64, market bool) (qty, smallest float64, err error)
 }
 
-func (e *liveGridExchange) sellable(ctx context.Context, provider string, quantity, price float64) (float64, float64, error) {
+func (e *liveGridExchange) sellable(ctx context.Context, provider string, quantity float64, market bool) (float64, float64, error) {
 	if e.manager == nil {
 		return quantity, 0, nil
 	}
-	return e.manager.SellableQuantity(ctx, config.ExchangeProvider(provider), e.symbol, quantity, price)
+	return e.manager.SellableQuantity(ctx, config.ExchangeProvider(provider), e.symbol, quantity, market)
 }
 
 // exitSize returns the quantity to sell of a position of which fees never
 // reached the account, and the size below which a rest cannot be sold. When
 // the exchange cannot tell, all of it is tried: a refused order is retried, an
 // exit that was never sent protects nothing.
-func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees, price float64) (quantity, dust float64) {
+func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees float64, market bool) (quantity, dust float64) {
 	position -= fees
 	quantity, dust = position, position*1e-9 // float noise
 	sizer, ok := ex.(exitSizer)
 	if !ok {
 		return quantity, dust
 	}
-	qty, smallest, err := sizer.sellable(ctx, provider, position, price)
+	qty, smallest, err := sizer.sellable(ctx, provider, position, market)
 	if err != nil {
 		logger.Warn("Exit size not known, trying the whole position", "symbol", symbol, "error", err)
 		return quantity, dust
@@ -280,7 +281,7 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust := exitSize(ctx, ex, provider, grid.symbol, book.position, book.fees, price)
+	quantity, dust := exitSize(ctx, ex, provider, grid.symbol, book.position, book.fees, true)
 	book.exitRetryAt = book.now().Add(exitRetryDelay)
 	if quantity <= 0 {
 		s.reportNothingSellable(grid.symbol, book.exiting, book.position)
@@ -394,7 +395,7 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust := exitSize(ctx, ex, provider, symbol, position, fees, price)
+	quantity, dust := exitSize(ctx, ex, provider, symbol, position, fees, true)
 	orders.exitRetryAt[symbol] = orders.now().Add(exitRetryDelay)
 	if quantity <= 0 {
 		s.reportNothingSellable(symbol, reason, position)

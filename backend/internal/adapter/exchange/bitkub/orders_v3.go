@@ -10,7 +10,6 @@ package bitkub
 //	GET  /api/v3/market/my-open-orders?sym=
 //	GET  /api/v3/market/my-order-history?sym=&lmt=
 //	GET  /api/v3/market/order-info?sym=&id=&sd=
-//	POST /api/v3/market/wallet        available balance per coin
 //
 // Every response is {"error": <code>, "result": ...}; error 0 is success.
 // Secure endpoints are signed with HMAC-SHA256 (hex) over
@@ -54,6 +53,10 @@ const codeServerError = 90
 
 // historyPageSize is how many history rows one lookup reads.
 const historyPageSize = 100
+
+// creditRounding is what one fill of a buy can lose when it is credited with 8
+// decimals. It counts as fee, so that no unsellable rest is expected.
+const creditRounding = 1e-8
 
 // clockSkew widens the lookup window around the submission time.
 const clockSkew = 5 * time.Second
@@ -164,27 +167,7 @@ func (c *Client) v3Do(ctx context.Context, method, path string, query url.Values
 
 // v3Get performs a signed read and decodes a successful result into out.
 func (c *Client) v3Get(ctx context.Context, path string, query url.Values, out any) error {
-	return c.v3Read(ctx, http.MethodGet, path, query, nil, out)
-}
-
-// AvailableV3 returns the balance of coin that is not locked in an order.
-func (c *Client) AvailableV3(ctx context.Context, coin string) (float64, error) {
-	var wallet map[string]flexFloat
-	if err := c.v3Read(ctx, http.MethodPost, "/api/v3/market/wallet", nil, struct{}{}, &wallet); err != nil {
-		return 0, err
-	}
-	for name, available := range wallet {
-		if strings.EqualFold(name, coin) {
-			return float64(available), nil
-		}
-	}
-	return 0, nil
-}
-
-// v3Read performs a signed read, by GET or POST, and decodes a successful
-// result into out.
-func (c *Client) v3Read(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	status, raw, err := c.v3Do(ctx, method, path, query, body)
+	status, raw, err := c.v3Do(ctx, http.MethodGet, path, query, nil)
 	if err != nil {
 		return fmt.Errorf("bitkub %s: %w", path, err)
 	}
@@ -314,6 +297,7 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 			if h.Rate > 0 {
 				quote += float64(h.Amount)
 				base += float64(h.Amount / h.Rate)
+				fee += creditRounding
 				if h.Fee == nil {
 					feeKnown = false
 				} else if *h.Fee > h.Credit { // fee credits pay their part
