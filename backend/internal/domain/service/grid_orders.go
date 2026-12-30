@@ -223,6 +223,7 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		if held, _ := book.held(); held <= before+positionEpsilon {
 			s.watchExit(grid.symbol, book, currentPrice)
 		} else if before > positionEpsilon && currentPrice > 0 && book.exiting == "" {
+			book.peak = math.Max(book.peak, currentPrice) // seen while coins were held
 			entry := costBefore / before
 			reason := book.exitReason(entry, math.Max(math.Max(peakBefore, entry), currentPrice), currentPrice)
 			if reason != "" && reason != model.ExitTakeProfit {

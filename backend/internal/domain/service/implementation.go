@@ -379,6 +379,9 @@ type BotServiceImpl struct {
 	// user who started this run, whose rules apply to it.
 	exitRules repository.StopLossTakeProfitRepository
 	runOwner  string
+	// heldOwners has, per symbol, whose rule protected coins an earlier run
+	// bought: it goes on when the user of this run saved none.
+	heldOwners map[string]string
 }
 
 type positionInfo struct {
@@ -620,6 +623,10 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	if params != nil {
 		s.runOwner = params.StartedBy
 	}
+	s.heldOwners = map[string]string{}
+	for sym, st := range mine {
+		s.heldOwners[sym] = st.Owner
+	}
 	if params != nil && (params.BotMode == "SIGNAL" || params.BotMode == "AUTO") {
 		s.signalConfig = params.SignalConfig
 	}
@@ -683,7 +690,7 @@ func (s *BotServiceImpl) startGridMode(ctx context.Context, params *input.BotSta
 	})
 
 	logger.Info("Grid trading bot started", "symbol", grid.symbol, "grid_levels", grid.gridLevels)
-	if !held.empty() {
+	if held.holds() {
 		s.reportResumed(params.Symbol, held)
 	}
 	s.goLoop(func() { s.gridTradingLoop(ctx, grid, held) })
@@ -1236,12 +1243,7 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 		s.stopPending = true
 	case !s.stopPending:
 		s.runningMu.Unlock()
-		// A kill retry: re-check what an earlier stop left unresolved.
-		s.reconcileUnresolved(true, nil)
-		if err := s.dropStale(); err != nil {
-			return err
-		}
-		return input.ErrBotNotRunning
+		return s.stopIdle(ctx)
 	}
 	joined := s.runJoined
 	s.runningMu.Unlock()
@@ -1288,6 +1290,26 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 		return fmt.Errorf("the bot is stopped, but would take its coins up again after a restart; stop it once more: %w", err)
 	}
 	return nil
+}
+
+// stopIdle is Stop with no run: a kill retry, or a stop after a crash. It
+// re-checks what an earlier stop left unresolved, and lets go of what the
+// crashed run held. A Start under way is waited for, and then stopped.
+func (s *BotServiceImpl) stopIdle(ctx context.Context) error {
+	s.startMu.Lock()
+	s.runningMu.RLock()
+	idle := !s.isRunning && !s.stopPending
+	s.runningMu.RUnlock()
+	if !idle {
+		s.startMu.Unlock()
+		return s.Stop(ctx)
+	}
+	defer s.startMu.Unlock()
+	s.reconcileUnresolved(true, nil)
+	if err := s.dropAllStates(ctx); err != nil {
+		return err
+	}
+	return input.ErrBotNotRunning
 }
 
 // GetStatus retrieves the current bot status

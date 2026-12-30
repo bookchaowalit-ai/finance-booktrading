@@ -9,6 +9,7 @@ import (
 
 	"trading-bot-system/backend/internal/adapter/exchange"
 	"trading-bot-system/backend/internal/domain/model"
+	"trading-bot-system/backend/internal/domain/repository"
 	"trading-bot-system/backend/internal/port/input"
 	"trading-bot-system/backend/internal/port/output"
 )
@@ -104,8 +105,10 @@ func TestGridStopLossWorksAfterARestart(t *testing.T) {
 	if s := ex.sells(); len(s) != 1 || s[0].quantity != 1 || resumed.position != 0 {
 		t.Fatalf("sells=%+v position=%v", s, resumed.position)
 	}
-	if len(repo.rows) != 0 {
-		t.Fatalf("a closed position is still stored: %s", repo.rows)
+	// Only the stop itself stays stored: it keeps a restarted grid from buying.
+	states, err := svc.loadStates(ctx)
+	if st := states[stateKey{model.BotModeGrid, testGrid.symbol}]; err != nil || st.holds() || st.StoppedBy != model.ExitStopLoss {
+		t.Fatalf("stored %+v err=%v", states, err)
 	}
 }
 
@@ -330,4 +333,73 @@ func TestAutoGoesOnWithoutSignals(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// A stop after a crash lets go of the coins, also when no loop runs.
+func TestAStopAfterACrashLetsGo(t *testing.T) {
+	repo := &positionStoreRepo{rows: map[stateKey][]byte{
+		{model.BotModeGrid, "BTCUSDT"}: []byte(`{"quantity":1,"cost":100,"exiting":"STOP_LOSS"}`),
+		{model.BotModeAuto, "ETHUSDT"}: []byte(`not json`),
+	}}
+	svc := storeService(repo, newExitExchange())
+	if err := svc.Stop(context.Background()); !errors.Is(err, input.ErrBotNotRunning) || len(repo.rows) != 0 {
+		t.Fatalf("stop = %v rows=%v", err, repo.rows)
+	}
+}
+
+// With the keys of another account the fill of a cancelled order is not known.
+func TestStartWaitsForTheKeysOfACancelledOrder(t *testing.T) {
+	ex := newExitExchange()
+	ex.lookupErr = exchange.ErrOtherKeys
+	svc := storeService(&positionStoreRepo{}, ex)
+	order := &gridPendingOrder{clientOrderID: "x", side: "SELL", price: 130, quantity: 1, executedQty: 0.3, submittedAt: time.Now().Add(-time.Hour), cancelUnsure: true, provider: "binance_th"}
+	states := map[stateKey]storedState{{model.BotModeGrid, testGrid.symbol}: {Quantity: 1, Cost: 100, Pending: storeOrder(order)}}
+	if _, _, _, err := svc.splitStates(context.Background(), states, model.BotModeGrid, testGrid.symbol, nil); !errors.Is(err, input.ErrOrderUnread) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// After a stop-loss the grid buys nothing, also after a restart.
+func TestAGridStoppedByARuleStaysStoppedAfterARestart(t *testing.T) {
+	repo := &positionStoreRepo{}
+	svc := storeService(repo, newExitExchange())
+	book := newGridBook(testGrid)
+	book.exiting = model.ExitStopLoss // just sold
+	if err := svc.saveGrid(testGrid.symbol, book, nil); err != nil {
+		t.Fatal(err)
+	}
+	ex := newExitExchange()
+	restarted, again := resumeGrid(t, repo, ex)
+	if side := restarted.gridStep(context.Background(), testGrid, again, 110, ex); side != "" || again.stoppedBy != model.ExitStopLoss || again.pending != nil {
+		t.Fatalf("side=%q book=%+v", side, again)
+	}
+}
+
+type ownerRules struct {
+	repository.StopLossTakeProfitRepository
+	owner string
+}
+
+func (r ownerRules) Get(_ context.Context, owner, _ string) (*model.StopLossTakeProfit, error) {
+	if owner != r.owner {
+		return nil, nil
+	}
+	rule := stopAt(10)
+	return &rule, nil
+}
+
+// Started again by a user without a rule, the coins keep the rule they had.
+func TestResumedCoinsKeepTheirRule(t *testing.T) {
+	svc := storeService(&positionStoreRepo{}, newExitExchange())
+	svc.exitRules, svc.runOwner = ownerRules{owner: "a"}, "b"
+	svc.heldOwners = map[string]string{"BTCUSDT": "a"}
+	if rule, err := svc.loadExitRule(context.Background(), "BTCUSDT"); err != nil || rule != stopAt(10) {
+		t.Fatalf("rule=%+v err=%v", rule, err)
+	}
+	if err := svc.saveState(model.BotModeGrid, "BTCUSDT", storedState{}); err != nil {
+		t.Fatal(err)
+	}
+	if rule, _ := svc.loadExitRule(context.Background(), "BTCUSDT"); rule == stopAt(10) {
+		t.Fatal("the rule of another user outlives the coins")
+	}
 }

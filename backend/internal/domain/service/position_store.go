@@ -62,9 +62,14 @@ type storedState struct {
 	SafetyCount int          `json:"safety_count,omitempty"`
 	EntryTime   time.Time    `json:"entry_time"`
 	Pending     *storedOrder `json:"pending,omitempty"`
+	StoppedBy   string       `json:"stopped_by,omitempty"` // a grid that buys nothing until the user stops it
+	Owner       string       `json:"owner,omitempty"`      // whose saved rule protects it
 }
 
-func (st storedState) empty() bool { return st.Quantity <= positionEpsilon && st.Pending == nil }
+// holds reports whether there are coins, or an order that may bring some.
+func (st storedState) holds() bool { return st.Quantity > positionEpsilon || st.Pending != nil }
+
+func (st storedState) empty() bool { return !st.holds() && st.StoppedBy == "" }
 
 func storeOrder(o *gridPendingOrder) *storedOrder {
 	if o == nil {
@@ -87,7 +92,10 @@ func (o *storedOrder) pending() *gridPendingOrder {
 // state is what the book holds, with pending as its open order.
 func (b *gridBook) state(pending *gridPendingOrder) storedState {
 	st := storedState{Quantity: b.position, Cost: b.cost, Fees: b.fees, Peak: b.peak, Provider: b.provider, ProofID: b.proof.clientOrderID,
-		ProofAt: b.proof.submittedAt.UTC(), ProofKeys: b.proof.account, BoughtAt: b.boughtAt.UTC(), Exiting: b.exiting, Pending: storeOrder(pending)}
+		ProofAt: b.proof.submittedAt.UTC(), ProofKeys: b.proof.account, BoughtAt: b.boughtAt.UTC(), Exiting: b.exiting, Pending: storeOrder(pending), StoppedBy: b.stoppedBy}
+	if b.position <= positionEpsilon && st.StoppedBy == "" {
+		st.StoppedBy = stopLatch(b.exiting) // the next tick sets it in the book
+	}
 	for level := range b.heldLevels {
 		st.Levels = append(st.Levels, level)
 	}
@@ -95,10 +103,19 @@ func (b *gridBook) state(pending *gridPendingOrder) storedState {
 	return st
 }
 
+// stopLatch is what keeps a grid from buying after an exit for reason.
+func stopLatch(reason string) string {
+	if reason == model.ExitTakeProfit {
+		return ""
+	}
+	return reason
+}
+
 // resume puts what an earlier run held into a new book.
 func (b *gridBook) resume(st storedState, gridLevels int) {
 	b.position, b.cost, b.fees, b.peak, b.provider = st.Quantity, st.Cost, st.Fees, st.Peak, st.Provider
 	b.proof, b.boughtAt, b.exiting = buyProof{st.ProofID, st.ProofAt, st.ProofKeys}, st.BoughtAt, st.Exiting
+	b.stoppedBy = st.StoppedBy
 	for _, level := range st.Levels {
 		b.heldLevels[min(level, gridLevels-1)] = true
 	}
@@ -134,7 +151,7 @@ func (st storedState) withoutPending() storedState {
 			st.Exiting = o.stopReason // triggered while the buy was open
 		}
 	case o.executedQty+positionEpsilon >= st.Quantity:
-		return storedState{}
+		return storedState{StoppedBy: stopLatch(st.Exiting)}
 	default:
 		st.Cost *= 1 - o.executedQty/st.Quantity
 		st.Quantity -= o.executedQty
@@ -153,6 +170,14 @@ func (s *BotServiceImpl) saveState(mode model.BotMode, symbol string, st storedS
 	if !ok {
 		return nil
 	}
+	s.runningMu.Lock()
+	if !st.holds() {
+		delete(s.heldOwners, symbol) // sold: what is bought next is the run's own
+	}
+	if st.Owner = s.heldOwners[symbol]; st.Owner == "" {
+		st.Owner = s.runOwner
+	}
+	s.runningMu.Unlock()
 	if st.empty() {
 		return s.dropState(mode, symbol)
 	}
@@ -273,6 +298,36 @@ func (s *BotServiceImpl) dropStale() error {
 	return nil
 }
 
+// dropAllStates lets go of everything stored, also of rows that cannot be read:
+// the user stopped the bot, so the coins are theirs to look after.
+func (s *BotServiceImpl) dropAllStates(ctx context.Context) error {
+	store, ok := s.botStatusRepo.(repository.PositionStore)
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, tradedSymbolPersistTimeout)
+	defer cancel()
+	rows, err := store.ListPositions(ctx)
+	if err != nil {
+		return fmt.Errorf("what the previous run held cannot be read, so it is not let go of: %w", err)
+	}
+	s.stateMu.Lock()
+	for _, row := range rows {
+		s.staleStates[stateKey{model.BotMode(row.Mode), row.Symbol}] = true
+	}
+	s.stateMu.Unlock()
+	if err := s.dropStale(); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		var st storedState
+		if json.Unmarshal(row.State, &st) == nil {
+			s.reportUnwatched(row.Symbol, st.Quantity)
+		}
+	}
+	return nil
+}
+
 // loadStates reads what earlier runs held.
 func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedState, error) {
 	store, ok := s.botStatusRepo.(repository.PositionStore)
@@ -339,7 +394,9 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 	mine, follow = map[string]storedState{}, map[string]bool{}
 	for key, st := range states {
 		if key.mode != mode || mode == model.BotModeGrid && key.symbol != symbol {
-			others = append(others, key)
+			if st.holds() {
+				others = append(others, key)
+			}
 			continue
 		}
 		if o := st.Pending; o != nil {
@@ -363,17 +420,19 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 	return mine, others, follow, nil
 }
 
-// findable reports whether the exchange has the order. An error means that it
-// cannot be asked now; without the keys of the order nobody can.
+// findable reports whether the exchange has the order. An error means that this
+// cannot be told now, also because the keys are not the order's: what it filled
+// is then not known, and a guess could sell coins twice. The user puts the keys
+// back, or stops the bot to let go of the coins.
 func (s *BotServiceImpl) findable(ctx context.Context, symbol string, o *storedOrder) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
 	defer cancel()
 	ex := s.lookupFor(symbol)
 	report, err := ex.lookup(ctx, o.Provider, o.ClientOrderID, o.SubmittedAt)
-	if err != nil && uncheckable(ex, unresolvedOrder{provider: o.Provider, cancelUnsure: true}, err) {
-		return false, err
+	if errors.Is(err, exchange.ErrReconcileUnsupported) {
+		return false, nil
 	}
-	return err == nil && report.state != gridOrderNotFound, nil
+	return err == nil && report.state != gridOrderNotFound, err
 }
 
 // leftID names a position in the list of things the user confirms.

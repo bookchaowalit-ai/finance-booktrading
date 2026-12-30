@@ -67,7 +67,7 @@ var ErrOrderOpen = errors.New("an order of an earlier run is open on the exchang
 
 // ErrOrderUnread is returned by BotHandler.Start while an order the exchange once
 // had cannot be looked up.
-var ErrOrderUnread = errors.New("the exchange cannot be asked about an order of an earlier run now; try again when it answers")
+var ErrOrderUnread = errors.New("the exchange cannot be asked about an order of an earlier run now; try again when it answers, with the exchange keys that run used, or stop the bot to let go of its coins")
 
 // ErrLateFills is returned once by BotHandler.Start when an order of an earlier
 // run turned out to have filled.

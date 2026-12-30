@@ -416,6 +416,9 @@ class RealGridBot:
         # Order ids are only unique within a symbol, so the key is (symbol, id).
         self._sell_sizes: Dict[tuple, float] = {}
         self._go_orders: Set[Tuple[str, str]] = set()  # (symbol, order ID) seen that are the Go bot's
+        # Go bot orders a drain cancelled whose fill is not reported yet:
+        # (symbol, id) -> side
+        self._go_cancels: Dict[tuple, str] = {}
         self._unresolved_cancels: Dict[tuple, tuple] = {}  # (symbol, id) -> (side, price, stop lot or None)
         # Order POSTs whose outcome is unknown (timeout, 5xx): the order may
         # still go live, so containment waits them out (UNCERTAIN_GRACE_SEC).
@@ -1173,20 +1176,19 @@ class RealGridBot:
             self._unresolved_cancels[(symbol, order_id)] = (side, price, stop_lot)
         return executed
 
-    async def _report_go_fill(self, client, result: Dict, symbol: str, order: Dict):
+    async def _report_go_fill(self, client, result: Dict, symbol: str, oid: str, side: str):
         """Name what a Go bot order had filled when the drain cancelled it: the
         stopped Go bot may not know the order any more, and nothing watches
-        those coins."""
-        order_id = order.get("orderId")
-        known = await self._order_status(client, symbol, str(order_id))
-        try:
-            executed = float(known["executedQty"])
-        except (TypeError, KeyError, ValueError):
+        those coins. Kept for the next containment until its end is known."""
+        order_id = int(oid) if oid.isdigit() else oid
+        executed = await self._final_executed_qty(client, symbol, oid)
+        if executed is None:
             result["unreconciled"].append({"symbol": symbol, "orderId": order_id})
             return
+        self._go_cancels.pop((symbol, oid), None)
         if executed > 0:
             logger.error("Kill: Go bot order %s %s had filled %s; no stop watches those coins", symbol, order_id, executed)
-            result["partial_fills"].append({"symbol": symbol, "orderId": order_id, "side": order.get("side", ""), "executedQty": executed})
+            result["partial_fills"].append({"symbol": symbol, "orderId": order_id, "side": side, "executedQty": executed})
 
     async def _resolve_side(self, client, symbol: str, order_id: str, side: str, price: float, executed: float) -> tuple:
         """Side and price of a filled cancelled order, from the exchange when
@@ -1425,6 +1427,7 @@ class RealGridBot:
                         of_go_bot = str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES)
                         if of_go_bot:
                             self._untrack_go_order(symbol, str(order_id))
+                            self._go_cancels[(symbol, str(order_id))] = order.get("side", "")
                         if not await self._cancel_order(symbol, str(order_id), client=client, close_journal=False):
                             result["failed"].append({"symbol": symbol, "orderId": order_id})
                             if of_go_bot:
@@ -1447,7 +1450,6 @@ class RealGridBot:
                         result["cancelled"] += 1
                         if of_go_bot:
                             self._untrack_go_order(symbol, str(order_id))
-                            await self._report_go_fill(client, result, symbol, order)
                             continue  # not booked here: the coins are the Go bot's
                         side = order.get("side", "")
                         try:
@@ -1477,6 +1479,9 @@ class RealGridBot:
                         executed = await self._kill_cancel_execution(client, result, symbol, order_id, side, price)
                         if executed is not None:
                             executions.append((symbol, order_id, side, executed, price, None))
+
+                for (symbol, order_id), side in list(self._go_cancels.items()):
+                    await self._report_go_fill(client, result, symbol, order_id, side)
 
                 def is_buy(item):
                     symbol, order_id, side = item[:3]

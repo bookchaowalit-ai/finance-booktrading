@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"trading-bot-system/backend/internal/adapter/exchange"
@@ -60,22 +61,29 @@ func (s *BotServiceImpl) SetExitRules(rules repository.StopLossTakeProfitReposit
 	s.exitRules = rules
 }
 
-// loadExitRule reads the rule of the user who started this run. No rule is
-// the zero value, which never triggers.
+// loadExitRule reads the rule of the user who started this run or, when they
+// saved none, the one that protected the coins before a restart. No rule is the
+// zero value, which never triggers.
 func (s *BotServiceImpl) loadExitRule(ctx context.Context, symbol string) (model.StopLossTakeProfit, error) {
 	s.runningMu.RLock()
-	rules, owner := s.exitRules, s.runOwner
+	rules, owners := s.exitRules, []string{s.runOwner, s.heldOwners[symbol]}
 	s.runningMu.RUnlock()
-	if rules == nil || owner == "" {
+	if rules == nil {
 		return model.StopLossTakeProfit{}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, exitRuleTimeout)
 	defer cancel()
-	rule, err := rules.Get(ctx, owner, symbol)
-	if err != nil || rule == nil {
-		return model.StopLossTakeProfit{}, err
+	for _, owner := range slices.Compact(owners) {
+		if owner == "" {
+			continue
+		}
+		if rule, err := rules.Get(ctx, owner, symbol); err != nil {
+			return model.StopLossTakeProfit{}, err
+		} else if rule != nil {
+			return *rule, nil
+		}
 	}
-	return *rule, nil
+	return model.StopLossTakeProfit{}, nil
 }
 
 // exitSizer is implemented by exchanges that know how much can be sold now.
@@ -211,7 +219,9 @@ func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *g
 // without a position). And a sell whose coins left the account was sold, however
 // long the exchange does not find it: sent again, it would sell other coins. A
 // miss means that the order history lacks the order too (see
-// exchange.findInHistory), so without a balance to compare it is believed.
+// exchange.findInHistory): that is the exchange's own record of every order, also
+// of one that filled in part. So without a balance from before the sell it is
+// believed; waiting for one instead would leave a triggered stop unsent.
 func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof, now time.Time) (gridOrderReport, error) {
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
@@ -440,9 +450,7 @@ func (s *BotServiceImpl) watchAutoPartialFill(symbol string, order *gridPendingO
 // up, so that the grid places nothing else.
 func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book *gridBook, price float64, ex gridExchange) (side string, handled bool) {
 	if book.exiting != "" && book.position <= positionEpsilon {
-		if book.exiting != model.ExitTakeProfit {
-			book.stoppedBy = book.exiting
-		}
+		book.stoppedBy = stopLatch(book.exiting)
 		book.exiting = ""
 		book.exitRetryAt = time.Time{}
 	}

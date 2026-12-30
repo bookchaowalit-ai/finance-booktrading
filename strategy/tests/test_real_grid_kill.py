@@ -602,3 +602,23 @@ async def test_kill_never_books_a_go_order_against_python_lots(monkeypatch):
     assert not [key for key in bot._unresolved_cancels if key[0] == "BTCTHB"]
     assert result["cancelled"] >= 2
     assert {(f["orderId"], f["executedQty"]) for f in result["partial_fills"]} == {(11, 0.5), (12, 0.5)}
+
+
+@pytest.mark.asyncio
+async def test_kill_reports_a_go_fill_only_when_the_order_has_ended():
+    """A status read right after the cancel can be stale: the fill is asked for
+    again by the next containment."""
+    bot = RealGridBot()
+    bot._go_cancels[("BTCTHB", "11")] = "BUY"
+    answers = [{"status": "NEW", "executedQty": "0"}, {"status": "CANCELED", "executedQty": "0.5"}]
+
+    async def status(client, symbol, order_id):
+        return answers.pop(0)
+
+    bot._order_status = status
+    first = {"unreconciled": [], "partial_fills": []}
+    await bot._report_go_fill(None, first, "BTCTHB", "11", "BUY")
+    assert first["unreconciled"] and not first["partial_fills"]
+    second = {"unreconciled": [], "partial_fills": []}
+    await bot._report_go_fill(None, second, "BTCTHB", "11", "BUY")
+    assert second["partial_fills"][0]["executedQty"] == 0.5 and not bot._go_cancels
