@@ -31,6 +31,8 @@ type ExchangeManager struct {
 	// botKeys is the API key and network per provider with which the bot placed its first
 	// order there. Guarded by mu.
 	botKeys map[config.ExchangeProvider]botKey
+	// keyChanges counts every save and removal of keys. Guarded by mu.
+	keyChanges int
 }
 
 // Balance represents exchange balance
@@ -123,12 +125,13 @@ type botKey struct {
 
 // errBotKeysChanged is never an unknown outcome and never "not found": nothing
 // was sent, and an open order stays open.
-var errBotKeysChanged = errors.New("the exchange keys changed while the bot was in use: it does nothing on this exchange until the server is restarted; check its open position by hand")
+var errBotKeysChanged = errors.New("the exchange keys changed while the bot was in use: it does nothing on this exchange until the keys it started with are saved again or the server is restarted; watch its open position by hand")
 
 // checkBotKeys refuses bot orders, lookups and cancels on a provider whose keys
 // were replaced since the bot's first order there. New keys can be for testnet
 // instead of live, or for another account, and an exit would then sell coins
-// the bot never bought. A restart, which also forgets the positions, clears it.
+// the bot never bought. Saving the first keys again, or a restart, which also
+// forgets the positions, clears it.
 // pin fixes the keys. The caller holds mu, for writing when pin is set.
 func (m *ExchangeManager) checkBotKeys(provider config.ExchangeProvider, pin bool) error {
 	key, ok := m.apiKeys[string(provider)]
@@ -149,12 +152,32 @@ func (m *ExchangeManager) checkBotKeys(provider config.ExchangeProvider, pin boo
 	return nil
 }
 
-// CheckBotKeys reports whether the bot may act on provider: a price from other
-// keys (testnet) must not trigger an exit either.
-func (m *ExchangeManager) CheckBotKeys(provider config.ExchangeProvider) error {
+// GetBotTicker is GetTickerOn for the bot's exits. A price read with other keys
+// (testnet), or while keys changed, even there and back, is an error: it must
+// not trigger a sale.
+func (m *ExchangeManager) GetBotTicker(ctx context.Context, provider config.ExchangeProvider, symbol string) (*TickerInfo, error) {
+	before, err := m.botKeyState(provider)
+	if err != nil {
+		return nil, err
+	}
+	ticker, err := m.GetTickerOn(ctx, provider, symbol)
+	if err != nil {
+		return nil, err
+	}
+	after, err := m.botKeyState(provider)
+	if err != nil {
+		return nil, err
+	}
+	if after != before {
+		return nil, errors.New("the exchange keys changed while the price was read")
+	}
+	return ticker, nil
+}
+
+func (m *ExchangeManager) botKeyState(provider config.ExchangeProvider) (changes int, err error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.checkBotKeys(provider, false)
+	return m.keyChanges, m.checkBotKeys(provider, false)
 }
 
 // GetCurrentProvider returns the current exchange provider
@@ -195,12 +218,7 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// Keys the bot did not start with end its use of this exchange for good,
-	// even when the first ones come back: a price asked for in between must not
-	// count. The empty value matches no keys.
-	if used, pinned := m.botKeys[config.ExchangeProvider(provider)]; pinned && used != (botKey{apiKey, useTestnet}) {
-		m.botKeys[config.ExchangeProvider(provider)] = botKey{}
-	}
+	m.keyChanges++
 
 	// Create or update API key configuration in memory
 	m.apiKeys[provider] = &config.ExchangeAPIKey{
@@ -251,6 +269,7 @@ func (m *ExchangeManager) dropClients(provider string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	m.keyChanges++
 	delete(m.apiKeys, provider)
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:

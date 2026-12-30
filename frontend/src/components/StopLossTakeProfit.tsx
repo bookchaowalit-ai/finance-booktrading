@@ -54,6 +54,7 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
     }).catch(() => {
       if (!current) return;
       setLoadFailed(true);
+      setLoadedSymbol(null);
       setConfig(DEFAULTS);
     });
     return () => { current = false; };

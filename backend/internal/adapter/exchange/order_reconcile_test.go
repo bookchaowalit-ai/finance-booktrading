@@ -270,6 +270,7 @@ func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
 		binanceExecutor: NewBinanceOrderExecutorWithBaseURL("k", "s", srv.URL),
 	}
 	ctx := context.Background()
+	keys := func() error { _, err := m.botKeyState(config.ExchangeBinance); return err }
 	place := func(id string) error {
 		_, err := m.PlaceOrderWithClientIDOn(ctx, config.ExchangeBinance, "BTCUSDT", "SELL", 1, 0, id)
 		return err
@@ -291,7 +292,7 @@ func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
 	if calls != before {
 		t.Fatal("the live account was contacted")
 	}
-	if m.CheckBotKeys(config.ExchangeBinance) == nil {
+	if keys() == nil {
 		t.Fatal("a price of other keys must not be used")
 	}
 	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k2", UseTestnet: true}
@@ -299,7 +300,7 @@ func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
 		t.Fatalf("another account of the same network: %v", err)
 	}
 	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: false}
-	if m.CheckBotKeys(config.ExchangeBinance) == nil {
+	if keys() == nil {
 		t.Fatal("the same key on the other network must be refused")
 	}
 	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: true}
@@ -312,13 +313,43 @@ func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save(true)
-	if err := m.CheckBotKeys(config.ExchangeBinance); err != nil {
-		t.Fatalf("saving the same keys again must change nothing: %v", err)
-	}
 	save(false)
-	save(true)
-	if m.CheckBotKeys(config.ExchangeBinance) == nil {
-		t.Fatal("keys that were away must not come back into use without a restart")
+	if keys() == nil {
+		t.Fatal("the other network must be refused")
 	}
+	save(true) // back to the first keys: the bot can look after its position again
+	if err := keys(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A price read across a change, even there and back, does not count.
+	m.binanceAdapter = NewBinanceAdapter("k", "s", true)
+	flip := true
+	ticker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if flip {
+			save(false)
+			save(true)
+		}
+		w.Write([]byte(`{"symbol":"BTCUSDT","lastPrice":"50","price":"50"}`))
+	}))
+	defer ticker.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = redirectTo(ticker.URL)
+	defer func() { http.DefaultTransport = old }()
+	if p, err := m.GetBotTicker(ctx, config.ExchangeBinance, "BTCUSDT"); err == nil {
+		t.Fatalf("price of a changed account used: %+v", p)
+	}
+	flip = false
+	if p, err := m.GetBotTicker(ctx, config.ExchangeBinance, "BTCUSDT"); err != nil || p.LastPrice != 50 {
+		t.Fatalf("ticker = %+v, %v", p, err)
+	}
+}
+
+// redirectTo sends every request to a local test server.
+type redirectTo string
+
+func (to redirectTo) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(string(to), "http://")
+	return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
 }
