@@ -12,9 +12,13 @@ import (
 	"trading-bot-system/backend/internal/logger"
 )
 
+// keysTimeout bounds the database call that saves or removes keys.
+const keysTimeout = 10 * time.Second
+
 // ExchangeManager manages multiple exchange connections
 type ExchangeManager struct {
-	mu               sync.RWMutex
+	keysMu           sync.Mutex   // one change of keys at a time; held across the database call
+	mu               sync.RWMutex // never held across a database or network call: orders wait for it
 	currentProvider  config.ExchangeProvider
 	binanceAdapter   *BinanceAdapter
 	binanceExecutor  *BinanceOrderExecutor
@@ -128,15 +132,20 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 
 // ConfigureExchange configures API keys for an exchange provider
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.keysMu.Lock()
+	defer m.keysMu.Unlock()
 
 	// Save to database
 	if m.dbRepo != nil {
-		if err := m.dbRepo.SaveAPIKey(context.Background(), provider, apiKey, apiSecret, useTestnet); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+		defer cancel()
+		if err := m.dbRepo.SaveAPIKey(ctx, provider, apiKey, apiSecret, useTestnet); err != nil {
 			return fmt.Errorf("failed to save to database: %w", err)
 		}
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	// Create or update API key configuration in memory
 	m.apiKeys[provider] = &config.ExchangeAPIKey{
@@ -163,22 +172,28 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 // DeleteExchange deletes API keys for an exchange provider. The clients that hold them
 // are dropped even when the database fails; the error then says the keys are still stored.
 func (m *ExchangeManager) DeleteExchange(provider string) error {
+	m.keysMu.Lock()
+	defer m.keysMu.Unlock()
+
+	m.dropClients(provider)
+
+	// A provider without stored keys is not an error for the database.
+	if m.dbRepo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+		defer cancel()
+		if err := m.dbRepo.DeleteAPIKey(ctx, provider); err != nil {
+			logger.Error("Could not delete API key from database", "provider", provider, "error", err)
+			return fmt.Errorf("the keys are out of use now, but still stored and would come back after a restart: try again")
+		}
+	}
+	return nil
+}
+
+func (m *ExchangeManager) dropClients(provider string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// A provider without stored keys is not an error for the database.
-	var stored error
-	if m.dbRepo != nil {
-		if err := m.dbRepo.DeleteAPIKey(context.Background(), provider); err != nil {
-			logger.Error("Could not delete API key from database", "provider", provider, "error", err)
-			stored = fmt.Errorf("the keys are out of use now, but still stored and would come back after a restart: try again")
-		}
-	}
-
-	// Remove from memory
 	delete(m.apiKeys, provider)
-
-	// Reset the appropriate adapter based on provider
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:
 		m.binanceAdapter = nil
@@ -188,8 +203,6 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 	case config.ExchangeBitkub:
 		m.bitkubClient = nil
 	}
-
-	return stored
 }
 
 // The clients below change when keys are saved or removed, so each call takes its own

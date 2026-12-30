@@ -400,6 +400,10 @@ class RealGridBot:
         self._tick_lock = asyncio.Lock()
         # (symbol, orderId) cancelled by a kill whose final execution is not
         # known yet; every containment re-checks them.
+        # Symbols with a BUY that left the open list and whose status the last
+        # sync could not read: no SELL is booked before it, or a lot that was
+        # sold would come back as open.
+        self._unread_buys: Set[str] = set()
         self._unresolved_cancels: Dict[tuple, tuple] = {}  # (symbol, id) -> (side, price, stop lot or None)
         # Order POSTs whose outcome is unknown (timeout, 5xx): the order may
         # still go live, so containment waits them out (UNCERTAIN_GRACE_SEC).
@@ -1908,7 +1912,9 @@ class RealGridBot:
         BUY-first, so the SELL finds its lot. A zero-fill one realizes
         nothing and is finalized at once.
         """
-        blocked = any(sym == symbol and side != "SELL" for (sym, _), (side, _, _) in self._unresolved_cancels.items())
+        blocked = symbol in self._unread_buys or any(
+            sym == symbol and side != "SELL" for (sym, _), (side, _, _) in self._unresolved_cancels.items()
+        )
         for (sym, order_id), (side, price, stop_lot) in list(self._unresolved_cancels.items()):
             if sym != symbol or side != "SELL" or price <= 0:
                 continue
@@ -1985,6 +1991,7 @@ class RealGridBot:
                 if oid not in actual_order_ids:
                     filled_buy_prices.append((price, oid))
 
+            self._unread_buys.discard(cfg.symbol)
             for buy_price, oid in filled_buy_prices:
                 # Verify against the exchange: a disappeared order is NOT
                 # necessarily filled (manual cancel in the app, exchange purge)
@@ -2005,6 +2012,7 @@ class RealGridBot:
                         "[RealGrid %s] Could not verify BUY @ %d (order %s): kept as open, asked again on the next sync",
                         cfg.symbol, buy_price, oid,
                     )
+                    self._unread_buys.add(cfg.symbol)
                     continue
                 # Book the fill through the shared ledger, added to any lot
                 # already open at this price (e.g. a cancelled partial BUY).
@@ -2062,6 +2070,8 @@ class RealGridBot:
                     # A kill cancelled it: its real execution is booked by
                     # the cancel retry (or the next kill), never assumed here.
                     continue
+                if cfg.symbol in self._unread_buys:
+                    continue  # stays tracked: its BUY has to be booked first
                 # Verify against the exchange before booking profit — an
                 # externally-cancelled sell booked as a fill would fabricate PnL
                 verdict = await self._verify_fill(cfg.symbol, oid)
@@ -2219,6 +2229,8 @@ class RealGridBot:
                 drift = drifted(side, price, order_id)
                 if not drift and not aged(order_id):
                     continue
+                if side == "SELL" and cfg.symbol in self._unread_buys:
+                    continue  # a partial fill could not be booked against its lot yet
                 if side == "BUY":
                     # Books any partial fill as a lot (kept tracked if unknown).
                     confirmed = await self._cancel_and_book_buy(cfg, state, price, order_id)
@@ -2781,18 +2793,22 @@ class RealGridBot:
                     continue
                 # Chase: price fell well below our resting limit — it won't fill
                 if price < placed_price * (1 - self.STOP_LOSS_CHASE_PCT / 100.0):
-                    old_oid = state.active_sells.get(placed_price)
+                    old_oid = state.active_sells[placed_price]
+                    if cfg.symbol in self._unread_buys:
+                        continue
                     logger.warning(
                         "[RealGrid %s] STOP-LOSS chase: limit@%d unfilled, price now %d — re-placing",
                         cfg.symbol, int(placed_price), int(price),
                     )
-                    if old_oid:
-                        await self._cancel_order(cfg.symbol, old_oid)
-                        state.order_times.pop(old_oid, None)
+                    if not await self._cancel_order(cfg.symbol, old_oid, close_journal=False):
+                        # It may have filled: a second stop could sell twice.
+                        continue
+                    state.order_times.pop(old_oid, None)
                     state.active_sells.pop(placed_price, None)
-                    state.stop_loss_orders.pop(buy_price, None)
-                    # Reset so the placement path below runs fresh this tick
-                    state.stop_loss_triggered[buy_price] = False
+                    # Books what it sold and re-arms the stop for the rest.
+                    await self._after_confirmed_sell_cancel(cfg.symbol, state, placed_price, old_oid)
+                    if buy_price not in state.filled_buy_prices or state.stop_loss_triggered.get(buy_price, False):
+                        continue
                 else:
                     continue
 

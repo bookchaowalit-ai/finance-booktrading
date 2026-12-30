@@ -196,13 +196,17 @@ export default function APIKeysPage() {
     try {
       // Delete from backend first
       if (keyToDelete) {
-        await fetch(`${API_BASE_URL}/api/exchange/configure`, {
+        const res = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
           method: 'DELETE',
           headers: getAuthHeaders(true),
           body: JSON.stringify({ provider: keyToDelete.exchange }),
-        }).catch(() => {
-          // Silently continue even if backend delete fails
         });
+        if (!res.ok) {
+          // The key stays in the list: it is still stored on the server.
+          const body = await res.json().catch(() => null);
+          error(body?.error ? `API key not deleted: ${body.error}` : 'Failed to delete API key');
+          return;
+        }
       }
 
       // Update state directly — no page reload needed

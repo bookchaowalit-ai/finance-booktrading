@@ -1185,3 +1185,36 @@ async def test_an_order_whose_status_cannot_be_read_is_never_booked_as_filled(mo
 
     assert "11" not in state.active_buys.values() and "12" not in state.active_sells.values()
     assert state.lot_qty[90.0] == pytest.approx(1.0) and state.cumulative_pnl > 0
+
+
+@pytest.mark.asyncio
+async def test_a_sell_waits_for_a_buy_whose_status_cannot_be_read(monkeypatch):
+    """The SELL may close the lot of that BUY: booked first, the lot would
+    come back as open once the BUY can be read."""
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={11: 1.0, 12: 1.0})
+    bot._verify_fill = AsyncMock(side_effect=lambda _symbol, oid: "unknown" if oid == "11" else "filled")
+
+    await bot._sync_open_orders(cfg, state)
+    assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0
+
+    bot._verify_fill = AsyncMock(return_value="filled")
+    await bot._sync_open_orders(cfg, state)
+    assert state.active_buys == {} and state.active_sells == {}
+    assert not state.lot_qty.get(90.0) and state.cumulative_pnl > 0
+
+
+@pytest.mark.asyncio
+async def test_a_stop_is_not_replaced_when_its_cancel_is_not_confirmed(monkeypatch):
+    state = _lots(p100=1.0)
+    state.stop_loss_triggered = {100.0: True}
+    state.stop_loss_orders = {100.0: 96.0}
+    state.active_sells = {96.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._cancel_order = AsyncMock(return_value=False)
+    bot._place_grid_order = AsyncMock(return_value=True)
+
+    await bot._check_stop_loss(cfg, state, 80.0)
+
+    bot._place_grid_order.assert_not_called()
+    assert state.active_sells == {96.0: "12"} and state.stop_loss_orders == {100.0: 96.0}

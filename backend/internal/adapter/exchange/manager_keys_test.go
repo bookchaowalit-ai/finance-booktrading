@@ -18,6 +18,9 @@ func TestDeleteExchangeDropsEveryClientOfTheProvider(t *testing.T) {
 	if m.binance() == nil || m.executor() == nil || m.binanceTH() == nil || m.bitkub() == nil {
 		t.Fatal("a client is missing before the keys are removed")
 	}
+	if x, err := NewCurrentKeysExecutor(m).current(); err != nil || x != m.executor() {
+		t.Fatalf("/api/orders does not use the manager's Binance keys: %v", err)
+	}
 	for _, p := range providers {
 		if err := m.DeleteExchange(string(p)); err != nil {
 			t.Fatal(err)
@@ -25,6 +28,9 @@ func TestDeleteExchangeDropsEveryClientOfTheProvider(t *testing.T) {
 	}
 	if m.binance() != nil || m.executor() != nil || m.binanceTH() != nil || m.bitkub() != nil {
 		t.Fatal("a client still holds the removed keys")
+	}
+	if _, err := NewCurrentKeysExecutor(m).current(); err == nil {
+		t.Error("/api/orders still has keys to place orders with")
 	}
 	for _, p := range providers {
 		if _, err := m.PlaceOrderOn(context.Background(), p, "BTCTHB", "BUY", 1, 1); err == nil {
