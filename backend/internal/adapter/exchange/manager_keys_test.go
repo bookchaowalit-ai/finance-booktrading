@@ -1,0 +1,34 @@
+package exchange
+
+import (
+	"context"
+	"testing"
+
+	"trading-bot-system/backend/internal/config"
+)
+
+// Removed keys must stop working at once, not at the next restart.
+func TestDeleteExchangeDropsEveryClientOfTheProvider(t *testing.T) {
+	providers := []config.ExchangeProvider{config.ExchangeBinance, config.ExchangeBinanceTH, config.ExchangeBitkub}
+	keys := map[string]*config.ExchangeAPIKey{}
+	for _, p := range providers {
+		keys[string(p)] = &config.ExchangeAPIKey{APIKey: "k", APISecret: "s", UseTestnet: true, Enabled: true}
+	}
+	m := NewExchangeManager(&config.ExchangeConfig{Provider: config.ExchangeBinance, APIKeys: keys}, nil)
+	if m.binance() == nil || m.executor() == nil || m.binanceTH() == nil || m.bitkub() == nil {
+		t.Fatal("a client is missing before the keys are removed")
+	}
+	for _, p := range providers {
+		if err := m.DeleteExchange(string(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if m.binance() != nil || m.executor() != nil || m.binanceTH() != nil || m.bitkub() != nil {
+		t.Fatal("a client still holds the removed keys")
+	}
+	for _, p := range providers {
+		if _, err := m.PlaceOrderOn(context.Background(), p, "BTCTHB", "BUY", 1, 1); err == nil {
+			t.Errorf("%s: an order went through without keys", p)
+		}
+	}
+}

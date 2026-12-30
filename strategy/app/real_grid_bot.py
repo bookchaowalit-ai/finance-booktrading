@@ -1976,7 +1976,7 @@ class RealGridBot:
             # as open: the cancel may still land after this snapshot. The mark
             # goes once a final status is booked (or the order is untracked).
 
-            # ── Detect fills: orders that disappeared from exchange = FILLED ──
+            # ── Detect fills: an order gone from the open list, once the exchange says FILLED ──
             # (This runs BEFORE _cancel_stale_orders, so missing orders were filled, not cancelled)
 
             # Detect filled BUYs
@@ -2002,17 +2002,17 @@ class RealGridBot:
                         # assumed fill, keep it tracked for the retry.
                         continue
                     logger.warning(
-                        "[RealGrid %s] Could not verify BUY @ %d (order %s) — assuming filled (legacy behavior)",
+                        "[RealGrid %s] Could not verify BUY @ %d (order %s): kept as open, asked again on the next sync",
                         cfg.symbol, buy_price, oid,
                     )
+                    continue
                 # Book the fill through the shared ledger, added to any lot
                 # already open at this price (e.g. a cancelled partial BUY).
                 order_qty = state.current_order_size if state.current_order_size > 0 else cfg.order_size
                 executed = order_qty
-                if verdict == "filled":
-                    known = await self._final_executed_qty(self._http, cfg.symbol, oid)
-                    if known and known > 0:
-                        executed = known
+                known = await self._final_executed_qty(self._http, cfg.symbol, oid)
+                if known and known > 0:
+                    executed = known
                 self._book_buy_fill(state, buy_price, oid, executed)
                 state.orders_filled += 1
                 state.last_fill_timestamp = time.time()
@@ -2078,9 +2078,10 @@ class RealGridBot:
                     continue
                 if verdict == "unknown":
                     logger.warning(
-                        "[RealGrid %s] Could not verify SELL @ %d (order %s) — assuming filled (legacy behavior)",
+                        "[RealGrid %s] Could not verify SELL @ %d (order %s): kept as open, asked again on the next sync",
                         cfg.symbol, sell_price, oid,
                     )
+                    continue
 
                 # Book the sell against the lots it sold, sized by what it
                 # actually executed (a smaller fill shrinks its lot).
@@ -2722,7 +2723,7 @@ class RealGridBot:
                           Binance app); must NOT be booked as a fill
             "open"      — still on the book (open-orders snapshot raced);
                           skip processing this tick
-            "unknown"   — status query failed; caller decides the fallback
+            "unknown"   — status query failed; the order stays tracked, no fill is booked
         """
         try:
             resp = await self._http.get(

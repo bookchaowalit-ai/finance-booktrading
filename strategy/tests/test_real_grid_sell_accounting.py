@@ -1161,3 +1161,27 @@ async def test_uncertain_submission_survives_a_restart(monkeypatch):
 
     result = await restarted.kill()
     assert result["contained"] is False and result["uncertain"]
+
+
+@pytest.mark.asyncio
+async def test_an_order_whose_status_cannot_be_read_is_never_booked_as_filled(monkeypatch):
+    """Both orders left the open list and the status query fails: nothing is
+    booked until the exchange answers, then each is booked once."""
+    state = _lots(p100=1.0)
+    state.active_buys = {90.0: "11"}
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={11: 1.0, 12: 1.0})
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert state.active_buys == {90.0: "11"} and state.active_sells == {110.0: "12"}
+    assert 90.0 not in state.lot_qty and state.lot_qty[100.0] == pytest.approx(1.0)
+    assert state.cumulative_pnl == 0
+    bot._risk.record_trade_result.assert_not_called()
+
+    bot._verify_fill = AsyncMock(return_value="filled")
+    await bot._sync_open_orders(cfg, state)
+
+    assert "11" not in state.active_buys.values() and "12" not in state.active_sells.values()
+    assert state.lot_qty[90.0] == pytest.approx(1.0) and state.cumulative_pnl > 0
