@@ -48,9 +48,12 @@
   },
   "overrides": {
     "postcss": "$postcss",
-    "glob": "^14.0.6",
+    "glob": {
+      ".": "^14.0.6",
+      "minimatch": "^11.0.25"
+    },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.25"
     }
   }
 }
