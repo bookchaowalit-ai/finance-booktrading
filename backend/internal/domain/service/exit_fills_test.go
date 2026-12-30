@@ -711,3 +711,28 @@ func TestATriggeredExitIsStoredBeforeTheSale(t *testing.T) {
 		t.Fatalf("resumed %+v", resumed)
 	}
 }
+
+// Nor does a restart, or a stop after an ordinary sell, sell the coins again.
+func TestALostSaleIsNeverFollowedByAnother(t *testing.T) {
+	ex := newExitExchange()
+	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
+	for _, exit := range []bool{true, false} {
+		svc := storeService(&positionStoreRepo{}, ex)
+		order := &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: exit, unknown: true, cancelUnsure: true, quantity: 1, price: 140, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+		states := map[stateKey]storedState{{model.BotModeGrid, testGrid.symbol}: {Quantity: 1, Cost: 100, Pending: storeOrder(order)}}
+		if _, _, _, err := svc.splitStates(context.Background(), states, model.BotModeGrid, testGrid.symbol, nil); !errors.Is(err, input.ErrOrderUnread) {
+			t.Fatalf("exit=%v err=%v", exit, err)
+		}
+		book := newGridBook(testGrid)
+		now := time.Now()
+		book.now = func() time.Time { return now }
+		book.position, book.cost, book.provider, book.rule, book.pending = 1, 100, "binance", stopAt(5), order
+		for i := 0; i < 5; i++ {
+			now = now.Add(gridUnknownGrace)
+			svc.gridStep(context.Background(), testGrid, book, 80, ex)
+		}
+		if len(ex.sells()) != 0 || book.pending != order {
+			t.Fatalf("exit=%v sells=%v", exit, ex.sells())
+		}
+	}
+}

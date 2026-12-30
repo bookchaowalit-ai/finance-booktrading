@@ -249,7 +249,7 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count
 		level := "warning"
-		if errors.Is(err, errExitUnsure) {
+		if errors.Is(err, errSaleUnsure) {
 			level = "error"
 		}
 		logger.Warn("Signal order reconciliation failed", "symbol", symbol, "clientOrderId", order.clientOrderID, "error", err)

@@ -233,16 +233,23 @@ func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gri
 	if err == nil && report.state == gridOrderNotFound && order.seen() && !noExitRules(order.provider) {
 		return report, errNotFoundNow
 	}
-	if err == nil && report.state == gridOrderNotFound && order.exit {
-		return report, errExitUnsure
+	if err == nil && report.state == gridOrderNotFound && order.sellsOnce() {
+		return report, errSaleUnsure
 	}
 	return report, err
 }
 
-// errExitUnsure: a market sale of the whole position got no answer. The exchange
-// can be late to show it, and sent again it could sell other coins of the
-// account, so only the user can say that it did not happen.
-var errExitUnsure = errors.New("the sale got no answer and the exchange does not show it; it is not sent again. " +
+// sellsOnce reports whether a miss never clears the order. After a sale that got
+// no answer the bot would sell the same coins again, by its stop or by the grid.
+// Bitkub forgets old orders; no rule sells there.
+func (o *gridPendingOrder) sellsOnce() bool {
+	return o.exit || o.side == "SELL" && !noExitRules(o.provider)
+}
+
+// errSaleUnsure: a sale got no answer. The exchange can be late to show it, and
+// sent again it could sell other coins of the account, so only the user can say
+// that it did not happen.
+var errSaleUnsure = errors.New("the sale got no answer and the exchange does not show it; it is not sent again. " +
 	"Check it on the exchange: if the coins are still there nothing protects them, so sell them there and stop the bot")
 
 // errNotFoundNow: how much of the order filled is not known, and a guess could
