@@ -352,8 +352,7 @@ func TestStoppingCancelsTheOpenBuy(t *testing.T) {
 	if len(ex.cancels) != 1 || left() != 1 {
 		t.Fatalf("cancels=%v left=%d", ex.cancels, left())
 	}
-	var gate *input.OrdersLeftError
-	if err := svc.Start(context.Background(), nil); !errors.As(err, &gate) {
+	if err := svc.Start(context.Background(), nil); !errors.Is(err, input.ErrOrderOpen) {
 		t.Fatalf("a new run started beside an order of the last one: %v", err)
 	}
 	ex.status["b"] = gridOrderReport{state: gridOrderDone}
@@ -385,7 +384,7 @@ func TestStartKnowsTheOrderOfAnEarlierProcess(t *testing.T) {
 		t.Fatalf("records %v", repo.orders)
 	}
 	restarted := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
-	restarted.orderLookup = func(string) gridExchange { return &lookupStub{report: gridOrderReport{state: gridOrderOpen}} }
+	restarted.orderLookup = func(string) gridExchange { return &lookupStub{err: errors.New("down")} }
 	var gate *input.OrdersLeftError
 	if err := restarted.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL", CheckedOrders: []string{"another"}}); !errors.As(err, &gate) {
 		t.Fatalf("start = %v", err)
@@ -545,6 +544,7 @@ func TestALostExitIsSentAgainWithNewKeys(t *testing.T) {
 	book.pending = order
 	ex := newExitExchange()
 	ex.keys, ex.lookupErr = "newnew", exchange.ErrOtherKeys
+	order.ownedBefore, ex.free, ex.gone = 1, 1, true
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	now = now.Add(gridUnknownGrace)
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
@@ -609,7 +609,8 @@ func TestALostSellThatSoldAPart(t *testing.T) {
 
 // After a cancel without a clear answer a miss does not clear the order.
 func TestAnUnsureCancelIsNotForgotten(t *testing.T) {
-	svc, _ := newSignalTestService(model.BotModeAuto)
+	repo := &unresolvedStoreRepo{}
+	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
 	ex := newExitExchange()
 	ex.cancelErr = errors.New("timeout")
 	ex.status["b"] = gridOrderReport{state: gridOrderNotFound}
@@ -619,5 +620,45 @@ func TestAnUnsureCancelIsNotForgotten(t *testing.T) {
 	svc.reconcileUnresolved(true)
 	if left, _ := svc.leftOrders(context.Background()); len(left) != 1 {
 		t.Fatalf("left=%v", left)
+	}
+	// Nor after a restart.
+	restarted := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	restarted.orderLookup = svc.orderLookup
+	restarted.reconcileUnresolved(true)
+	if left, _ := restarted.leftOrders(context.Background()); len(left) != 1 || time.Since(left[0].SubmittedAt) < time.Minute {
+		t.Fatalf("after a restart left=%v", left)
+	}
+}
+
+// The user's confirmation is for orders nobody can find, not for an open one.
+func TestAnOpenOrderCannotBeConfirmedAway(t *testing.T) {
+	repo := &unresolvedStoreRepo{}
+	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	ex := newExitExchange()
+	ex.cancelErr = errors.New("down")
+	ex.status["b"] = gridOrderReport{state: gridOrderOpen}
+	svc.orderLookup = func(string) gridExchange { return ex }
+	svc.parkUnknownOrders("BTCUSDT", unknownOrder("b", time.Hour))
+	if err := svc.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL", CheckedOrders: []string{"b"}}); !errors.Is(err, input.ErrOrderOpen) {
+		t.Fatalf("start = %v", err)
+	}
+}
+
+func TestALostExitWithoutABalanceWaitsForTheUser(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	ex := newExitExchange()
+	ex.sizeErr, ex.placeErr = errors.New("down"), exchange.ErrOrderStateUnknown
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	ex.sizeErr, ex.status[ex.orders[0].id] = nil, gridOrderReport{state: gridOrderNotFound}
+	for i := 0; i < 5; i++ {
+		now = now.Add(gridUnknownGrace)
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	}
+	if len(ex.sells()) != 1 || book.pending == nil {
+		t.Fatalf("sells=%v", ex.sells())
 	}
 }

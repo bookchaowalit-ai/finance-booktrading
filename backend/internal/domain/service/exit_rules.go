@@ -209,18 +209,23 @@ func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *g
 // lookupOrder is ex.lookup for an order of a position. A miss counts as one with
 // other keys too once those are proven to be of the same account (proof, nil
 // without a position). And a sell whose coins left the account was sold, however
-// long the exchange does not find it: sent again, it would sell other coins.
+// long the exchange does not find it: sent again, it would sell other coins. When
+// even that cannot be told, a market sell stays pending and the user is told.
 func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof, now time.Time) (gridOrderReport, error) {
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
 		report, err = gridOrderReport{state: gridOrderNotFound}, nil
 	}
-	if err != nil || report.state != gridOrderNotFound || order.side != "SELL" || order.ownedBefore <= 0 || !order.gone(now) {
+	if err != nil || report.state != gridOrderNotFound || order.side != "SELL" || !order.gone(now) {
 		return report, err
 	}
 	sizer, ok := ex.(exitSizer)
-	if !ok {
+	if !ok || order.ownedBefore <= 0 && !order.exit {
 		return report, nil
+	}
+	if order.ownedBefore <= 0 {
+		// Nothing tells whether it sold: a second market sell cannot be undone.
+		return report, errors.New("the exchange does not find this sell, and the balance before it is not known: check on the exchange whether it sold, then stop and start the bot")
 	}
 	_, _, owned, err := sizer.sellable(ctx, order.provider, order.quantity, order.exit)
 	if err == nil && owned < 0 {

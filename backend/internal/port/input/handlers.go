@@ -61,6 +61,10 @@ func (e *OrdersLeftError) Error() string {
 	return "an order of an earlier run may still be open; try again in a minute, or cancel it on the exchange and confirm that: " + e.Detail
 }
 
+// ErrOrderOpen is returned by BotHandler.Start while the exchange reports an
+// order of an earlier run as open and does not cancel it.
+var ErrOrderOpen = errors.New("an order of an earlier run is open on the exchange and could not be cancelled; cancel it there, then start again")
+
 // ErrLateFills is returned once by BotHandler.Start when an order of an earlier
 // run turned out to have filled.
 var ErrLateFills = errors.New("an order of an earlier run went through and no stop-loss watches it; decide about those coins, then start again")

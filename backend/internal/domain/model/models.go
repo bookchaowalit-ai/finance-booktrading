@@ -121,6 +121,9 @@ type UnresolvedOrder struct {
 	ClientOrderID string    `json:"client_order_id"`
 	Exchange      string    `json:"exchange,omitempty"`
 	SubmittedAt   time.Time `json:"submitted_at"`
+	// CancelUnsure: a cancel got no clear answer, so a later "not found" does
+	// not prove that the order never existed.
+	CancelUnsure bool `json:"-"`
 }
 
 // OrderRequest represents an incoming order request

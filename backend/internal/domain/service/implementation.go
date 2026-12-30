@@ -502,8 +502,12 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	if idle {
 		// Cancels what an earlier run left open. What such an order filled is
 		// shown to the user before a new run starts.
-		if fills := s.reconcileUnresolved(false); len(fills) > 0 {
+		fills, open := s.reconcileUnresolved(false)
+		if len(fills) > 0 {
 			return fmt.Errorf("%w: %s", input.ErrLateFills, strings.Join(fills, ", "))
+		}
+		if len(open) > 0 { // seen just now: not for the user to confirm away
+			return fmt.Errorf("%w: %s", input.ErrOrderOpen, strings.Join(open, ", "))
 		}
 	}
 	s.runningMu.Lock()
@@ -528,7 +532,6 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 			}
 			return &input.OrdersLeftError{Orders: left, Detail: strings.Join(names, ", ")}
 		}
-		s.forgetLeftOrders(left)
 	}
 	s.runLoops = &sync.WaitGroup{}
 
@@ -560,6 +563,7 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 		return fmt.Errorf("failed to record traded symbol: %w", err)
 	}
 
+	s.forgetLeftOrders(left) // confirmed above, and nothing can fail any more
 	runCtx, cancel := context.WithCancel(context.Background())
 	s.ctx, s.cancel = runCtx, cancel
 	s.isRunning = true
@@ -880,6 +884,7 @@ func (s *BotServiceImpl) cancelAndLookup(ctx context.Context, symbol string, o *
 	ex := s.lookupFor(symbol)
 	if err := ex.cancel(ctx, o.provider, o.clientOrderID, o.submittedAt); err != nil {
 		o.cancelUnsure = true
+		s.settleSubmission(symbol, o, true) // known after a restart too
 		logger.Warn("Order not cancelled at stop", "symbol", symbol, "clientOrderId", o.clientOrderID, "error", err)
 	}
 	report, err := ex.lookup(ctx, o.provider, o.clientOrderID, o.submittedAt)
@@ -951,7 +956,11 @@ func (s *BotServiceImpl) settleSubmission(symbol string, o *gridPendingOrder, un
 	defer cancel()
 	var err error
 	if unknown {
-		err = store.SaveUnresolvedOrder(ctx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt})
+		submittedAt := o.submittedAt
+		if o.cancelUnsure {
+			submittedAt = submittedAt.Add(unsureShift)
+		}
+		err = store.SaveUnresolvedOrder(ctx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: submittedAt})
 	} else {
 		err = store.DeleteUnresolvedOrder(ctx, o.clientOrderID)
 	}
@@ -960,23 +969,36 @@ func (s *BotServiceImpl) settleSubmission(symbol string, o *gridPendingOrder, un
 	}
 }
 
+// unsureShift marks a stored record as CancelUnsure without another column: its
+// submission time is moved this far ahead. storedUnresolved undoes it.
+const unsureShift = 100 * 365 * 24 * time.Hour
+
 // storedUnresolved lists the durable submission records (none without a store).
 func (s *BotServiceImpl) storedUnresolved(ctx context.Context) ([]model.UnresolvedOrder, error) {
 	store, ok := s.botStatusRepo.(repository.UnresolvedOrderStore)
 	if !ok {
 		return nil, nil
 	}
-	return store.ListUnresolvedOrders(ctx)
+	orders, err := store.ListUnresolvedOrders(ctx)
+	out := make([]model.UnresolvedOrder, 0, len(orders))
+	for _, o := range orders {
+		if o.SubmittedAt.After(time.Now().Add(unsureShift / 2)) {
+			o.SubmittedAt, o.CancelUnsure = o.SubmittedAt.Add(-unsureShift), true
+		}
+		out = append(out, o)
+	}
+	return out, err
 }
 
 // reconcileUnresolved looks every parked submission up with a context of its
 // own (the run's is cancelled). An order the exchange knows in any state is
 // resolved, except an open one: that is cancelled, and kept until it is final. One
 // still not found after gridUnknownGrace never reached the exchange.
-// It returns, and reports, what such orders had filled. Without believeMiss a
+// It returns, and reports, what such orders had filled, and which are open and
+// could not be cancelled. Without believeMiss a
 // record of an earlier process is kept when nothing is found: Binance TH gives a
 // cancelled order another ID, so it may have filled in part. The user is asked.
-func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills []string) {
+func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills, stillOpen []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), botStopReconcileTimeout)
 	defer cancel()
 	// Records from an earlier process too: their submissions may go live.
@@ -991,7 +1013,7 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills []string) 
 	}
 	for _, o := range stored {
 		if _, ok := s.unresolved[o.ClientOrderID]; !ok {
-			orders = append(orders, unresolvedOrder{symbol: o.Symbol, clientOrderID: o.ClientOrderID, submittedAt: o.SubmittedAt, provider: o.Exchange, stored: true})
+			orders = append(orders, unresolvedOrder{symbol: o.Symbol, clientOrderID: o.ClientOrderID, submittedAt: o.SubmittedAt, provider: o.Exchange, stored: true, cancelUnsure: o.CancelUnsure})
 		}
 	}
 	s.tradedMu.Unlock()
@@ -1013,6 +1035,7 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills []string) 
 			open := &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt, unknown: true}
 			if report, final = s.cancelAndLookup(ctx, o.symbol, open); !final {
 				s.parkUnknownOrders(o.symbol, open)
+				stillOpen = append(stillOpen, fmt.Sprintf("%s %s on %s", o.symbol, o.clientOrderID, o.provider))
 				continue
 			}
 		}
@@ -1035,7 +1058,7 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills []string) 
 			})
 		}
 	}
-	return fills
+	return fills, stillOpen
 }
 
 // liveExchange is the exchange view for orders of one symbol; each order
