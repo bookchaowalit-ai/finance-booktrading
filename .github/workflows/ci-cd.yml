@@ -211,4 +211,6 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             cd /opt/bookfinance
-            ./deploy.sh production
+            # Not deploy.sh: a checkout from before this script has an old one without checks.
+            [ -x scripts/deploy-production.sh ] || { echo "STOPPED: update the checkout by hand first (RUNBOOK.md)"; exit 1; }
+            ./scripts/deploy-production.sh
