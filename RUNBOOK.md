@@ -157,10 +157,11 @@ container. Stopping a container does not cancel open orders.
    stop the Go loop on the backend. This does not cancel orders. First note
    the exchange and symbol it traded (`/api/bot/status`), then stop it:
    ```bash
-   curl -s http://127.0.0.1:8080/api/bot/status -H "Authorization: Bearer $AUTH_TOKEN"; echo
-   curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/api/bot/stop -H "Authorization: Bearer $AUTH_TOKEN"
+   curl -s -m 10 http://127.0.0.1:8080/api/bot/status -H "Authorization: Bearer $AUTH_TOKEN"; echo
+   curl -s -m 10 -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/api/bot/stop -H "Authorization: Bearer $AUTH_TOKEN"
    ```
-   Only `200` (loop stopped) or `409` (no loop running) counts as stopped.
+   Each call gives up after 10 seconds; send the stop even when the status
+   does not come. Only `200` (loop stopped) or `409` (no loop running) counts as stopped.
    After any other answer the loop may still place orders: stop the container
    (`docker compose stop backend`, on production with
    `-f docker-compose.prod.yml`) before step 4.
@@ -372,11 +373,15 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    recreate `strategy` without the flag.
    Do not run `./deploy.sh` for this step: it pulls `main` again and runs
    `down` without the override.
-5. Right after the restart, run the §Configure check with
-   `-f docker-compose.prod.yml -f <override-file>`. After a rollback only an
-   explicit `true` is safe; "unset" is not. When it shows safety mode, do
+5. Right after the restart, read the flag itself. Do not use the §Configure
+   check here: it calls an unset flag safety mode, and older code trades real
+   money when the flag is unset.
+   ```bash
+   docker compose -f docker-compose.prod.yml -f <override-file> exec -T strategy printenv BINANCE_TH_USE_TESTNET
+   ```
+   Only when this prints exactly `true` is the bot in safety mode: then do
    **not** call the kill: it cancels every open order on its symbols, also
-   ones placed by hand. When it shows anything else, kill real grid again and
+   ones placed by hand. When it prints anything else or nothing, kill real grid again and
    confirm `contained: true` (the on/off switch lives in memory, and a new
    `strategy` container starts with it on). An answer without the field
    `contained` (older releases answer only `status: killed`) confirms
