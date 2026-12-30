@@ -109,8 +109,8 @@ type gridPendingOrder struct {
 	cancelRequestedAt time.Time
 	// cancelNow asks for the cancel without waiting for gridOrderMaxAge.
 	cancelNow bool
-	// cancelUnsure is set when a cancel at stop got no clear answer: Binance TH
-	// gives a cancelled order another ID, so a miss proves nothing after it.
+	// cancelUnsure is set once a cancel was asked for: Binance TH gives a
+	// cancelled order another ID, so to a later run a miss proves nothing.
 	cancelUnsure bool
 	// exit marks a stop-loss/take-profit order: it is sent as a MARKET order
 	// (price is only the last price seen, for the record). dust is the
@@ -287,6 +287,17 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		return ""
 	}
 
+	// What the account holds before a sell tells later whether it was sold, should
+	// the answer get lost. This sell can wait until the exchange says it.
+	owned, dust := -1.0, 0.0
+	if sizer, ok := ex.(exitSizer); ok && side == "SELL" {
+		var err error
+		if _, dust, owned, err = sizer.sellable(ctx, selected, quantity, false); err != nil {
+			logger.Warn("Grid SELL waits: balance not known", "symbol", symbol, "error", err)
+			return ""
+		}
+	}
+
 	clientOrderID := book.nextClientOrderID()
 	logger.Info("Grid "+side+" signal", "symbol", symbol, "price", currentPrice, "qty", quantity, "level", level, "clientOrderId", clientOrderID)
 
@@ -299,7 +310,9 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		submittedAt:   book.now(),
 		// Pinned before the record: the record names the exchange the
 		// order goes to, even if the process dies mid-placement.
-		provider: selected,
+		provider:    selected,
+		dust:        dust,
+		ownedBefore: owned,
 	}, ex)
 }
 
@@ -417,6 +430,7 @@ func (s *BotServiceImpl) cancelStaleGridOrder(ctx context.Context, grid gridPara
 		return
 	}
 	order.cancelRequestedAt = now
+	s.noteCancel(grid.symbol, order)
 	err := ex.cancel(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if err != nil {
 		logger.Warn("Grid stale order cancel failed", "symbol", grid.symbol, "clientOrderId", order.clientOrderID, "error", err)

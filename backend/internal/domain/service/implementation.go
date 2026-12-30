@@ -882,12 +882,20 @@ func (s *BotServiceImpl) closeOrders(orders map[string]*gridPendingOrder) {
 	}
 }
 
+// noteCancel records, before a cancel is sent, that one was: a run after a
+// crash must not take a miss for an order that was never placed.
+func (s *BotServiceImpl) noteCancel(symbol string, o *gridPendingOrder) {
+	if !o.cancelUnsure {
+		o.cancelUnsure = true
+		s.settleSubmission(symbol, o, true)
+	}
+}
+
 // cancelAndLookup cancels one order and reports whether it is final now.
 func (s *BotServiceImpl) cancelAndLookup(ctx context.Context, symbol string, o *gridPendingOrder) (gridOrderReport, bool) {
 	ex := s.lookupFor(symbol)
+	s.noteCancel(symbol, o)
 	if err := ex.cancel(ctx, o.provider, o.clientOrderID, o.submittedAt); err != nil {
-		o.cancelUnsure = true
-		s.settleSubmission(symbol, o, true) // known after a restart too
 		logger.Warn("Order not cancelled at stop", "symbol", symbol, "clientOrderId", o.clientOrderID, "error", err)
 	}
 	report, err := ex.lookup(ctx, o.provider, o.clientOrderID, o.submittedAt)

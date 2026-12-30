@@ -680,3 +680,63 @@ func TestAKnownOrderIsNotForgottenOnAMiss(t *testing.T) {
 		t.Fatalf("fills=%v", fills)
 	}
 }
+
+// An ordinary sell whose answer was lost sold: the stop does not sell it again.
+func TestALostGridSellIsNotSoldAgainByTheStop(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(stopAt(5))
+	book.position, book.cost, book.provider = 1, 100, ex.currentProvider()
+	ex.free, ex.gone, ex.step, ex.placeErr = 5, true, 0.001, exchange.ErrOrderStateUnknown
+	grid := testGrid
+	grid.quantity = 1
+	svc.submitGridOrder(context.Background(), grid, book, sellWithBalance(book, ex), ex)
+	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
+	ex.free = 4
+	for i := 0; i < 5; i++ {
+		*now = now.Add(gridUnknownGrace)
+		svc.gridStep(context.Background(), grid, book, 50, ex)
+	}
+	if len(ex.sells()) != 1 || book.position != 0 {
+		t.Fatalf("sells=%v position=%v", ex.sells(), book.position)
+	}
+}
+
+// The grid reads the balance before an ordinary sell, and waits without it.
+func TestAGridSellKnowsTheBalanceBeforeIt(t *testing.T) {
+	for _, down := range []bool{false, true} {
+		svc, _, book, ex, _ := exitGrid(stopAt(5))
+		book.position, book.cost, book.provider = testGrid.quantity, 100*testGrid.quantity, ex.currentProvider()
+		ex.free, ex.gone, ex.placeErr = 5, true, exchange.ErrOrderStateUnknown
+		if down {
+			ex.sizeErr = errors.New("down")
+		}
+		svc.gridStep(context.Background(), testGrid, book, testGrid.upperPrice-1, ex)
+		if down && len(ex.orders) != 0 {
+			t.Fatalf("sold without knowing the balance: %v", ex.orders)
+		}
+		if !down && (book.pending == nil || book.pending.ownedBefore != 5) {
+			t.Fatalf("orders=%v pending=%+v", ex.orders, book.pending)
+		}
+	}
+}
+
+// A cancel during the run is on record before it is sent.
+func TestACancelDuringTheRunIsRemembered(t *testing.T) {
+	repo := &unresolvedStoreRepo{}
+	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	ex := newExitExchange()
+	book := newGridBook(testGrid)
+	order := &gridPendingOrder{clientOrderID: "b", side: "BUY", quantity: 1, price: 100, submittedAt: time.Now().Add(-time.Hour), cancelNow: true}
+	svc.cancelStaleGridOrder(context.Background(), testGrid, book, order, ex)
+	restarted := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	ex.status["b"] = gridOrderReport{state: gridOrderNotFound}
+	restarted.orderLookup = func(string) gridExchange { return ex }
+	restarted.reconcileUnresolved(true)
+	if left, _ := restarted.leftOrders(context.Background()); len(left) != 1 {
+		t.Fatalf("left=%v", left)
+	}
+}
+
+func sellWithBalance(book *gridBook, ex *exitExchange) *gridPendingOrder {
+	return &gridPendingOrder{clientOrderID: book.nextClientOrderID(), side: "SELL", quantity: 1, price: 110,
+		submittedAt: book.now(), provider: ex.currentProvider(), ownedBefore: ex.free, dust: ex.step}
+}

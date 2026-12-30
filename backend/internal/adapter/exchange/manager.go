@@ -477,6 +477,10 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	if otherKeys || m.live != nil && m.live.AccountTag(string(provider)) != m.AccountTag(string(provider)) {
 		return nil, ErrOtherKeys // not sent
 	}
+	// Nor is an exchange that is not selected any more used for a new entry.
+	if side == "BUY" && m.live != nil && m.live.GetCurrentProvider() != provider {
+		return nil, fmt.Errorf("%s is not the selected exchange any more", provider) // not sent
+	}
 
 	switch provider {
 	case config.ExchangeBinance:

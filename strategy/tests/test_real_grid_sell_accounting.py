@@ -1502,3 +1502,36 @@ async def test_a_go_order_taken_over_earlier_is_dropped(monkeypatch):
     await bot._sync_open_orders(cfg, state)
 
     assert 96.0 not in state.active_buys
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("side", ["BUY", "SELL"])
+async def test_a_cancelled_go_order_is_not_booked(monkeypatch, side):
+    """An older version cancelled it and still waits for its final execution."""
+    state = _lots()
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._unresolved_cancels[(cfg.symbol, "7")] = (side, 96.0, None)
+    bot._order_status = AsyncMock(
+        return_value={"status": "CANCELED", "executedQty": "0.5", "side": side, "clientOrderId": "grid-ab12-1"}
+    )
+    bot._book_buy_fill = MagicMock()
+    bot._book_cancelled_sell = AsyncMock()
+
+    await bot._retry_unresolved_buy_cancels(cfg.symbol, state)
+    await bot._retry_unresolved_sell_cancels(cfg.symbol, state)
+
+    assert not bot._unresolved_cancels
+    bot._book_buy_fill.assert_not_called()
+    bot._book_cancelled_sell.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_an_open_go_order_leaves_the_cancel_ledger(monkeypatch):
+    state = _lots()
+    snapshot = [{"orderId": 7, "status": "NEW", "side": "BUY", "price": "96", "clientOrderId": "grid-ab12-1"}]
+    bot, cfg, _ = _bot(monkeypatch, state, open_orders=snapshot)
+    bot._unresolved_cancels[(cfg.symbol, "7")] = ("BUY", 96.0, None)
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert not bot._unresolved_cancels

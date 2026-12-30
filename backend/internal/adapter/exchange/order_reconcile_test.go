@@ -342,6 +342,11 @@ func TestASnapshotKeepsItsKeys(t *testing.T) {
 	if snap.AccountTag("binance") != accountTag("one", false) || snap.binanceExecutor == m.binanceExecutor {
 		t.Fatal("the snapshot changed with the keys")
 	}
+	other := m.Snapshot()
+	other.live = &ExchangeManager{currentProvider: config.ExchangeBinanceTH, apiKeys: other.apiKeys}
+	if _, err := other.PlaceOrderWithClientIDOn(context.Background(), config.ExchangeBinance, "BTCUSDT", "BUY", 1, 1, "grid-r-1-"+other.AccountTag("binance")); err == nil || errors.Is(err, ErrOtherKeys) {
+		t.Fatalf("a new entry went to the exchange of before: %v", err)
+	}
 	if _, err := snap.PlaceOrderWithClientIDOn(context.Background(), config.ExchangeBinance, "BTCUSDT", "BUY", 1, 1, "grid-r-1-"+accountTag("one", false)); !errors.Is(err, ErrOtherKeys) {
 		t.Fatalf("replaced keys still place orders: %v", err)
 	}

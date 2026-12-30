@@ -1085,6 +1085,14 @@ class RealGridBot:
             logger.warning("Kill: order-status for %s %s failed: %s", symbol, order_id, e)
         return None
 
+    def _drop_go_order(self, symbol: str, order_id: str, known: Optional[Dict]) -> bool:
+        """Forget an unresolved cancel of the Go bot's: that bot books its fill."""
+        if not str((known or {}).get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
+            return False
+        logger.warning("[RealGrid %s] cancelled order %s belongs to the Go bot: not booked here", symbol, order_id)
+        self._unresolved_cancels.pop((symbol, order_id), None)
+        return True
+
     async def _final_executed_qty(self, client, symbol: str, order_id: str):
         """Executed quantity the exchange reports after a cancel, or None."""
         status = await self._order_status(client, symbol, order_id)
@@ -1347,6 +1355,8 @@ class RealGridBot:
                         continue
                     side, price, stop_lot = claimed
                     known = await self._order_status(client, symbol, order_id)
+                    if self._drop_go_order(symbol, order_id, known):
+                        continue
                     final = known and known.get("status") in self.FINAL_ORDER_STATUSES
                     if not final:
                         # Live (an earlier cancel failed) or status unknown:
@@ -2004,6 +2014,8 @@ class RealGridBot:
             if sym != symbol or side == "SELL" or order_id in state.active_buys.values():
                 continue
             known = await self._order_status(self._http, symbol, order_id)
+            if self._drop_go_order(symbol, order_id, known):
+                continue
             if not known or known.get("status") not in self.FINAL_ORDER_STATUSES:
                 continue
             try:
@@ -2040,6 +2052,8 @@ class RealGridBot:
             if sym != symbol or side != "SELL" or price <= 0:
                 continue
             known = await self._order_status(self._http, symbol, order_id)
+            if self._drop_go_order(symbol, order_id, known):
+                continue
             # Only a final order can be booked: one whose cancel failed may
             # still be live (and is then still the lot's stop).
             if not known or known.get("status") not in self.FINAL_ORDER_STATUSES:
@@ -2344,6 +2358,8 @@ class RealGridBot:
                     if (cfg.symbol, oid) in self._go_orders:
                         logger.warning("[RealGrid %s] order %s belongs to the Go bot: no longer tracked here", cfg.symbol, oid)
                         del tracked[price]
+            for key in [k for k in self._unresolved_cancels if k in self._go_orders]:
+                del self._unresolved_cancels[key]
             self._go_orders = {o for o in self._go_orders if o[0] != cfg.symbol}
 
         except Exception as e:
