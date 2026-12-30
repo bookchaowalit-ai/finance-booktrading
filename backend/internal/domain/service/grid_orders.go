@@ -206,7 +206,7 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 			s.watchExit(grid.symbol, book, currentPrice)
 		} else if before > positionEpsilon && currentPrice > 0 && book.exiting == "" {
 			entry := costBefore / before
-			reason := book.rule.ExitReason(entry, math.Max(math.Max(book.peak, entry), currentPrice), currentPrice)
+			reason := book.exitReason(entry, math.Max(math.Max(book.peak, entry), currentPrice), currentPrice)
 			if reason != "" && reason != model.ExitTakeProfit {
 				book.exiting = reason
 				s.reportExit(grid.symbol, reason, entry, currentPrice)

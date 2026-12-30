@@ -3,7 +3,6 @@ package exchange
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -15,9 +14,6 @@ import (
 	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/logger"
 )
-
-// bitkubStep is Bitkub's amount precision.
-const bitkubStep = 1e-8
 
 // sellRules is what an exchange accepts as the quantity of a sell. Zero means
 // no limit.
@@ -38,30 +34,9 @@ type sellRules struct {
 // be a multiple of the lot step. When the free balance cannot be read, all of
 // quantity counts as free.
 func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest float64, err error) {
-	// The rules of another network must not decide that the rest is dust.
-	before, err := m.botKeyState(provider)
-	if err != nil {
-		return 0, 0, err
-	}
-	sellable, smallest, err = m.sellableQuantity(ctx, provider, symbol, quantity, market)
-	if err != nil {
-		return 0, 0, err
-	}
-	after, err := m.botKeyState(provider)
-	if err != nil {
-		return 0, 0, err
-	}
-	if after != before {
-		return 0, 0, errors.New("the exchange keys changed while the exit was sized")
-	}
-	return sellable, smallest, nil
-}
-
-func (m *ExchangeManager) sellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest float64, err error) {
 	m.mu.RLock()
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
-	bk := m.bitkubClient
 	m.mu.RUnlock()
 
 	var rules sellRules
@@ -85,11 +60,7 @@ func (m *ExchangeManager) sellableQuantity(ctx context.Context, provider config.
 		}
 		balances, err = thAdapter.GetBalances(ctx)
 	case config.ExchangeBitkub:
-		if bk == nil {
-			return 0, 0, fmt.Errorf("Bitkub client not initialized")
-		}
-		rules = sellRules{base: bitkubBase(symbol), step: bitkubStep}
-		free, err = bk.AvailableBalance(ctx, rules.base)
+		return quantity, 0, nil // no exit rules there (see exit_rules.go)
 	default:
 		return 0, 0, fmt.Errorf("unsupported exchange: %s", provider)
 	}
@@ -118,12 +89,6 @@ func (r sellRules) fit(quantity float64) float64 {
 		return 0
 	}
 	return sellable
-}
-
-// bitkubBase is the coin of a Bitkub symbol ("BTC_THB", "THB_BTC", "BTCTHB").
-func bitkubBase(symbol string) string {
-	s := strings.ToUpper(symbol)
-	return strings.Trim(strings.TrimSuffix(strings.TrimPrefix(s, "THB_"), "THB"), "_")
 }
 
 // floorToStep rounds quantity down to a multiple of step, which itself has at

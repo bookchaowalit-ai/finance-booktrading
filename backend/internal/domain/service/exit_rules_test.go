@@ -420,8 +420,8 @@ func TestAutoExitUsesTheSavedRuleAtMarket(t *testing.T) {
 	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
 
 	rule := svc.autoExitRule(ctx, orders, "BTCUSDT", 0.05, 0.10)
-	if rule.StopLossPercent != 2 || rule.TakeProfitPercent != 10 {
-		t.Fatalf("saved stop-loss must win and the rest stay: %+v", rule)
+	if rule.StopLossPercent != 2 || rule.TakeProfitPercent != 0 {
+		t.Fatalf("the card decides, also what is off: %+v", rule)
 	}
 	svc.autoExitStep(ctx, orders, "BTCUSDT", rule, 98.5, ex)
 	if len(ex.sells()) != 0 {

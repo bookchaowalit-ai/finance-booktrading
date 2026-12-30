@@ -290,37 +290,3 @@ func jsonNum(v int64) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
-
-func TestOrderInfoReportsThePriceOfASell(t *testing.T) {
-	f, c := newFake(t)
-	f.info["9/sell"] = `{"amount":"1","rate":0,"filled":1,"status":"filled","history":[{"amount":0.25,"rate":120},{"amount":0.75,"rate":100}]}`
-	st, err := c.OrderInfo(context.Background(), "btc_thb", "9", "sell")
-	if err != nil || st.ExecutedBase != 1 || st.AvgPrice != 105 {
-		t.Fatalf("state = %+v, %v", st, err)
-	}
-}
-
-// The order can be behind a full page of newer trades.
-func TestFindOrderReadsTheNextHistoryPage(t *testing.T) {
-	since := time.Now()
-	row := `{"order_id":"5","side":"buy","client_id":"other","ts":` + jsonNum(since.UnixMilli()+1000) + `}`
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/v3/market/order-info":
-			w.Write([]byte(`{"error":0,"result":{"amount":"1","rate":100,"filled":1,"status":"filled"}}`))
-		case r.URL.Path == "/api/v3/market/my-order-history" && r.URL.Query().Get("p") == "2":
-			w.Write([]byte(`{"error":0,"result":[{"order_id":"6","side":"sell","client_id":"grid-p-1","ts":` + jsonNum(since.UnixMilli()) + `}]}`))
-		case r.URL.Path == "/api/v3/market/my-order-history":
-			w.Write([]byte(`{"error":0,"result":[` + strings.TrimSuffix(strings.Repeat(row+",", historyPageSize), ",") + `]}`))
-		default:
-			w.Write([]byte(`{"error":0,"result":[]}`))
-		}
-	}))
-	defer srv.Close()
-	c := NewClient("k", "s", false)
-	c.BaseURL = srv.URL
-	st, err := c.FindOrderByClientID(context.Background(), "btc_thb", "grid-p-1", since)
-	if err != nil || st.ID != "6" || st.Status != "FILLED" {
-		t.Fatalf("state = %+v, %v", st, err)
-	}
-}

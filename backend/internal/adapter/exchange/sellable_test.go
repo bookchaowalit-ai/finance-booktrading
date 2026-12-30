@@ -4,10 +4,8 @@ import (
 	"context"
 	"math"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
-	"trading-bot-system/backend/internal/adapter/exchange/bitkub"
 	"trading-bot-system/backend/internal/config"
 )
 
@@ -23,7 +21,7 @@ func TestFloorToStep(t *testing.T) {
 		{0.00999001, 0.00001, 0.00999},
 		{0.00000999, 0.00001, 0},
 		{12.9, 1, 12},
-		{0.123456789, bitkubStep, 0.12345678},
+		{0.123456789, 1e-8, 0.12345678},
 	}
 	for _, c := range cases {
 		if got := floorToStep(c.quantity, c.step); got != c.want {
@@ -66,40 +64,6 @@ func TestSellableQuantityFollowsTheMarketLotSize(t *testing.T) {
 	}
 	if got := commonStep(0.001, 0); got != 0.001 {
 		t.Errorf("commonStep without a market step = %v", got)
-	}
-}
-
-func TestSellableQuantityOnBitkubReadsTheV4Balances(t *testing.T) {
-	var data string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v4/wallet/balances" {
-			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
-		}
-		w.Write([]byte(`{"code":"0","message":"success","data":` + data + `}`))
-	}))
-	defer srv.Close()
-	c := bitkub.NewClient("dummy-key", "dummy-secret", false)
-	c.BaseURL = srv.URL
-	m := &ExchangeManager{bitkubClient: c}
-	for _, data = range []string{
-		`[{"symbol":"THB","available":"900"},{"symbol":"BTC","available":"0.4","reserved":"1"}]`,
-		`{"items":[{"symbol":"BTC","available":0.4}]}`,
-		`{"BTC":{"available":0.4,"reserved":1}}`,
-	} {
-		qty, smallest, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 0.5, true)
-		if err != nil || qty != 0.4 || smallest != bitkubStep {
-			t.Errorf("%s: qty=%v smallest=%v err=%v", data, qty, smallest, err)
-		}
-	}
-	for _, data = range []string{`[]`, `{"BTC":0.4}`, `[{"symbol":"BTC"}]`} {
-		if _, err := c.AvailableBalance(context.Background(), "BTC"); err == nil {
-			t.Errorf("%s: an answer without the balance must be an error, not zero", data)
-		}
-		// The position is still sold, cut to the lot step.
-		qty, _, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 0.123456789, true)
-		if err != nil || qty != 0.12345678 {
-			t.Errorf("%s: qty=%v err=%v", data, qty, err)
-		}
 	}
 }
 
@@ -156,13 +120,5 @@ func TestSellableQuantityOnBinanceTH(t *testing.T) {
 	}
 	if _, _, err = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "ETHTHB", 1, true); err == nil {
 		t.Fatal("a symbol without a lot size must be an error")
-	}
-}
-
-func TestBitkubBase(t *testing.T) {
-	for symbol, want := range map[string]string{"BTC_THB": "BTC", "THB_ETH": "ETH", "btcthb": "BTC"} {
-		if got := bitkubBase(symbol); got != want {
-			t.Errorf("bitkubBase(%q) = %q, want %q", symbol, got, want)
-		}
 	}
 }

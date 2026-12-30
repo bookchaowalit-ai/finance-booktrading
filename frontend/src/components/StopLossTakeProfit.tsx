@@ -263,6 +263,10 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
             you stop and start the bot.
           </p>
           <p>It works only while the bot is running, and does not cover coins bought before the last start.</p>
+          <p>
+            Not used on Bitkub: the grid has no stop there, and Auto uses the levels it was started with. Auto also uses
+            those when everything here is off.
+          </p>
         </div>
 
         {botMode === 'SIGNAL' && (

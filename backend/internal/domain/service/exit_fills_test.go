@@ -337,3 +337,33 @@ func TestGridDoesNotStopANewBuyAtAnOlderPrice(t *testing.T) {
 		t.Fatalf("sells = %+v", s)
 	}
 }
+
+func TestStoppingCancelsTheOpenBuy(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(stopAt(5))
+	svc.orderLookup = func(string) gridExchange { return ex }
+	buy := &gridPendingOrder{clientOrderID: "b", side: "BUY", level: 1, quantity: 1, price: 100, submittedAt: *now, provider: "binance"}
+	book.pending = buy
+	ex.status["b"] = gridOrderReport{state: gridOrderOpen}
+	open := map[string]*gridPendingOrder{testGrid.symbol: buy}
+	svc.closeOrders(open)
+	if len(ex.cancels) != 1 || len(svc.leftOrders()) != 1 {
+		t.Fatalf("cancels=%v left=%v", ex.cancels, svc.leftOrders())
+	}
+	if err := svc.Start(context.Background(), nil); err == nil {
+		t.Fatal("a new run started beside an order of the last one")
+	}
+	ex.status["b"] = gridOrderReport{state: gridOrderDone}
+	svc.reconcileUnresolved()
+	if left := svc.leftOrders(); len(left) != 0 {
+		t.Fatalf("left = %v", left)
+	}
+}
+
+func TestBitkubHasNoGridExit(t *testing.T) {
+	svc, _, book, ex, _ := exitGrid(stopAt(5))
+	book.position, book.cost, book.provider = 1, 100, "bitkub"
+	svc.gridStep(context.Background(), testGrid, book, 50, ex)
+	if s := ex.sells(); len(s) != 0 || book.exiting != "" {
+		t.Fatalf("sells=%+v exiting=%q", s, book.exiting)
+	}
+}

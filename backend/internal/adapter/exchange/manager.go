@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 	"trading-bot-system/backend/internal/adapter/database"
@@ -29,12 +28,9 @@ type ExchangeManager struct {
 	apiKeys          map[string]*config.ExchangeAPIKey
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
-	// botKeys is the API key and network per provider with which the bot placed its first
-	// order there. Guarded by mu.
-	botKeys map[config.ExchangeProvider]botKey
-	// botRunning reports whether a bot run is active; nil = none is. Guarded by mu.
-	botRunning func() bool
-	// keyChanges counts every save and removal of keys. Guarded by mu.
+	// botRun says whether a bot run uses the keys, keyChanges how many saves or
+	// removals are under way. Neither starts while the other is. Guarded by mu.
+	botRun     botRunState
 	keyChanges int
 }
 
@@ -121,85 +117,56 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	return manager
 }
 
-type botKey struct {
-	apiKey  string
-	testnet bool
-}
+type botRunState int
 
-// errBotKeysChanged is never an unknown outcome and never "not found": nothing
-// was sent, and an open order stays open.
-var errBotKeysChanged = errors.New("the exchange keys changed while the bot was in use: it does nothing on this exchange until the keys it started with are saved again or the bot is stopped and started; watch its open position by hand")
+const (
+	botIdle     botRunState = iota
+	botActive               // its orders and positions belong to the saved keys
+	botStopping             // it places nothing more, but may still cancel
+)
 
-// checkBotKeys refuses bot orders, lookups and cancels on a provider whose keys
-// were replaced since the bot's first order there. New keys can be for testnet
-// instead of live, or for another account, and an exit would then sell coins
-// the bot never bought. Saving the first keys again clears it, and so does a
-// new run or a restart, which also forget the positions.
-// pin fixes the keys. The caller holds mu, for writing when pin is set.
-func (m *ExchangeManager) checkBotKeys(provider config.ExchangeProvider, pin bool) error {
-	key, ok := m.apiKeys[string(provider)]
-	if !ok || key == nil {
-		return nil // no client either
+// BeginBotRun keeps the saved keys as they are until EndBotRun: with others
+// (another account, testnet) the bot would lose sight of its orders and coins.
+func (m *ExchangeManager) BeginBotRun() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.keyChanges > 0 {
+		return errors.New("exchange keys are being changed: try again in a moment")
 	}
-	now := botKey{key.APIKey, key.UseTestnet}
-	used, pinned := m.botKeys[provider]
-	if pinned && used != now {
-		return errBotKeysChanged
-	}
-	if pin && !pinned {
-		if m.botKeys == nil {
-			m.botKeys = map[config.ExchangeProvider]botKey{}
-		}
-		m.botKeys[provider] = now
-	}
+	m.botRun = botActive
 	return nil
 }
 
-// GetBotTicker is GetTickerOn for the bot's exits. A price read with other keys
-// (testnet), or while keys changed, even there and back, is an error: it must
-// not trigger a sale.
-func (m *ExchangeManager) GetBotTicker(ctx context.Context, provider config.ExchangeProvider, symbol string) (*TickerInfo, error) {
-	before, err := m.botKeyState(provider)
-	if err != nil {
-		return nil, err
-	}
-	ticker, err := m.GetTickerOn(ctx, provider, symbol)
-	if err != nil {
-		return nil, err
-	}
-	after, err := m.botKeyState(provider)
-	if err != nil {
-		return nil, err
-	}
-	if after != before {
-		return nil, errors.New("the exchange keys changed while the price was read")
-	}
-	return ticker, nil
-}
-
-// SetBotRunning sets how the manager learns whether a bot run is active.
-func (m *ExchangeManager) SetBotRunning(running func() bool) {
+// StoppingBotRun allows keys to be removed again, but not yet replaced.
+func (m *ExchangeManager) StoppingBotRun() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.botRunning = running
+	m.botRun = botStopping
 }
 
-// ForgetBotKeys lets a new run use the keys that are saved now, except on the
-// exchanges in keep, where an order of an earlier run may still be out there.
-func (m *ExchangeManager) ForgetBotKeys(keep map[string]bool) {
+// EndBotRun allows every change of keys again.
+func (m *ExchangeManager) EndBotRun() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for provider := range m.botKeys {
-		if !keep[string(provider)] {
-			delete(m.botKeys, provider)
-		}
-	}
+	m.botRun = botIdle
 }
 
-func (m *ExchangeManager) botKeyState(provider config.ExchangeProvider) (changes int, err error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return m.keyChanges, m.checkBotKeys(provider, false)
+// beginKeyChange refuses a change of keys that a bot run still needs. The
+// caller calls endKeyChange when it is done.
+func (m *ExchangeManager) beginKeyChange(remove bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.botRun == botActive || (m.botRun == botStopping && !remove) {
+		return errors.New("the bot is running with the saved exchange keys: stop the bot first, then change them")
+	}
+	m.keyChanges++
+	return nil
+}
+
+func (m *ExchangeManager) endKeyChange() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.keyChanges--
 }
 
 // GetCurrentProvider returns the current exchange provider
@@ -228,15 +195,10 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
-	// The bot would have to leave its position alone with other keys, so it is
-	// stopped first. Removing keys stays possible at any time.
-	m.mu.RLock()
-	used, pinned := m.botKeys[config.ExchangeProvider(provider)]
-	running := m.botRunning
-	m.mu.RUnlock()
-	if pinned && used != (botKey{apiKey, useTestnet}) && running != nil && running() {
-		return errors.New("the running bot trades with the saved keys of this exchange: stop the bot, then save the new keys")
+	if err := m.beginKeyChange(false); err != nil {
+		return err
 	}
+	defer m.endKeyChange()
 
 	// Save to database
 	if m.dbRepo != nil {
@@ -249,8 +211,6 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	m.keyChanges++
 
 	// Create or update API key configuration in memory
 	m.apiKeys[provider] = &config.ExchangeAPIKey{
@@ -276,10 +236,15 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 
 // DeleteExchange deletes API keys for an exchange provider. The clients that hold them
 // are dropped even when the database fails; the error then says the keys are still stored.
+// While a bot runs they are not removed: its position would be left without a stop.
 func (m *ExchangeManager) DeleteExchange(provider string) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
+	if err := m.beginKeyChange(true); err != nil {
+		return err
+	}
+	defer m.endKeyChange()
 	m.dropClients(provider)
 
 	// A provider without stored keys is not an error for the database.
@@ -301,7 +266,6 @@ func (m *ExchangeManager) dropClients(provider string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.keyChanges++
 	delete(m.apiKeys, provider)
 	switch config.ExchangeProvider(provider) {
 	case config.ExchangeBinance:
@@ -487,41 +451,15 @@ func (m *ExchangeManager) PlaceOrderWithClientID(ctx context.Context, symbol, si
 }
 
 // PlaceOrderWithClientIDOn is PlaceOrderWithClientID on the given provider.
-func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, side string, quantity, price float64, clientOrderID string) (report *OrderReport, err error) {
+func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, side string, quantity, price float64, clientOrderID string) (*OrderReport, error) {
 	if !ValidClientOrderID(clientOrderID) {
 		return nil, fmt.Errorf("invalid client order ID %q", clientOrderID)
 	}
-	if provider == config.ExchangeBitkub && strings.EqualFold(side, "SELL") {
-		// Before the client for the order is taken below, so that keys removed
-		// during this read are not used any more.
-		m.mu.RLock()
-		client := m.bitkubClient
-		m.mu.RUnlock()
-		if client != nil {
-			if err := client.NoteSell(ctx, symbol, clientOrderID); err != nil {
-				return nil, err
-			}
-		}
-	}
-	m.mu.Lock()
+	m.mu.RLock()
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	_, pinned := m.botKeys[provider]
-	err = m.checkBotKeys(provider, true)
-	m.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		// A first order that was refused leaves nothing to look after, so the
-		// keys (which may lack the right to trade) can still be replaced.
-		if !pinned && err != nil && !IsOrderStateUnknown(err) {
-			m.mu.Lock()
-			delete(m.botKeys, provider)
-			m.mu.Unlock()
-		}
-	}()
+	m.mu.RUnlock()
 
 	switch provider {
 	case config.ExchangeBinance:
@@ -600,11 +538,7 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	err := m.checkBotKeys(provider, false)
 	m.mu.RUnlock()
-	if err != nil {
-		return nil, err
-	}
 
 	if provider == config.ExchangeBitkub && bk != nil {
 		return lookupBitkubByClientID(ctx, bk, symbol, clientOrderID, since)
@@ -612,6 +546,7 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 
 	var (
 		order *Order
+		err   error
 		fee   func(ctx context.Context, symbol string, order *Order) float64
 	)
 	switch {
@@ -646,11 +581,7 @@ func (m *ExchangeManager) CancelOrderByClientIDOn(ctx context.Context, provider 
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	err := m.checkBotKeys(provider, false)
 	m.mu.RUnlock()
-	if err != nil {
-		return err
-	}
 
 	switch {
 	case provider == config.ExchangeBinance && executor != nil:

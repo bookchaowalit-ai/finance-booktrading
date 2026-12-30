@@ -255,96 +255,6 @@ func TestPartialFillIsFoundAfterACancel(t *testing.T) {
 	}
 }
 
-// New keys, for live instead of testnet or for another account, must not carry
-// a position along: no order, lookup, cancel or price until a restart.
-func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		w.Write([]byte(`{"orderId":5,"status":"FILLED","executedQty":"1"}`))
-	}))
-	defer srv.Close()
-	m := &ExchangeManager{
-		currentProvider: config.ExchangeBinance,
-		apiKeys:         map[string]*config.ExchangeAPIKey{"binance": {APIKey: "k", UseTestnet: true}},
-		binanceExecutor: NewBinanceOrderExecutorWithBaseURL("k", "s", srv.URL),
-	}
-	ctx := context.Background()
-	keys := func() error { _, err := m.botKeyState(config.ExchangeBinance); return err }
-	place := func(id string) error {
-		_, err := m.PlaceOrderWithClientIDOn(ctx, config.ExchangeBinance, "BTCUSDT", "SELL", 1, 0, id)
-		return err
-	}
-	if err := place("grid-net-1"); err != nil {
-		t.Fatal(err)
-	}
-	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "live", UseTestnet: false}
-	before := calls
-	if err := place("grid-net-2"); !errors.Is(err, errBotKeysChanged) || IsOrderStateUnknown(err) {
-		t.Fatalf("place = %v", err)
-	}
-	if _, err := m.LookupOrderByClientID(ctx, "BTCUSDT", "grid-net-1"); err == nil || errors.Is(err, ErrOrderNotFound) {
-		t.Fatalf("lookup = %v", err)
-	}
-	if err := m.CancelOrderByClientID(ctx, "BTCUSDT", "grid-net-1", time.Now()); err == nil || errors.Is(err, ErrOrderNotFound) {
-		t.Fatalf("cancel = %v", err)
-	}
-	if calls != before {
-		t.Fatal("the live account was contacted")
-	}
-	if keys() == nil {
-		t.Fatal("a price of other keys must not be used")
-	}
-	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k2", UseTestnet: true}
-	if err := place("grid-net-4"); !errors.Is(err, errBotKeysChanged) {
-		t.Fatalf("another account of the same network: %v", err)
-	}
-	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: false}
-	if keys() == nil {
-		t.Fatal("the same key on the other network must be refused")
-	}
-	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: true}
-	if err := place("grid-net-3"); err != nil {
-		t.Fatalf("the first keys must work: %v", err)
-	}
-	save := func(testnet bool) {
-		t.Helper()
-		if err := m.ConfigureExchange("binance", "k", "s", testnet); err != nil {
-			t.Fatal(err)
-		}
-	}
-	save(false)
-	if keys() == nil {
-		t.Fatal("the other network must be refused")
-	}
-	save(true) // back to the first keys: the bot can look after its position again
-	if err := keys(); err != nil {
-		t.Fatal(err)
-	}
-
-	// A price read across a change, even there and back, does not count.
-	m.binanceAdapter = NewBinanceAdapter("k", "s", true)
-	flip := true
-	ticker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if flip {
-			save(false)
-			save(true)
-		}
-		w.Write([]byte(`{"symbol":"BTCUSDT","lastPrice":"50","price":"50"}`))
-	}))
-	defer ticker.Close()
-	old := http.DefaultTransport
-	http.DefaultTransport = redirectTo(ticker.URL)
-	defer func() { http.DefaultTransport = old }()
-	if p, err := m.GetBotTicker(ctx, config.ExchangeBinance, "BTCUSDT"); err == nil {
-		t.Fatalf("price of a changed account used: %+v", p)
-	}
-	flip = false
-	if p, err := m.GetBotTicker(ctx, config.ExchangeBinance, "BTCUSDT"); err != nil || p.LastPrice != 50 {
-		t.Fatalf("ticker = %+v, %v", p, err)
-	}
-}
-
 // redirectTo sends every request to a local test server.
 type redirectTo string
 
@@ -354,68 +264,35 @@ func (to redirectTo) RoundTrip(r *http.Request) (*http.Response, error) {
 	return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
 }
 
-func TestARefusedFirstOrderDoesNotTieTheBotToItsKeys(t *testing.T) {
-	status := http.StatusBadRequest
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(status)
-		w.Write([]byte(`{"code":-2015,"msg":"Invalid API-key, IP, or permissions for action."}`))
-	}))
-	defer srv.Close()
-	m := &ExchangeManager{
-		apiKeys:         map[string]*config.ExchangeAPIKey{"binance": {APIKey: "read-only"}},
-		binanceExecutor: NewBinanceOrderExecutorWithBaseURL("k", "s", srv.URL),
-	}
-	place := func(id string) {
-		if _, err := m.PlaceOrderWithClientIDOn(context.Background(), config.ExchangeBinance, "BTCUSDT", "BUY", 1, 0, id); err == nil {
-			t.Fatal("expected an error")
-		}
-	}
-	place("grid-ref-1")
-	if len(m.botKeys) != 0 {
-		t.Fatal("a refused first order must not pin the keys")
-	}
-	status = http.StatusBadGateway // may have gone through
-	place("grid-ref-2")
-	status = http.StatusBadRequest
-	place("grid-ref-3")
-	if len(m.botKeys) != 1 {
-		t.Fatal("an order that may exist must pin the keys")
-	}
-}
-
-func TestSizingAnExitNeedsTheKeysOfTheBot(t *testing.T) {
-	m := &ExchangeManager{
-		apiKeys: map[string]*config.ExchangeAPIKey{"bitkub": {APIKey: "new"}},
-		botKeys: map[config.ExchangeProvider]botKey{config.ExchangeBitkub: {apiKey: "old"}},
-	}
-	if _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 1, true); !errors.Is(err, errBotKeysChanged) {
-		t.Fatalf("err = %v", err)
-	}
-	m.ForgetBotKeys(map[string]bool{"bitkub": true}) // an order of the last run is still out there
-	if _, err := m.botKeyState(config.ExchangeBitkub); err == nil {
-		t.Fatal("the keys of an open order must stay")
-	}
-	m.ForgetBotKeys(map[string]bool{"binance": true}) // a new run
-	if _, err := m.botKeyState(config.ExchangeBitkub); err != nil {
+func TestKeysStayAsTheyAreWhileTheBotRuns(t *testing.T) {
+	m := &ExchangeManager{apiKeys: map[string]*config.ExchangeAPIKey{"bitkub": {APIKey: "old"}}}
+	save := func() error { return m.ConfigureExchange("bitkub", "new", "s", false) }
+	if err := m.BeginBotRun(); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestKeysAreNotReplacedUnderARunningBot(t *testing.T) {
-	running := true
-	m := &ExchangeManager{
-		apiKeys: map[string]*config.ExchangeAPIKey{"bitkub": {APIKey: "old"}},
-		botKeys: map[config.ExchangeProvider]botKey{config.ExchangeBitkub: {apiKey: "old"}},
+	if save() == nil || m.DeleteExchange("bitkub") == nil || m.apiKeys["bitkub"].APIKey != "old" {
+		t.Fatal("keys changed under a running bot")
 	}
-	m.SetBotRunning(func() bool { return running })
-	if err := m.ConfigureExchange("bitkub", "new", "s", false); err == nil || m.apiKeys["bitkub"].APIKey != "old" {
-		t.Fatalf("keys replaced while the bot holds a position: %v", err)
+	m.StoppingBotRun()
+	if save() == nil {
+		t.Fatal("keys replaced while the bot may still cancel its orders")
 	}
-	if err := m.ConfigureExchange("bitkub", "old", "s2", false); err != nil {
-		t.Fatal(err) // the same key with a corrected secret
+	if err := m.DeleteExchange("bitkub"); err != nil {
+		t.Fatal(err)
 	}
-	running = false
-	if err := m.ConfigureExchange("bitkub", "new", "s", false); err != nil {
+	m.EndBotRun()
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	// And no run starts in the middle of a change.
+	if err := m.beginKeyChange(false); err != nil {
+		t.Fatal(err)
+	}
+	if m.BeginBotRun() == nil {
+		t.Fatal("a run began while keys were being saved")
+	}
+	m.endKeyChange()
+	if err := m.BeginBotRun(); err != nil {
 		t.Fatal(err)
 	}
 }

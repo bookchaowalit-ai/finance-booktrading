@@ -26,12 +26,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -53,15 +51,8 @@ var (
 // may or may not have been created.
 const codeServerError = 90
 
-// One lookup reads up to historyPages pages of historyPageSize rows.
-const (
-	historyPageSize = 100
-	historyPages    = 10
-)
-
-// creditRounding is what one fill of a buy can lose when it is credited with 8
-// decimals. It counts as fee, so that no unsellable rest is expected.
-const creditRounding = 1e-8
+// historyPageSize is how many history rows one lookup reads.
+const historyPageSize = 100
 
 // clockSkew widens the lookup window around the submission time.
 const clockSkew = 5 * time.Second
@@ -107,60 +98,6 @@ func (f *flexString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// orderRef names an order for OrderInfo.
-type orderRef struct{ id, side string }
-
-// knownOrders remembers Bitkub's ID of every order seen here. A filled order can
-// leave the open orders before the trade history shows it; by ID its state is
-// read directly. Not part of the client, because new keys replace the client.
-var knownOrders sync.Map // BaseURL|symbol|client id -> orderRef
-
-// balanceTimeout bounds the balance read before a sell, which must not wait.
-const balanceTimeout = 3 * time.Second
-
-// soldFrom remembers the free balance just before a sell (negative when it could
-// not be read) until the outcome of the sell is known. A sell
-// takes its coins at once, so the balance later says whether it went through,
-// whatever the history shows. Same key as knownOrders.
-var soldFrom sync.Map
-
-// NoteSell reads the free balance before a sell is sent with clientID.
-// An error means the sell must not be sent any more.
-func (c *Client) NoteSell(ctx context.Context, symbol, clientID string) error {
-	readCtx, cancel := context.WithTimeout(ctx, balanceTimeout)
-	defer cancel()
-	free, err := c.AvailableBalance(readCtx, coinOf(symbol))
-	if ctx.Err() != nil {
-		// %v, not %w: nothing was sent, so this is no unknown outcome.
-		return fmt.Errorf("bitkub: order not sent: %v", ctx.Err())
-	}
-	if err != nil {
-		free = -1
-	}
-	soldFrom.Store(c.orderKey(symbol, clientID), free)
-	return nil
-}
-
-// coinOf is the coin of a symbol in any form V3Symbol reads.
-func coinOf(symbol string) string { return strings.TrimSuffix(V3Symbol(symbol), "_thb") }
-
-// maybeSold reports whether an unknown sell that is in neither list may still
-// have gone through. Only a free balance that is just what it was proves that it
-// did not. After any change nobody but the owner can tell, so the sell stays
-// pending: neither sold a second time nor taken as sold.
-func (c *Client) maybeSold(ctx context.Context, symbol, clientID string) bool {
-	before, ok := soldFrom.Load(c.orderKey(symbol, clientID))
-	if !ok {
-		return false
-	}
-	now, err := c.AvailableBalance(ctx, coinOf(symbol))
-	return err != nil || before.(float64) < 0 || math.Abs(before.(float64)-now) > 1e-9
-}
-
-func (c *Client) orderKey(symbol, clientID string) string {
-	return c.BaseURL + "|" + V3Symbol(symbol) + "|" + clientID
-}
-
 // OrderState is the exchange-neutral state of one Bitkub order.
 type OrderState struct {
 	ID       string
@@ -170,12 +107,6 @@ type OrderState struct {
 	Status string
 	// ExecutedBase is the filled quantity in the base asset.
 	ExecutedBase float64
-	// AvgPrice is the average rate of a buy's fills, 0 when not known.
-	AvgPrice float64
-	// BaseFee is a buy's fee (charged in THB) in the base asset. FeeKnown is
-	// false when the fills do not say what was charged.
-	BaseFee  float64
-	FeeKnown bool
 }
 
 type v3Envelope struct {
@@ -255,7 +186,7 @@ func truncate(b []byte) string {
 // amt is THB for a buy and the base asset for a sell; rate 0 means a market
 // order. An error wrapping ErrOutcomeUnknown means the order may exist and
 // must be looked up with FindOrderByClientID before anything is re-sent.
-func (c *Client) PlaceOrderV3(ctx context.Context, symbol, side string, amt, rate float64, clientID string) (state *OrderState, err error) {
+func (c *Client) PlaceOrderV3(ctx context.Context, symbol, side string, amt, rate float64, clientID string) (*OrderState, error) {
 	side = strings.ToLower(side)
 	path := "/api/v3/market/place-bid"
 	switch side {
@@ -273,12 +204,6 @@ func (c *Client) PlaceOrderV3(ctx context.Context, symbol, side string, amt, rat
 		typ, rate = "market", 0
 	}
 	body := map[string]any{"sym": V3Symbol(symbol), "amt": amt, "rat": rate, "typ": typ, "client_id": clientID}
-
-	defer func() {
-		if !errors.Is(err, ErrOutcomeUnknown) {
-			soldFrom.Delete(c.orderKey(symbol, clientID))
-		}
-	}()
 
 	status, raw, err := c.v3Do(ctx, http.MethodPost, path, nil, body)
 	if err != nil {
@@ -307,9 +232,6 @@ func (c *Client) PlaceOrderV3(ctx context.Context, symbol, side string, amt, rat
 	if err := json.Unmarshal(env.Result, &res); err != nil || res.ID == "" {
 		return nil, fmt.Errorf("%w: accepted without a readable order id", ErrOutcomeUnknown)
 	}
-	if clientID != "" {
-		knownOrders.Store(c.orderKey(symbol, clientID), orderRef{string(res.ID), side})
-	}
 	return &OrderState{ID: string(res.ID), ClientID: clientID, Side: side, Status: "NEW"}, nil
 }
 
@@ -323,10 +245,8 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 		Status        string    `json:"status"`
 		PartialFilled bool      `json:"partial_filled"`
 		History       []struct {
-			Amount flexFloat  `json:"amount"`
-			Rate   flexFloat  `json:"rate"`
-			Fee    *flexFloat `json:"fee"`
-			Credit flexFloat  `json:"credit"`
+			Amount flexFloat `json:"amount"`
+			Rate   flexFloat `json:"rate"`
 		} `json:"history"`
 	}
 	if err := c.v3Get(ctx, "/api/v3/market/order-info", q, &r); err != nil {
@@ -346,14 +266,6 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 	}
 	if st.Side == "sell" {
 		st.ExecutedBase = float64(r.Filled)
-		var value, sold float64
-		for _, h := range r.History {
-			value += float64(h.Amount * h.Rate)
-			sold += float64(h.Amount)
-		}
-		if sold > 0 {
-			st.AvgPrice = value / sold
-		}
 	} else if r.Rate > 0 {
 		// A bid's amount and filled are THB; convert at the limit rate.
 		st.ExecutedBase = float64(r.Filled / r.Rate)
@@ -363,31 +275,6 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 			if h.Rate > 0 {
 				st.ExecutedBase += float64(h.Amount / h.Rate)
 			}
-		}
-	}
-	if st.Side == "buy" {
-		// A bid's fills are THB amounts, each at its own rate.
-		var quote, base, fee float64
-		feeKnown := true
-		for _, h := range r.History {
-			if h.Rate > 0 {
-				quote += float64(h.Amount)
-				base += float64(h.Amount / h.Rate)
-				fee += creditRounding
-				if h.Fee == nil {
-					feeKnown = false
-				} else if *h.Fee > h.Credit { // fee credits pay their part
-					fee += float64((*h.Fee - h.Credit) / h.Rate)
-				}
-			}
-		}
-		// Quantity and price must come from the same fills, and only when
-		// those cover everything filled (a limit order can fill below its
-		// rate, which gives more base than filled/rate).
-		if base > 0 && quote >= float64(r.Filled)*(1-1e-6) {
-			st.ExecutedBase = base
-			st.AvgPrice = quote / base
-			st.BaseFee, st.FeeKnown = fee, feeKnown
 		}
 	}
 	return st, nil
@@ -414,15 +301,11 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 // since. It checks open orders first, then the trade history, and reads the
 // order state with OrderInfo.
 //
-// An order in neither list whose Bitkub ID is known is read by that ID; then
-// ErrNotFound is never returned. The lists come first, because they name the ID
-// to cancel now should Bitkub give the rest of an order another one. Otherwise, as
-// Bitkub cannot query by client ID directly, absence is only proved
+// Bitkub cannot query by client ID directly, so absence is only proved
 // indirectly: it returns ErrNotFound when the order is not open and no fill
 // on the symbol since `since` is unattributed. When an open order or fill in
-// that window carries no client ID, or all history pages are full of rows
-// newer than `since`, or an unknown sell may have taken its coins (see
-// maybeSold), it returns ErrAmbiguous and the caller must keep the
+// that window carries no client ID, or the history page is full of rows
+// newer than `since`, it returns ErrAmbiguous and the caller must keep the
 // order pending.
 func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID string, since time.Time) (*OrderState, error) {
 	if clientID == "" {
@@ -450,49 +333,30 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		}
 	}
 
-	type historyRow struct {
+	var history []struct {
 		OrderID  flexString `json:"order_id"`
 		Side     string     `json:"side"`
 		ClientID *string    `json:"client_id"`
 		TS       int64      `json:"ts"`
 	}
-	known, seen := knownOrders.Load(c.orderKey(symbol, clientID))
-	for page := 1; ; page++ {
-		hq := url.Values{"sym": sym["sym"], "lmt": {strconv.Itoa(historyPageSize)}}
-		if page > 1 {
-			hq.Set("p", strconv.Itoa(page))
+	hq := url.Values{"sym": sym["sym"], "lmt": {strconv.Itoa(historyPageSize)}}
+	if err := c.v3Get(ctx, "/api/v3/market/my-order-history", hq, &history); err != nil {
+		return nil, err
+	}
+	recent := 0
+	for _, h := range history {
+		if h.ClientID != nil && *h.ClientID == clientID {
+			return c.stateWithClientID(ctx, symbol, string(h.OrderID), h.Side, clientID)
 		}
-		var history []historyRow
-		if err := c.v3Get(ctx, "/api/v3/market/my-order-history", hq, &history); err != nil {
-			return nil, err
-		}
-		recent := 0
-		for _, h := range history {
-			if h.ClientID != nil && *h.ClientID == clientID {
-				return c.stateWithClientID(ctx, symbol, string(h.OrderID), h.Side, clientID)
-			}
-			if !inWindow(h.TS, cutoff) {
-				continue
-			}
+		if inWindow(h.TS, cutoff) {
 			recent++
 			if h.ClientID == nil {
 				ambiguous = true
 			}
 		}
-		if recent < historyPageSize {
-			break // the rest is older than the order
-		}
-		if page == historyPages {
-			ambiguous = true
-			break
-		}
 	}
-	if seen {
-		ref := known.(orderRef)
-		return c.stateWithClientID(ctx, symbol, ref.id, ref.side, clientID)
-	}
-	if !ambiguous && c.maybeSold(ctx, symbol, clientID) {
-		return nil, fmt.Errorf("%w: sell %s may have gone through; check it on Bitkub, nothing more is sold until then", ErrAmbiguous, clientID)
+	if recent >= historyPageSize {
+		ambiguous = true
 	}
 	if ambiguous {
 		return nil, fmt.Errorf("%w: client id %s", ErrAmbiguous, clientID)
@@ -501,7 +365,6 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 }
 
 func (c *Client) stateWithClientID(ctx context.Context, symbol, id, side, clientID string) (*OrderState, error) {
-	knownOrders.Store(c.orderKey(symbol, clientID), orderRef{id, side})
 	st, err := c.OrderInfo(ctx, symbol, id, side)
 	if err != nil {
 		return nil, err

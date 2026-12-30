@@ -30,13 +30,22 @@ import (
 //   - After a stop, the grid places nothing until the bot is started again:
 //     its buy band is exactly where a falling price ends up. After a
 //     take-profit it goes on.
+//   - Bitkub has none of this: it cannot say for sure what became of an order
+//     whose answer was lost, so a market exit could be sold twice. The grid has
+//     no exit there; auto keeps the limit order at its start settings.
 
 // exitRetryDelay is the wait after an exit order that was refused.
 const exitRetryDelay = 10 * time.Second
 
+// autoLookupTimeout bounds one lookup of an open auto order.
+const autoLookupTimeout = 5 * time.Second
+
 // exitRuleTimeout bounds one read of the rule, so that a slow database does
 // not hold up the price check.
 const exitRuleTimeout = 3 * time.Second
+
+// noExitRules reports whether positions on provider are left out of the rules.
+func noExitRules(provider string) bool { return provider == string(config.ExchangeBitkub) }
 
 // SetExitRules sets where the bot loops read stop-loss/take-profit rules.
 func (s *BotServiceImpl) SetExitRules(rules repository.StopLossTakeProfitRepository) {
@@ -155,10 +164,18 @@ func (s *BotServiceImpl) watchExit(symbol string, book *gridBook, price float64)
 	if book.exiting != "" {
 		return
 	}
-	if reason := book.rule.ExitReason(entry, book.peak, price); reason != "" {
+	if reason := book.exitReason(entry, book.peak, price); reason != "" {
 		book.exiting = reason
 		s.reportExit(symbol, reason, entry, price)
 	}
+}
+
+// exitReason is the rule that says to sell what the book holds, "" for none.
+func (b *gridBook) exitReason(entry, peak, price float64) string {
+	if noExitRules(b.holdingProvider()) {
+		return ""
+	}
+	return b.rule.ExitReason(entry, peak, price)
 }
 
 // held is what was bought so far and its cost, including the filled part of a
@@ -189,7 +206,7 @@ func fetchPriceOn(ctx context.Context, manager *exchange.ExchangeManager, client
 	if manager == nil || provider == "" {
 		return fetchPrice(ctx, manager, client, symbol)
 	}
-	ticker, err := manager.GetBotTicker(ctx, config.ExchangeProvider(provider), symbol)
+	ticker, err := manager.GetTickerOn(ctx, config.ExchangeProvider(provider), symbol)
 	if err != nil {
 		return 0, err
 	}
@@ -218,7 +235,11 @@ func (s *BotServiceImpl) reconcileAutoOrders(ctx context.Context, orders *signal
 			return
 		}
 		ex := s.liveExchange(ctx, symbol, manager, client)
-		if _, final := s.reconcileSignalOrder(ctx, orders, symbol, order, ex); final {
+		// One slow exchange must not hold up the stops on another.
+		lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
+		_, final := s.reconcileSignalOrder(lookupCtx, orders, symbol, order, ex)
+		cancel()
+		if final || noExitRules(order.provider) {
 			continue
 		}
 		if order.side != "BUY" || order.executedQty <= 0 {
@@ -351,8 +372,8 @@ func (s *BotServiceImpl) exitRuleKnown(ctx context.Context, orders *signalOrderB
 	return true
 }
 
-// autoExitRule is the exit rule for one auto position: the start parameters,
-// with every part the user saved in the card replacing its own. Until the saved
+// autoExitRule is the exit rule for one auto position: what the user saved in
+// the card, or the start parameters while everything there is off. Until the saved
 // rule was read once nothing triggers: a sale at another threshold than the
 // user's cannot be taken back.
 func (s *BotServiceImpl) autoExitRule(ctx context.Context, orders *signalOrderBook, symbol string, stopLoss, takeProfit float64) model.StopLossTakeProfit {
@@ -366,18 +387,22 @@ func (s *BotServiceImpl) autoExitRule(ctx context.Context, orders *signalOrderBo
 	} else {
 		orders.rules[symbol] = saved
 	}
-	rule := model.StopLossTakeProfit{StopLossPercent: stopLoss * 100, TakeProfitPercent: takeProfit * 100, Enabled: true}
-	if !saved.Enabled {
-		return rule
+	if saved.Enabled {
+		return saved
 	}
-	if saved.StopLossPercent > 0 {
-		rule.StopLossPercent = saved.StopLossPercent
+	return model.StopLossTakeProfit{StopLossPercent: stopLoss * 100, TakeProfitPercent: takeProfit * 100, Enabled: true}
+}
+
+// bitkubAutoExit is the exit of an auto position on Bitkub: a limit order at
+// the last price when the start settings say so, judged anew at every check.
+func (s *BotServiceImpl) bitkubAutoExit(ctx context.Context, orders *signalOrderBook, symbol string, entry, price float64, cfg input.SignalConfig) {
+	rule := model.StopLossTakeProfit{StopLossPercent: cfg.StopLossPct * 100, TakeProfitPercent: cfg.TakeProfitPct * 100, Enabled: true}
+	reason := rule.ExitReason(entry, math.Max(entry, price), price)
+	if reason == "" {
+		return
 	}
-	if saved.TakeProfitPercent > 0 {
-		rule.TakeProfitPercent = saved.TakeProfitPercent
-	}
-	rule.TrailingStop, rule.TrailingStopPercent = saved.TrailingStop, saved.TrailingStopPercent
-	return rule
+	s.reportExit(symbol, reason, entry, price)
+	s.executeSignalTrade(ctx, orders, symbol, "SELL", cfg)
 }
 
 // autoExitStep checks one auto position against its rule and carries a latched

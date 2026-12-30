@@ -66,20 +66,10 @@ func cancelBitkubByClientID(ctx context.Context, c *bitkub.Client, symbol, clien
 	if err != nil {
 		return err
 	}
-	if st.Status == "FILLED" || st.Status == "CANCELED" {
-		return ErrOrderNotFound // not open any more
-	}
 	return c.CancelOrderV3(ctx, symbol, st.ID, st.Side)
 }
 
 func bitkubReport(st *bitkub.OrderState, clientOrderID string) *OrderReport {
 	id, _ := strconv.ParseInt(st.ID, 10, 64)
-	report := &OrderReport{ClientOrderID: clientOrderID, OrderID: id, Status: st.Status, ExecutedQty: st.ExecutedBase, AvgPrice: st.AvgPrice}
-	if strings.EqualFold(st.Side, "buy") {
-		report.BaseFee = st.BaseFee
-		if !st.FeeKnown {
-			report.BaseFee = st.ExecutedBase * AssumedFeeRate
-		}
-	}
-	return report
+	return &OrderReport{ClientOrderID: clientOrderID, OrderID: id, Status: st.Status, ExecutedQty: st.ExecutedBase}
 }
