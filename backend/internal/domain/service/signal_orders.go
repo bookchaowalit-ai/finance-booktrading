@@ -127,11 +127,11 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 	if provider == "" {
 		provider = selected
 	}
-	dust := 0.0
+	dust, owned := 0.0, -1.0
 	if side == "SELL" && position > 0 {
 		var missing float64
-		quantity, dust, missing = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
-		position -= s.dropMissing(book, symbol, missing, dust)
+		quantity, dust, missing, owned = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
+		position -= s.dropMissing(ex, book, symbol, missing, dust)
 		if quantity <= 0 {
 			s.reportNothingSellable(symbol, "SELL signal", position)
 			if exitClosed(position-fees, dust) {
@@ -151,6 +151,7 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		submittedAt:   book.now(),
 		provider:      provider,
 		dust:          dust,
+		ownedBefore:   owned,
 	}, ex)
 }
 
@@ -221,7 +222,14 @@ func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrde
 func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, ex gridExchange) (filledSide string, final bool) {
 	// The limit is for the lookup only: what it finds must still be booked.
 	lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
-	report, err := ex.lookup(lookupCtx, order.provider, order.clientOrderID, order.submittedAt)
+	var proof *buyProof
+	s.runningMu.RLock()
+	if pos := s.positions[symbol]; pos != nil {
+		known := pos.proof
+		proof = &known
+	}
+	s.runningMu.RUnlock()
+	report, err := lookupOrder(lookupCtx, ex, symbol, order, proof, book.now())
 	cancel()
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count

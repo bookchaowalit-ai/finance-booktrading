@@ -159,7 +159,7 @@ func TestParkedOrderIsReconciledOnItsProvider(t *testing.T) {
 	o := unknownOrder("grid-x-8", time.Hour)
 	o.provider = "binance"
 	s.parkUnknownOrders("BTCUSDT", o)
-	s.reconcileUnresolved()
+	s.reconcileUnresolved(true)
 	if len(stub.on) != 1 || stub.on[0] != "binance" {
 		t.Fatalf("looked up on %v", stub.on)
 	}

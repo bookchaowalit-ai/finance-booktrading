@@ -357,7 +357,7 @@ func TestStoppingCancelsTheOpenBuy(t *testing.T) {
 		t.Fatalf("a new run started beside an order of the last one: %v", err)
 	}
 	ex.status["b"] = gridOrderReport{state: gridOrderDone}
-	svc.reconcileUnresolved()
+	svc.reconcileUnresolved(true)
 	if left() != 0 {
 		t.Fatalf("left = %d", left())
 	}
@@ -463,16 +463,13 @@ func TestCoinsSoldByHandEndTheExit(t *testing.T) {
 // Other keys sell the position only once they find its buy.
 func TestOtherKeysMustFindTheBuy(t *testing.T) {
 	svc, _ := newSignalTestService(model.BotModeGrid)
-	svc.exchangeManager = exchange.NewExchangeManager(&config.ExchangeConfig{APIKeys: map[string]*config.ExchangeAPIKey{}}, nil)
-	if err := svc.exchangeManager.ConfigureExchange("binance", "new-key-value", "s", false); err != nil {
-		t.Fatal(err)
-	}
 	book := newGridBook(testGrid)
 	now := time.Now()
 	book.now = func() time.Time { return now }
 	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
 	book.proof = buyProof{clientOrderID: "grid-r-1-0ld0ld", account: "0ld0ld"}
 	ex := newExitExchange()
+	ex.keys = "nnnnnn"
 	ex.lookupErr = errors.New("other keys")
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	if len(ex.sells()) != 0 {
@@ -482,7 +479,7 @@ func TestOtherKeysMustFindTheBuy(t *testing.T) {
 	ex.status["grid-r-1-0ld0ld"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
 	now = now.Add(time.Minute)
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
-	if len(ex.sells()) != 1 || exchange.OrderAccount(ex.sells()[0].id) != svc.accountTag("binance") {
+	if len(ex.sells()) != 1 || exchange.OrderAccount(ex.sells()[0].id) != "nnnnnn" {
 		t.Fatalf("sells=%v", ex.sells())
 	}
 }
@@ -533,5 +530,58 @@ func TestOnlyMissesInARowCount(t *testing.T) {
 	svc.reconcileGridOrder(context.Background(), testGrid, book, ex)
 	if book.pending != order {
 		t.Fatal("two misses around an outage gave the sell up")
+	}
+}
+
+// A revoked key: the new one finds the buy, so its miss of the exit counts.
+func TestALostExitIsSentAgainWithNewKeys(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	book.proof = buyProof{clientOrderID: "grid-r-1-oldold", account: "newnew"} // confirmed at the start of the tick
+	order := &gridPendingOrder{clientOrderID: "grid-r-2-oldold", side: "SELL", exit: true, unknown: true, quantity: 1, provider: "binance", submittedAt: now}
+	book.pending = order
+	ex := newExitExchange()
+	ex.keys, ex.lookupErr = "newnew", exchange.ErrOtherKeys
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	now = now.Add(gridUnknownGrace)
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if book.pending != nil {
+		t.Fatal("the lost exit blocks for good")
+	}
+}
+
+// The exchange does not find the sell, but its coins left the account.
+func TestALostExitThatSoldIsNotSentAgain(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	ex := newExitExchange()
+	ex.free, ex.gone, ex.placeErr = 5, true, exchange.ErrOrderStateUnknown // 4 more coins of the owner
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
+	ex.free = 4
+	for i := 0; i < 5; i++ {
+		now = now.Add(gridUnknownGrace)
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	}
+	if len(ex.sells()) != 1 || book.position != 0 {
+		t.Fatalf("sells=%v position=%v", ex.sells(), book.position)
+	}
+}
+
+// Prices seen with keys that are not proven do not trigger the stop.
+func TestNoStopByThePriceOfOtherKeys(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	svc.exchangeManager = exchange.NewExchangeManager(&config.ExchangeConfig{APIKeys: map[string]*config.ExchangeAPIKey{}}, nil)
+	pos := positionInfo{entryPrice: 100, quantity: 1, provider: "binance", proof: buyProof{clientOrderID: "sig-r-1-oldold", account: "oldold"}}
+	svc.positions["BTCUSDT"] = &pos
+	svc.checkAutoPositions(context.Background(), newSignalOrderBook(), input.SignalConfig{StopLossPct: 0.1}, map[string]positionInfo{"BTCUSDT": pos}, svc.exchangeManager.Snapshot(), nil)
+	if svc.positions["BTCUSDT"].exiting != "" || svc.positions["BTCUSDT"].proof.account != "oldold" {
+		t.Fatal("judged with keys that are not proven")
 	}
 }

@@ -114,6 +114,9 @@ type gridPendingOrder struct {
 	// smallest quantity the exchange sells: a rest below it is written off.
 	exit bool
 	dust float64
+	// ownedBefore is what the account held of the coin just before this sell,
+	// 0 or less when not known.
+	ownedBefore float64
 	// executedQty and avgPrice are the latest the exchange reported.
 	executedQty float64
 	avgPrice    float64
@@ -372,7 +375,7 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 	if ctx.Err() != nil {
 		return ""
 	}
-	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
+	report, err := lookupOrder(ctx, ex, grid.symbol, order, book.heldProof(), book.now())
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count
 		level, msg := "warning", "lookup failed, will retry"

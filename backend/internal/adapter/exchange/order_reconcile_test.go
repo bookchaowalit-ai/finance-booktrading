@@ -317,3 +317,32 @@ func TestUnknownOutcomeCodesAreNotRejections(t *testing.T) {
 		}
 	}
 }
+
+func TestABadBalanceAnswerIsNotAnEmptyAccount(t *testing.T) {
+	for status, body := range map[int]string{http.StatusServiceUnavailable: `{"message":"unavailable"}`, http.StatusOK: `{}`} {
+		a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			w.Write([]byte(body))
+		})
+		if _, err := a.GetBalances(context.Background()); err == nil {
+			t.Errorf("HTTP %d %s read as an empty account", status, body)
+		}
+	}
+}
+
+func TestASnapshotKeepsItsKeys(t *testing.T) {
+	m := &ExchangeManager{apiKeys: map[string]*config.ExchangeAPIKey{}}
+	if err := m.ConfigureExchange("binance", "one", "s", false); err != nil {
+		t.Fatal(err)
+	}
+	snap := m.Snapshot()
+	if err := m.ConfigureExchange("binance", "two", "s", true); err != nil {
+		t.Fatal(err)
+	}
+	if snap.AccountTag("binance") != accountTag("one", false) || snap.binanceExecutor == m.binanceExecutor {
+		t.Fatal("the snapshot changed with the keys")
+	}
+	if m.ConfigureExchange("binance_th", "k", "s", true) == nil {
+		t.Fatal("Binance TH has no testnet")
+	}
+}

@@ -502,7 +502,7 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	if idle {
 		// Cancels what an earlier run left open. What such an order filled is
 		// shown to the user before a new run starts.
-		if fills := s.reconcileUnresolved(); len(fills) > 0 {
+		if fills := s.reconcileUnresolved(false); len(fills) > 0 {
 			return fmt.Errorf("%w: %s", input.ErrLateFills, strings.Join(fills, ", "))
 		}
 	}
@@ -807,6 +807,8 @@ type unresolvedOrder struct {
 	clientOrderID string
 	submittedAt   time.Time
 	provider      string
+	// stored is set for the record of an earlier process.
+	stored bool
 }
 
 // leftOrders names the orders of earlier runs whose end is not known yet, the
@@ -840,16 +842,6 @@ func (s *BotServiceImpl) forgetLeftOrders(left []model.UnresolvedOrder) {
 		s.tradedMu.Unlock()
 		s.settleSubmission(o.Symbol, &gridPendingOrder{clientOrderID: o.ClientOrderID}, false)
 	}
-}
-
-func (s *BotServiceImpl) accountTag(provider string) string {
-	s.runningMu.RLock()
-	em := s.exchangeManager
-	s.runningMu.RUnlock()
-	if em == nil {
-		return ""
-	}
-	return em.AccountTag(provider)
 }
 
 // botStopCancelTimeout bounds how long a stopping loop cancels its orders.
@@ -978,8 +970,10 @@ func (s *BotServiceImpl) storedUnresolved(ctx context.Context) ([]model.Unresolv
 // own (the run's is cancelled). An order the exchange knows in any state is
 // resolved, except an open one: that is cancelled, and kept until it is final. One
 // still not found after gridUnknownGrace never reached the exchange.
-// It returns, and reports, what such orders had filled.
-func (s *BotServiceImpl) reconcileUnresolved() (fills []string) {
+// It returns, and reports, what such orders had filled. Without believeMiss a
+// record of an earlier process is kept when nothing is found: Binance TH gives a
+// cancelled order another ID, so it may have filled in part. The user is asked.
+func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), botStopReconcileTimeout)
 	defer cancel()
 	// Records from an earlier process too: their submissions may go live.
@@ -994,7 +988,7 @@ func (s *BotServiceImpl) reconcileUnresolved() (fills []string) {
 	}
 	for _, o := range stored {
 		if _, ok := s.unresolved[o.ClientOrderID]; !ok {
-			orders = append(orders, unresolvedOrder{symbol: o.Symbol, clientOrderID: o.ClientOrderID, submittedAt: o.SubmittedAt, provider: o.Exchange})
+			orders = append(orders, unresolvedOrder{symbol: o.Symbol, clientOrderID: o.ClientOrderID, submittedAt: o.SubmittedAt, provider: o.Exchange, stored: true})
 		}
 	}
 	s.tradedMu.Unlock()
@@ -1017,7 +1011,7 @@ func (s *BotServiceImpl) reconcileUnresolved() (fills []string) {
 				continue
 			}
 		}
-		if report.state == gridOrderNotFound && time.Since(o.submittedAt) < gridUnknownGrace {
+		if report.state == gridOrderNotFound && (time.Since(o.submittedAt) < gridUnknownGrace || o.stored && !believeMiss) {
 			continue
 		}
 		s.tradedMu.Lock()
@@ -1056,7 +1050,7 @@ func (s *BotServiceImpl) lookupFor(symbol string) gridExchange {
 	}
 	s.runningMu.RLock()
 	defer s.runningMu.RUnlock()
-	return &liveGridExchange{symbol: symbol, manager: s.exchangeManager, client: s.tradingClient}
+	return &liveGridExchange{symbol: symbol, manager: s.exchangeManager.Snapshot(), client: s.tradingClient}
 }
 
 func (s *BotServiceImpl) unresolvedOrderList(ctx context.Context) ([]model.UnresolvedOrder, error) {
@@ -1133,7 +1127,7 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 	case !s.stopPending:
 		s.runningMu.Unlock()
 		// A kill retry: re-check what an earlier stop left unresolved.
-		s.reconcileUnresolved()
+		s.reconcileUnresolved(true)
 		return input.ErrBotNotRunning
 	}
 	joined := s.runJoined
@@ -1163,7 +1157,7 @@ func (s *BotServiceImpl) Stop(ctx context.Context) error {
 		s.stopPending, s.stopFinalizing = false, false
 		s.runningMu.Unlock()
 	}()
-	s.reconcileUnresolved()
+	s.reconcileUnresolved(true)
 
 	if err := s.botStatusRepo.SetActive(ctx, false); err != nil {
 		return fmt.Errorf("failed to update bot status: %w", err)
@@ -1375,7 +1369,7 @@ func (s *BotServiceImpl) handleAutoSignal(ctx context.Context, orders *signalOrd
 func (s *BotServiceImpl) checkStopLossTakeProfit(ctx context.Context, orders *signalOrderBook, cfg input.SignalConfig) {
 	s.runningMu.RLock()
 	isRunning := s.isRunning
-	manager := s.exchangeManager
+	manager := s.exchangeManager.Snapshot()
 	client := s.tradingClient
 	s.runningMu.RUnlock()
 
@@ -1409,6 +1403,17 @@ func (s *BotServiceImpl) checkAutoPositions(ctx context.Context, orders *signalO
 		if pos.entryPrice <= 0 {
 			continue // cannot compute PnL against a zero/negative entry
 		}
+		ex := s.liveExchange(ctx, symbol, manager, client)
+		if !sameKeys(ex, pos.provider, pos.proof) {
+			if !s.confirmAccount(ctx, symbol, pos.provider, &pos.proof, ex) {
+				continue
+			}
+			s.runningMu.Lock()
+			if held := s.positions[symbol]; held != nil {
+				held.proof = pos.proof
+			}
+			s.runningMu.Unlock()
+		}
 		price, err := fetchPriceFor(ctx, pos.exiting != "", manager, client, pos.provider, symbol)
 		if err != nil {
 			logger.Warn("Stop-loss check without a price", "symbol", symbol, "error", err)
@@ -1427,7 +1432,7 @@ func (s *BotServiceImpl) checkAutoPositions(ctx context.Context, orders *signalO
 			continue
 		}
 		rule := s.autoExitRule(ctx, orders, symbol, cfg.StopLossPct, cfg.TakeProfitPct)
-		s.autoExitStep(ctx, orders, symbol, rule, price, s.liveExchange(ctx, symbol, manager, client))
+		s.autoExitStep(ctx, orders, symbol, rule, price, ex)
 	}
 }
 
@@ -1472,7 +1477,7 @@ func (s *BotServiceImpl) executeSignalTrade(ctx context.Context, orders *signalO
 	}
 
 	s.runningMu.RLock()
-	manager := s.exchangeManager
+	manager := s.exchangeManager.Snapshot()
 	client := s.tradingClient
 	s.runningMu.RUnlock()
 
@@ -1691,7 +1696,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	s.runningMu.RLock()
 	running := s.isRunning
 	client := s.tradingClient
-	manager := s.exchangeManager
+	manager := s.exchangeManager.Snapshot()
 	s.runningMu.RUnlock()
 
 	if !running || ctx.Err() != nil || grid.symbol == "" {
@@ -1702,6 +1707,10 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 		return
 	}
 
+	ex := s.liveExchange(ctx, grid.symbol, manager, client)
+	if proof := book.heldProof(); proof != nil && !s.confirmAccount(ctx, grid.symbol, book.holdingProvider(), proof, ex) {
+		return
+	}
 	s.refreshExitRule(ctx, grid.symbol, book)
 	currentPrice, err := fetchPriceFor(ctx, book.exiting != "", manager, client, book.holdingProvider(), grid.symbol)
 	if err != nil {
@@ -1716,7 +1725,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	}
 
 	before, _ := book.held()
-	s.gridStep(ctx, grid, book, currentPrice, s.liveExchange(ctx, grid.symbol, manager, client))
+	s.gridStep(ctx, grid, book, currentPrice, ex)
 	if held, _ := book.held(); held > before+positionEpsilon && ctx.Err() == nil {
 		// currentPrice is from before that buy filled: judge it by a new one.
 		if price, err := fetchPriceOn(ctx, manager, client, book.holdingProvider(), grid.symbol); err == nil {

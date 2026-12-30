@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"time"
@@ -85,6 +86,26 @@ type exitSizer interface {
 	sellable(ctx context.Context, provider string, quantity float64, market bool) (qty, smallest, owned float64, err error)
 }
 
+// keyedExchange is implemented by exchanges that know their keys.
+type keyedExchange interface {
+	account(provider string) string
+}
+
+func (e *liveGridExchange) account(provider string) string {
+	if e.manager == nil {
+		return ""
+	}
+	return e.manager.AccountTag(provider)
+}
+
+// accountOf is the tag of the keys ex uses on provider, "" when not known.
+func accountOf(ex gridExchange, provider string) string {
+	if keyed, ok := ex.(keyedExchange); ok {
+		return keyed.account(provider)
+	}
+	return ""
+}
+
 func (e *liveGridExchange) sellable(ctx context.Context, provider string, quantity float64, market bool) (float64, float64, float64, error) {
 	if e.manager == nil {
 		return quantity, 0, -1, nil
@@ -96,23 +117,24 @@ func (e *liveGridExchange) sellable(ctx context.Context, provider string, quanti
 // reached the account, and the size below which a rest cannot be sold. When
 // the exchange cannot tell, all of it is tried: a refused order is retried, an
 // exit that was never sent protects nothing. missing is how much of the
-// position is not on the account any more: sold or moved by someone else.
-func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees float64, market bool) (quantity, dust, missing float64) {
+// position is not on the account any more: sold or moved by someone else; owned
+// is what the account holds of the coin, -1 when not known.
+func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees float64, market bool) (quantity, dust, missing, owned float64) {
 	position -= fees
 	quantity, dust = position, position*1e-9 // float noise
 	sizer, ok := ex.(exitSizer)
 	if !ok {
-		return quantity, dust, 0
+		return quantity, dust, 0, -1
 	}
 	qty, smallest, owned, err := sizer.sellable(ctx, provider, position, market)
 	if err != nil {
 		logger.Warn("Exit size not known, trying the whole position", "symbol", symbol, "error", err)
-		return quantity, dust, 0
+		return quantity, dust, 0, -1
 	}
 	if owned >= 0 {
 		missing = math.Max(0, position-owned)
 	}
-	return qty, math.Max(dust, smallest), missing
+	return qty, math.Max(dust, smallest), missing, owned
 }
 
 // balanceLag is how long after a buy the balance may not show it yet.
@@ -145,34 +167,73 @@ func proofOf(order *gridPendingOrder) buyProof {
 	return buyProof{order.clientOrderID, order.submittedAt, exchange.OrderAccount(order.clientOrderID)}
 }
 
-// useAccount adds the tag of the keys an order is to be sent with to its client
-// order ID; the exchange manager sends and judges it with no others. With proof
-// (coins are held) other keys than before count only once they find that buy:
-// those of another account would sell its coins. It reports whether the order
-// may be sent.
-func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *gridPendingOrder, proof *buyProof, ex gridExchange) bool {
-	account := s.accountTag(order.provider)
-	if proof != nil && proof.account != "" && proof.account != account {
-		lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
-		report, err := ex.lookup(lookupCtx, order.provider, proof.clientOrderID, proof.submittedAt)
-		cancel()
-		if err != nil || report.state == gridOrderNotFound {
-			logger.Error("Order not placed: exchange keys not confirmed", "symbol", symbol, "side", order.side, "error", err)
-			s.broadcaster.BroadcastBotActivity(&model.BotActivity{
-				Timestamp: time.Now(),
-				Activity:  "ORDER_FAILED",
-				Symbol:    symbol,
-				Message:   fmt.Sprintf("%s not placed: the exchange keys changed and the position's buy cannot be found with them. Save keys of the account that holds the coins; until then nothing protects them", order.side),
-				Level:     "error",
-			})
-			return false
-		}
-		proof.account = account
+// confirmAccount reports whether the keys ex uses are of the account that holds
+// the coins proof stands for. Other keys than before must find that buy: those
+// of another account would sell its coins, and those of the test network would
+// judge by its prices.
+func (s *BotServiceImpl) confirmAccount(ctx context.Context, symbol, provider string, proof *buyProof, ex gridExchange) bool {
+	if sameKeys(ex, provider, *proof) {
+		return true
 	}
-	if account != "" {
+	lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
+	defer cancel()
+	report, err := ex.lookup(lookupCtx, provider, proof.clientOrderID, proof.submittedAt)
+	if err == nil && report.state != gridOrderNotFound {
+		proof.account = accountOf(ex, provider)
+		return true
+	}
+	logger.Error("Position not watched: exchange keys not confirmed", "symbol", symbol, "error", err)
+	s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+		Timestamp: time.Now(),
+		Activity:  "WAITING",
+		Symbol:    symbol,
+		Message:   "The exchange keys changed and the position's buy cannot be found with them. Save keys of the account that holds the coins; until then nothing protects them",
+		Level:     "error",
+	})
+	return false
+}
+
+// useAccount adds the tag of the keys an order is to be sent with to its client
+// order ID; the exchange manager sends and judges it with no others. proof is
+// set when coins are held. It reports whether the order may be sent.
+func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *gridPendingOrder, proof *buyProof, ex gridExchange) bool {
+	if proof != nil && !s.confirmAccount(ctx, symbol, order.provider, proof, ex) {
+		return false
+	}
+	if account := accountOf(ex, order.provider); account != "" {
 		order.clientOrderID += "-" + account
 	}
 	return true
+}
+
+// lookupOrder is ex.lookup for an order of a position. A miss counts as one with
+// other keys too once those are proven to be of the same account (proof, nil
+// without a position). And a sell whose coins left the account was sold, however
+// long the exchange does not find it: sent again, it would sell other coins.
+func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof, now time.Time) (gridOrderReport, error) {
+	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
+	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
+		report, err = gridOrderReport{state: gridOrderNotFound}, nil
+	}
+	if err != nil || report.state != gridOrderNotFound || order.side != "SELL" || order.ownedBefore <= 0 || !order.gone(now) {
+		return report, err
+	}
+	sizer, ok := ex.(exitSizer)
+	if !ok {
+		return report, nil
+	}
+	_, _, owned, err := sizer.sellable(ctx, order.provider, order.quantity, order.exit)
+	if err == nil && owned < 0 {
+		err = errors.New("balance not known")
+	}
+	if err != nil {
+		return report, fmt.Errorf("sell not found, and whether its coins are still there is not known: %w", err)
+	}
+	if order.ownedBefore-owned > order.quantity/2 {
+		logger.Warn("Sell not found on the exchange, but its coins are gone: taken as sold", "symbol", symbol, "clientOrderId", order.clientOrderID)
+		return gridOrderReport{state: gridOrderFilled, executedQty: order.quantity}, nil
+	}
+	return report, nil
 }
 
 // exitClosed reports whether the rest of a position is too small to sell. A
@@ -259,6 +320,19 @@ func (b *gridBook) held() (quantity, cost float64) {
 	return quantity, cost
 }
 
+// heldProof is the buy that proves the account of what the book holds, nil when
+// it holds nothing.
+func (b *gridBook) heldProof() *buyProof {
+	if b.position > positionEpsilon {
+		return &b.proof
+	}
+	if p := b.pending; p != nil && p.side == "BUY" && p.executedQty > 0 {
+		proof := proofOf(p)
+		return &proof
+	}
+	return nil
+}
+
 // holdingProvider is the exchange whose price matters for the exit rule: the
 // one the coins are on, or "" for the selected one.
 func (b *gridBook) holdingProvider() string {
@@ -321,6 +395,10 @@ func (s *BotServiceImpl) reconcileAutoOrders(ctx context.Context, orders *signal
 		}
 		if order.side != "BUY" || order.executedQty <= 0 {
 			continue
+		}
+		proof := proofOf(order)
+		if !s.confirmAccount(ctx, symbol, order.provider, &proof, ex) {
+			continue // its price may be of another network
 		}
 		if order.stopReason == "" {
 			price, err := fetchPriceOn(ctx, manager, client, order.provider, symbol)
@@ -386,9 +464,9 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust, missing := exitSize(ctx, ex, provider, grid.symbol, book.position, book.fees, true)
+	quantity, dust, missing, owned := exitSize(ctx, ex, provider, grid.symbol, book.position, book.fees, true)
 	book.exitRetryAt = book.now().Add(exitRetryDelay)
-	if missing > dust && s.sameKeys(provider, book.proof) && book.now().Sub(book.boughtAt) >= balanceLag {
+	if missing > dust && sameKeys(ex, provider, book.proof) && book.now().Sub(book.boughtAt) >= balanceLag {
 		s.reportMissing(grid.symbol, missing)
 		book.reduce(missing)
 	}
@@ -409,6 +487,7 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 		provider:      provider,
 		exit:          true,
 		dust:          dust,
+		ownedBefore:   owned,
 	}, ex), true
 }
 
@@ -487,17 +566,17 @@ func (s *BotServiceImpl) bitkubAutoExit(ctx context.Context, orders *signalOrder
 }
 
 // sameKeys reports whether provider still has the keys proof was confirmed with.
-func (s *BotServiceImpl) sameKeys(provider string, proof buyProof) bool {
-	return proof.account == "" || proof.account == s.accountTag(provider)
+func sameKeys(ex gridExchange, provider string, proof buyProof) bool {
+	return proof.account == "" || proof.account == accountOf(ex, provider)
 }
 
 // dropMissing takes what left the account out of an auto position and returns
 // how much that was.
-func (s *BotServiceImpl) dropMissing(orders *signalOrderBook, symbol string, missing, dust float64) float64 {
+func (s *BotServiceImpl) dropMissing(ex gridExchange, orders *signalOrderBook, symbol string, missing, dust float64) float64 {
 	s.runningMu.RLock()
 	pos := s.positions[symbol]
 	s.runningMu.RUnlock()
-	if pos == nil || missing <= dust || !s.sameKeys(pos.provider, pos.proof) || orders.now().Sub(pos.boughtAt) < balanceLag {
+	if pos == nil || missing <= dust || !sameKeys(ex, pos.provider, pos.proof) || orders.now().Sub(pos.boughtAt) < balanceLag {
 		return 0
 	}
 	s.reportMissing(symbol, missing)
@@ -556,9 +635,9 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust, missing := exitSize(ctx, ex, provider, symbol, position, fees, true)
+	quantity, dust, missing, owned := exitSize(ctx, ex, provider, symbol, position, fees, true)
 	orders.exitRetryAt[symbol] = orders.now().Add(exitRetryDelay)
-	position -= s.dropMissing(orders, symbol, missing, dust)
+	position -= s.dropMissing(ex, orders, symbol, missing, dust)
 	if quantity <= 0 {
 		s.reportNothingSellable(symbol, reason, position)
 		if exitClosed(position-fees, dust) { // too small to ever sell
@@ -578,5 +657,6 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 		provider:      provider,
 		exit:          true,
 		dust:          dust,
+		ownedBefore:   owned,
 	}, ex)
 }

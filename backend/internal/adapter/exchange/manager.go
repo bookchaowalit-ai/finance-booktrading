@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -123,6 +124,28 @@ func accountTag(apiKey string, testnet bool) string {
 	return hex.EncodeToString(sum[:3])
 }
 
+// Snapshot is a manager with the exchange, keys and clients of this moment. A
+// bot does one round of work with one, so that a change of keys or exchange
+// cannot come between the price, the balance, the lookup and the order.
+func (m *ExchangeManager) Snapshot() *ExchangeManager {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return &ExchangeManager{
+		currentProvider:  m.currentProvider,
+		binanceAdapter:   m.binanceAdapter,
+		binanceExecutor:  m.binanceExecutor,
+		binanceTHAdapter: m.binanceTHAdapter,
+		bitkubClient:     m.bitkubClient,
+		apiKeys:          maps.Clone(m.apiKeys),
+	}
+}
+
+// errNoTestnetTH: the setting would promise play money and trade real money.
+var errNoTestnetTH = errors.New("Binance TH has no test network, its keys always trade real money: save them without the Testnet option")
+
 // AccountTag is the tag of the keys in use on provider, "" without keys.
 func (m *ExchangeManager) AccountTag(provider string) string {
 	m.mu.RLock()
@@ -147,8 +170,8 @@ func OrderAccount(clientOrderID string) string {
 	return ""
 }
 
-// errOtherKeys: the order belongs to the account of other keys than those in use.
-var errOtherKeys = errors.New("the exchange keys are not the ones this order belongs to")
+// ErrOtherKeys: the order belongs to the account of other keys than those in use.
+var ErrOtherKeys = errors.New("the exchange keys are not the ones this order belongs to")
 
 // otherKeysLocked reports whether clientOrderID names other keys than those in
 // use on provider. Read under the lock the client is taken under, so a change
@@ -181,6 +204,9 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 
 // ConfigureExchange configures API keys for an exchange provider
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
+	if useTestnet && provider == string(config.ExchangeBinanceTH) {
+		return errNoTestnetTH
+	}
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
@@ -440,9 +466,13 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
 	otherKeys := m.otherKeysLocked(provider, clientOrderID)
+	key := m.apiKeys[string(provider)]
 	m.mu.RUnlock()
+	if provider == config.ExchangeBinanceTH && key != nil && key.UseTestnet {
+		return nil, errNoTestnetTH
+	}
 	if otherKeys {
-		return nil, errOtherKeys // not sent
+		return nil, ErrOtherKeys // not sent
 	}
 
 	switch provider {
@@ -531,7 +561,7 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	if provider == config.ExchangeBitkub && bk != nil {
 		report, err := lookupBitkubByClientID(ctx, bk, symbol, clientOrderID, since)
 		if otherKeys && errors.Is(err, ErrOrderNotFound) {
-			return nil, errOtherKeys
+			return nil, ErrOtherKeys
 		}
 		return report, err
 	}
@@ -552,7 +582,7 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 		return nil, fmt.Errorf("%w: %s", ErrReconcileUnsupported, provider)
 	}
 	if otherKeys && errors.Is(err, ErrOrderNotFound) {
-		return nil, errOtherKeys
+		return nil, ErrOtherKeys
 	}
 	if err != nil {
 		return nil, err

@@ -110,10 +110,16 @@ func (b *BinanceTHAdapter) GetBalances(ctx context.Context) ([]Balance, error) {
 		} `json:"balances"`
 	}
 
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Binance TH balances: HTTP %d", resp.StatusCode)
+	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
+	if result.Balances == nil { // not the same as an empty account
+		return nil, fmt.Errorf("Binance TH balances: none in the answer")
+	}
 	// Convert to Balance array
 	balances := make([]Balance, 0)
 	for _, b := range result.Balances {

@@ -24,7 +24,8 @@ type exitExchange struct {
 	step     float64
 	fee      float64 // baseFee reported for a filled buy
 	noFree   bool
-	gone     bool // free is all there is on the account
+	keys     string // tag of the keys in use
+	gone     bool   // free is all there is on the account
 	sizeErr  error
 	leaveNew bool
 }
@@ -65,6 +66,8 @@ func (e *exitExchange) sellable(ctx context.Context, provider string, quantity f
 	}
 	return quantity, e.step, owned, nil
 }
+
+func (e *exitExchange) account(string) string { return e.keys }
 
 func (e *exitExchange) sells() (out []placedOrder) {
 	for _, o := range e.orders {

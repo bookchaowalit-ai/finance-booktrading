@@ -103,10 +103,16 @@ func (b *BinanceAdapter) GetBalances(ctx context.Context) ([]Balance, error) {
 			Locked string `json:"locked"`
 		} `json:"balances"`
 	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Binance balances: HTTP %d", resp.StatusCode)
+	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
+	if result.Balances == nil { // not the same as an empty account
+		return nil, fmt.Errorf("Binance balances: none in the answer")
+	}
 	balances := make([]Balance, 0)
 	for _, b := range result.Balances {
 		free, _ := strconv.ParseFloat(b.Free, 64)
