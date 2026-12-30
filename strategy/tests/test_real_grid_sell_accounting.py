@@ -1243,6 +1243,13 @@ async def test_no_stop_for_a_lot_a_sell_may_have_closed(monkeypatch):
     bot._verify_fill = AsyncMock(return_value="unknown")
 
     await bot._sync_open_orders(cfg, state)
+    # Its size is not known: it may have sold every lot. A SELL of two lots
+    # holds both, one of one lot only its own. No new BUY meanwhile.
+    assert bot._lots_maybe_sold(state) == {100.0, 200.0}
+    bot._sell_sizes["12"] = 2.0
+    assert bot._lots_maybe_sold(state) == {100.0, 200.0}
+    bot._sell_sizes["12"] = 1.0
+    assert not bot._buy_slot_free(cfg, state)
     await bot._check_stop_loss(cfg, state, 50.0)
     assert [c.kwargs["quantity"] for c in bot._place_grid_order.call_args_list] == [1.0]
     assert bot._lots_maybe_sold(state) == {100.0}

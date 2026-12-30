@@ -405,8 +405,11 @@ class RealGridBot:
         # sold would come back as open.
         self._unread_buys: Set[str] = set()
         # SELLs that left the open list and are not booked yet, by symbol
-        # (order id -> price): they may have sold their lot, so it gets no stop.
-        self._unread_sells: Dict[str, Dict[str, float]] = {}
+        # (order id -> (price, when noted)): they may have sold lots, so those
+        # get no stop, and the symbol gets no new BUY.
+        self._unread_sells: Dict[str, Dict[str, tuple]] = {}
+        # Size of each SELL as placed or listed; one not known counts as all lots.
+        self._sell_sizes: Dict[str, float] = {}
         self._unresolved_cancels: Dict[tuple, tuple] = {}  # (symbol, id) -> (side, price, stop lot or None)
         # Order POSTs whose outcome is unknown (timeout, 5xx): the order may
         # still go live, so containment waits them out (UNCERTAIN_GRACE_SEC).
@@ -764,17 +767,30 @@ class RealGridBot:
         rest = sorted((p for p in state.buy_fill_prices if p != first), key=state.buy_fill_prices.get)
         return ([first] if first is not None else []) + rest
 
-    def _lots_maybe_sold(self, state: RealGridState) -> Set[float]:
-        """Lots a SELL gone from the open list but not booked may have closed."""
-        lots: Set[float] = set()
+    def _pending_sells(self, state: RealGridState) -> Dict[str, float]:
+        """SELLs gone from the open list and not booked yet (order id -> price)."""
         unread = self._unread_sells.get(state.symbol, {})
-        for oid, price in list(unread.items()):
+        for oid, (price, _) in list(unread.items()):
             if state.active_sells.get(price) != oid:
-                unread.pop(oid, None)  # booked or cancelled since
-                continue
-            lot = next((x for x in self._lot_order(state, price) if x not in lots), None)
-            if lot is not None:
-                lots.add(lot)
+                del unread[oid]  # booked or cancelled since
+        return {oid: price for oid, (price, _) in unread.items()}
+
+    def _lots_maybe_sold(self, state: RealGridState) -> Set[float]:
+        """Lots a SELL gone from the open list but not booked may have sold from."""
+        left = {lot: self._lot_quantity(state, lot) for lot in state.buy_fill_prices}
+        lots: Set[float] = set()
+        for oid, price in self._pending_sells(state).items():
+            size = self._sell_sizes.get(oid)
+            if size is None:
+                return set(left)
+            for lot in self._lot_order(state, price):
+                if size <= 1e-12:
+                    break
+                take = min(left[lot], size)
+                if take > 0:
+                    left[lot] -= take
+                    size -= take
+                    lots.add(lot)
         return lots
 
     def _close_lot(self, state: RealGridState, lot: float):
@@ -1902,6 +1918,10 @@ class RealGridBot:
             # BUYs are already on the book (e.g. Redis state lost): no new
             # BUY. SELLs (exits) are not affected.
             return False
+        if cfg.symbol in self._unread_buys or self._pending_sells(state):
+            # Fills not booked yet are missing from the loss limits: no more
+            # exposure until the exchange answers for them.
+            return False
         synced = self._last_sync_ok[cfg.symbol]
         pending_buys = sum(
             1
@@ -1983,6 +2003,13 @@ class RealGridBot:
                 status = order.get("status", "")
                 if status in ("NEW", "PARTIALLY_FILLED"):
                     actual_order_ids.add(order_id)
+                    if order.get("side") == "SELL":
+                        try:
+                            size = float(order.get("origQty") or 0)
+                        except (TypeError, ValueError):
+                            size = 0.0
+                        if size > 0:
+                            self._sell_sizes[order_id] = size
                     # Track order time from exchange if not already known
                     if order_id not in state.order_times:
                         order_time_ms = order.get("time", 0)
@@ -2082,13 +2109,24 @@ class RealGridBot:
             # pass's BUY fills so their lots exist.
             await self._retry_unresolved_sell_cancels(cfg.symbol, state)
 
+            known_sells = {oid for st in self.states.values() for oid in st.active_sells.values()} | set(
+                state.active_sells.values()
+            )
+            self._sell_sizes = {o: q for o, q in self._sell_sizes.items() if o in known_sells or o in actual_order_ids}
+
             # Detect filled SELLs
             filled_sell_prices = []
             for price, oid in list(state.active_sells.items()):
                 if oid not in actual_order_ids:
                     filled_sell_prices.append((price, oid))
-            # Until booked below, each may have sold its lot already.
-            self._unread_sells[cfg.symbol] = {oid: price for price, oid in filled_sell_prices}
+            # Until booked below, each may have sold its lots already. Added to,
+            # never replaced: another sync may have noted SELLs this older
+            # snapshot still lists. A newer listing clears the note.
+            unread_sells = self._unread_sells.setdefault(cfg.symbol, {})
+            for oid in [o for o, (_, noted) in unread_sells.items() if o in actual_order_ids and requested_at > noted]:
+                del unread_sells[oid]
+            for price, oid in filled_sell_prices:
+                unread_sells.setdefault(oid, (price, time.time()))
 
             for sell_price, oid in filled_sell_prices:
                 if state.active_sells.get(sell_price) != oid:
@@ -2103,7 +2141,7 @@ class RealGridBot:
                 # externally-cancelled sell booked as a fill would fabricate PnL
                 verdict = await self._verify_fill(cfg.symbol, oid)
                 if verdict == "open":
-                    self._unread_sells[cfg.symbol].pop(oid, None)
+                    unread_sells.pop(oid, None)
                     continue  # open-orders snapshot raced; still on the book
                 if verdict == "cancelled":
                     logger.info(
@@ -2841,7 +2879,7 @@ class RealGridBot:
             drop_pct = (buy_price - price) / buy_price
             if drop_pct >= stop_threshold and buy_price in self._lots_maybe_sold(state):
                 logger.warning(
-                    "[RealGrid %s] STOP-LOSS for buy@%s waits: a SELL that may have closed it could not be read",
+                    "[RealGrid %s] STOP-LOSS for buy@%s waits: a SELL that may have sold it could not be read",
                     cfg.symbol, buy_price,
                 )
                 continue
@@ -3296,6 +3334,7 @@ class RealGridBot:
                     state.active_buys[price] = order_id
                 else:
                     state.active_sells[price] = order_id
+                    self._sell_sizes[order_id] = order_size
                 self._owned(cfg.symbol).add(str(order_id))
 
                 # Track order placement time for time-based stale cancellation
