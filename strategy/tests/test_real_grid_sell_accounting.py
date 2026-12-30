@@ -1218,3 +1218,14 @@ async def test_a_stop_is_not_replaced_when_its_cancel_is_not_confirmed(monkeypat
 
     bot._place_grid_order.assert_not_called()
     assert state.active_sells == {96.0: "12"} and state.stop_loss_orders == {100.0: 96.0}
+
+
+@pytest.mark.asyncio
+async def test_a_sell_waits_for_a_cancelled_buy_whose_fill_is_not_known(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={11: None, 12: 1.0})
+    bot._verify_fill = AsyncMock(side_effect=lambda _symbol, oid: "cancelled" if oid == "11" else "filled")
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0

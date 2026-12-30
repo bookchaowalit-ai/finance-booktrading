@@ -18,8 +18,19 @@ func TestDeleteExchangeDropsEveryClientOfTheProvider(t *testing.T) {
 	if m.binance() == nil || m.executor() == nil || m.binanceTH() == nil || m.bitkub() == nil {
 		t.Fatal("a client is missing before the keys are removed")
 	}
-	if x, err := NewCurrentKeysExecutor(m).current(); err != nil || x != m.executor() {
+	orders := NewCurrentKeysExecutor(m)
+	if x, err := orders.current(); err != nil || x != m.executor() {
 		t.Fatalf("/api/orders does not use the manager's Binance keys: %v", err)
+	}
+	binance := m.apiKeys[string(config.ExchangeBinance)]
+	binance.UseTestnet = false
+	if _, err := orders.current(); err == nil {
+		t.Fatal("orders moved from testnet to live when the keys changed")
+	}
+	binance.UseTestnet = true
+	m.dropClients(string(config.ExchangeBinance))
+	if _, err := orders.current(); err == nil {
+		t.Fatal("orders moved to Binance TH when the Binance testnet keys were removed")
 	}
 	for _, p := range providers {
 		if err := m.DeleteExchange(string(p)); err != nil {
@@ -29,7 +40,7 @@ func TestDeleteExchangeDropsEveryClientOfTheProvider(t *testing.T) {
 	if m.binance() != nil || m.executor() != nil || m.binanceTH() != nil || m.bitkub() != nil {
 		t.Fatal("a client still holds the removed keys")
 	}
-	if _, err := NewCurrentKeysExecutor(m).current(); err == nil {
+	if _, err := orders.current(); err == nil {
 		t.Error("/api/orders still has keys to place orders with")
 	}
 	for _, p := range providers {

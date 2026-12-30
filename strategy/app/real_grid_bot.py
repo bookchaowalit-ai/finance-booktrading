@@ -2001,7 +2001,8 @@ class RealGridBot:
                 if verdict == "cancelled":
                     # Cancelled externally; a partial fill stays as a lot.
                     logger.info("[RealGrid %s] BUY @ %d was cancelled externally", cfg.symbol, buy_price)
-                    await self._book_cancelled_buy(cfg.symbol, state, buy_price, oid)
+                    if not await self._book_cancelled_buy(cfg.symbol, state, buy_price, oid):
+                        self._unread_buys.add(cfg.symbol)  # what it bought is not known yet
                     continue
                 if verdict == "unknown":
                     if (cfg.symbol, oid) in self._unresolved_cancels or oid in self._uncertain(cfg.symbol):
@@ -2794,8 +2795,6 @@ class RealGridBot:
                 # Chase: price fell well below our resting limit — it won't fill
                 if price < placed_price * (1 - self.STOP_LOSS_CHASE_PCT / 100.0):
                     old_oid = state.active_sells[placed_price]
-                    if cfg.symbol in self._unread_buys:
-                        continue
                     logger.warning(
                         "[RealGrid %s] STOP-LOSS chase: limit@%d unfilled, price now %d — re-placing",
                         cfg.symbol, int(placed_price), int(price),
