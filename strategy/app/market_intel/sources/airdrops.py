@@ -10,7 +10,7 @@ Sources:
 import logging
 import uuid
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 
 import httpx
 
@@ -113,7 +113,7 @@ class AirdropSource(BaseSource):
         # 2. Add curated known airdrops
         quotes.extend(self._curated_airdrops_as_quotes())
 
-        self._last_fetch = datetime.utcnow()
+        self._last_fetch = datetime.now(timezone.utc).replace(tzinfo=None)
         return quotes
 
     async def _fetch_defillama(self) -> List[MarketQuote]:
@@ -264,5 +264,5 @@ class AirdropSource(BaseSource):
                 }
                 for q in sorted(quotes, key=lambda x: -x.price)[:5]
             ],
-            last_updated=datetime.utcnow(),
+            last_updated=datetime.now(timezone.utc).replace(tzinfo=None),
         )

@@ -24,6 +24,11 @@ is ever considered.
 | `significance.py` | t-test (autocorrelation-adjusted), bootstrap p-value, Sharpe and win-rate CIs, deflated Sharpe (registry CR-10-03/04/09) |
 | `monte_carlo.py` | trade-order bootstrap of drawdown, final return and risk of ruin (registry CR-11-07, CR-12-09) |
 | `attribution.py` | expectancy per trade (currency and R) and P&L attribution by cost, side, exit reason and chosen variant (registry CR-15-06, CR-15-10) |
+| `grid_backtest.py` | replay of the live RealGridBot tick (regime, bear filter, stop-loss, lots, fees) on hourly bars, `as_live` and `resume` halt modes, gate vs buy-and-hold; results in `docs/research/grid-backtest-2026-12-20/` |
+| `momentum_backtest.py` | long-only trend filter (50/100/200-day average, 90/180-day return) on a daily coin basket vs holding it, deflated Sharpe, gate on both halves, ensemble and volatility-sizing overlays; results in `docs/research/momentum-2026-12-21/` and `momentum-overlays-2026-12-21/` |
+| `sma_paper.py` | daily PAPER trading of the sma50 rule on Binance TH baht pairs (public klines only): paper start, idempotent journal, revised-data flag, report vs the held basket, review after 56 days; WSL timer in `infra/systemd/sma-paper.{service,timer}` |
+| `desk/` | quant desk: pre-registered strategy rounds, model and data registries, paper broker with kill switch, daily report ([README](desk/README.md)); results in `docs/research/quant-desk-round1-2026-12-25/` and `docs/research/quant-desk-round2-2026-12-25/` |
+| `desk/longrun/` | the same method on up to 100 years of US stocks, industries and Treasuries: 11 published rules, gate calibration, risk model validation, forward journal ([README](desk/longrun/README.md)); results in `docs/research/quant-desk-longrun-round1-2026-12-25/` |
 | `regimes.py` | causal bull / bear / range / crash labels, per-regime window returns, mirror of the RealGrid ATR regime (registry CR-01-10) |
 | `risk_metrics.py` | daily VaR / CVaR and price-shock stress scenarios (registry CR-12-01, CR-12-02, CR-12-04) |
 | `fixtures.py` | Deterministic synthetic data generator (seed 42) |

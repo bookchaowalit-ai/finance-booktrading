@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { t } from './LandingPageClient';
 
@@ -18,5 +19,13 @@ describe('landing copy', () => {
     expect(t('en', 'hero_desc')).toMatch(/rule-based/i);
     expect(t('en', 'hero_desc')).toMatch(/paper/i);
     expect(t('th', 'hero_desc')).toMatch(/ตามกฎ/);
+  });
+
+  // Nothing measures these, and the contact form used to say "Sent" without sending.
+  it('makes no claim or contact offer the project cannot back', () => {
+    const src = readFileSync('src/app/[lang]/LandingPageClient.tsx', 'utf8');
+    for (const claim of [/99\.9/, /< ?1ms|sub-millisecond/i, /bank-grade|ระดับธนาคาร/i, /never stored/i, /XXX/, /tradebotpro\.io/, /href="#"/, /<form/]) {
+      expect(src).not.toMatch(claim);
+    }
   });
 });

@@ -5,7 +5,7 @@ All sources implement this interface for unified access.
 from abc import ABC, abstractmethod
 from typing import List, Optional, Dict, Any
 from app.market_intel.models import MarketQuote, MarketOpportunity, MarketSummary, MarketType
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 class BaseSource(ABC):
@@ -41,5 +41,5 @@ class BaseSource(ABC):
             total_instruments=len(quotes),
             active_instruments=len([q for q in quotes if q.volume_24h and q.volume_24h > 0]),
             total_volume_usd=total_volume,
-            last_updated=datetime.utcnow(),
+            last_updated=datetime.now(timezone.utc).replace(tzinfo=None),
         )

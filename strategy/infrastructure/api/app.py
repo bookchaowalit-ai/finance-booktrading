@@ -3074,7 +3074,7 @@ def register_routes(app: FastAPI):
     async def command_center():
         import re as _re
         from pathlib import Path as _Path
-        from datetime import datetime as _dt
+        from datetime import datetime as _dt, timezone as _tz
 
         base_dir = _Path(__file__).resolve().parent.parent.parent  # /app
         docs_dir = base_dir / "docs"
@@ -3481,7 +3481,7 @@ def register_routes(app: FastAPI):
         return {
             'ai_summary': ai_summary,
             'today': today_brief,
-            'timestamp': _dt.utcnow().isoformat() + 'Z',
+            'timestamp': _dt.now(_tz.utc).replace(tzinfo=None).isoformat() + 'Z',
             'current_decision': current_decision,
             'next_trigger': next_trigger,
             'kill_switch': {

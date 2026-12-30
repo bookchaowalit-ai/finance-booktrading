@@ -7,7 +7,7 @@ Uses Binance public endpoints (no auth needed for market data).
 import logging
 import uuid
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 
 import httpx
 
@@ -239,5 +239,5 @@ class BinanceAlphaSource(BaseSource):
                 }
                 for q in sorted(quotes, key=lambda x: abs(x.change_pct_24h or 0), reverse=True)[:5]
             ],
-            last_updated=datetime.utcnow(),
+            last_updated=datetime.now(timezone.utc).replace(tzinfo=None),
         )

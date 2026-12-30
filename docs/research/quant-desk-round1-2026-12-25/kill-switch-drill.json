@@ -1,0 +1,193 @@
+{
+ "start": "2021-11-10",
+ "end": "2022-12-31",
+ "books": [
+  {
+   "book": "S01-A",
+   "killed": "2022-02-10",
+   "with_switch": {
+    "net": -0.28594605542771323,
+    "max_dd": 0.29087044792666295
+   },
+   "without_switch": {
+    "net": -0.5823938199132883,
+    "max_dd": 0.5852737938373395
+   },
+   "replay_gap": 4.884981308350689e-15,
+   "orders": {
+    "cancelled": 10,
+    "filled": 233
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S02-A",
+   "killed": "2021-12-10",
+   "with_switch": {
+    "net": -0.19523996105168206,
+    "max_dd": 0.26874962325533247
+   },
+   "without_switch": {
+    "net": -0.8434640157624944,
+    "max_dd": 0.8546960448042789
+   },
+   "replay_gap": 1.1102230246251565e-15,
+   "orders": {
+    "filled": 45
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S03-A",
+   "killed": "2021-12-04",
+   "with_switch": {
+    "net": -0.3635975340901144,
+    "max_dd": 0.38508378357685036
+   },
+   "without_switch": {
+    "net": -0.9802199549078914,
+    "max_dd": 0.9814321724016506
+   },
+   "replay_gap": 1.687538997430238e-14,
+   "orders": {
+    "cancelled": 7,
+    "filled": 198
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S04-A",
+   "killed": null,
+   "with_switch": {
+    "net": -0.031953519451027756,
+    "max_dd": 0.03419387024871967
+   },
+   "without_switch": {
+    "net": -0.031953519451027756,
+    "max_dd": 0.03419387024871967
+   },
+   "replay_gap": 2.4424906541753444e-15,
+   "orders": {
+    "filled": 4786,
+    "pending": 14
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S05-A",
+   "killed": "2022-01-22",
+   "with_switch": {
+    "net": -0.23579945192620066,
+    "max_dd": 0.2781564704300733
+   },
+   "without_switch": {
+    "net": -0.1946364971602338,
+    "max_dd": 0.2973578913484084
+   },
+   "replay_gap": 3.1086244689504383e-15,
+   "orders": {
+    "cancelled": 2,
+    "filled": 46
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S06-A",
+   "killed": "2022-01-07",
+   "with_switch": {
+    "net": -0.25909237475133395,
+    "max_dd": 0.2640907525643901
+   },
+   "without_switch": {
+    "net": -0.6266385200105562,
+    "max_dd": 0.6408192030623097
+   },
+   "replay_gap": 2.4424906541753444e-15,
+   "orders": {
+    "cancelled": 1,
+    "filled": 59
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S07-A",
+   "killed": null,
+   "with_switch": {
+    "net": 0.13231386796429612,
+    "max_dd": 0.07499406692833033
+   },
+   "without_switch": {
+    "net": 0.13231386796429612,
+    "max_dd": 0.07499406692833033
+   },
+   "replay_gap": 0.0,
+   "orders": {
+    "filled": 16
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S08-A",
+   "killed": "2022-08-19",
+   "with_switch": {
+    "net": -0.2672711749701695,
+    "max_dd": 0.2692462992723659
+   },
+   "without_switch": {
+    "net": -0.29920848548175805,
+    "max_dd": 0.29920848548175805
+   },
+   "replay_gap": 1.5543122344752192e-15,
+   "orders": {
+    "cancelled": 10,
+    "filled": 149
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S09-A",
+   "killed": null,
+   "with_switch": {
+    "net": 0.052666853097287136,
+    "max_dd": 0.24099351501642208
+   },
+   "without_switch": {
+    "net": 0.052666853097287136,
+    "max_dd": 0.24099351501642208
+   },
+   "replay_gap": 4.440892098500626e-16,
+   "orders": {
+    "filled": 122,
+    "pending": 1
+   },
+   "ok": true,
+   "problems": []
+  },
+  {
+   "book": "S10-A",
+   "killed": "2021-12-09",
+   "with_switch": {
+    "net": -0.2772159897853448,
+    "max_dd": 0.28260388683250093
+   },
+   "without_switch": {
+    "net": -0.6929405905924606,
+    "max_dd": 0.7172672728939238
+   },
+   "replay_gap": 2.4424906541753444e-15,
+   "orders": {
+    "filled": 18
+   },
+   "ok": true,
+   "problems": []
+  }
+ ]
+}

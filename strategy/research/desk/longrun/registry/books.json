@@ -1,0 +1,19 @@
+{
+ "registry": "quant-desk-longrun-books",
+ "version": 1,
+ "updated": "2026-12-25",
+ "note": "Forward observation of every family, passed or not, from 2027-01. Simulated, frozen, not a candidate for real money. alpha and noise a year come from the backtest and are used only to say how long the wait is; worst_5pct is the 95 % worst fall within ten years.",
+ "books": [
+  {"id": "L01-A", "name": "Trend filter on the US market", "key": "sma", "variant": {"n": 12}, "benchmark": "MKT", "verdict": "rejected", "alpha": 0.0224, "noise": 0.1165, "worst_5pct": 0.4353, "experiment": "E-20261225-L01"},
+  {"id": "L02-A", "name": "Time-series momentum on the US market", "key": "tsmom", "variant": {"k": 12}, "benchmark": "MKT", "verdict": "rejected", "alpha": 0.0252, "noise": 0.1097, "worst_5pct": 0.3817, "experiment": "E-20261225-L02"},
+  {"id": "L03-A", "name": "Volatility-managed market, no leverage", "key": "volman", "variant": {"p": 1}, "benchmark": "MKT", "verdict": "rejected", "alpha": 0.0068, "noise": 0.0569, "worst_5pct": 0.487, "experiment": "E-20261225-L03"},
+  {"id": "L04-A", "name": "Industry momentum, long only", "key": "indmom", "variant": {"k": 12}, "benchmark": "IND_EW", "verdict": "rejected", "alpha": 0.0199, "noise": 0.0861, "worst_5pct": 0.6744, "experiment": "E-20261225-L04"},
+  {"id": "L05-A", "name": "Dual momentum, US, developed ex US and Treasuries", "key": "dual", "variant": {"k": 6}, "benchmark": "MKT_DEVX", "verdict": "rejected", "alpha": 0.0368, "noise": 0.1316, "worst_5pct": 0.355, "experiment": "E-20261225-L05"},
+  {"id": "L06-A", "name": "Inverse-volatility stocks and bonds, no leverage", "key": "invvol", "variant": {"n": 36}, "benchmark": "SIXTY_FORTY", "verdict": "rejected", "alpha": 0.0003, "noise": 0.0396, "worst_5pct": 0.1926, "experiment": "E-20261225-L06"},
+  {"id": "L07-A", "name": "Out of the market from May to October", "key": "halloween", "variant": {}, "benchmark": "MKT", "verdict": "rejected", "alpha": 0.0095, "noise": 0.0826, "worst_5pct": 0.5069, "experiment": "E-20261225-L07"},
+  {"id": "L08-A", "name": "Turn of the month in the US market", "key": "tom", "variant": {}, "benchmark": "MKT", "verdict": "rejected", "alpha": -0.1082, "noise": 0.0932, "worst_5pct": 0.7366, "experiment": "E-20261225-L08"},
+  {"id": "L09-A", "name": "Value stocks, long only", "key": "value", "variant": {"size": "small"}, "benchmark": "MKT", "verdict": "rejected", "alpha": 0.0186, "noise": 0.1483, "worst_5pct": 0.7939, "experiment": "E-20261225-L09"},
+  {"id": "L10-A", "name": "Low-variance stocks, long only", "key": "lowvar", "variant": {}, "benchmark": "MKT", "verdict": "rejected", "alpha": -0.0077, "noise": 0.0704, "worst_5pct": 0.4523, "experiment": "E-20261225-L10"},
+  {"id": "L11-A", "name": "Momentum stocks, long only", "key": "mom", "variant": {"size": "big"}, "benchmark": "MKT", "verdict": "rejected", "alpha": -0.0231, "noise": 0.0634, "worst_5pct": 0.7115, "experiment": "E-20261225-L11"}
+ ]
+}

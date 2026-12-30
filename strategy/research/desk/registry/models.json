@@ -1,0 +1,263 @@
+{
+ "registry": "quant-desk-models",
+ "version": 1,
+ "updated": "2026-12-25",
+ "note": "source_checked: 'read' = the paper was opened, 'summary' = only an abstract or secondary text was, 'not opened' = from general knowledge. The tests check the code against closed forms or simulation in every case.",
+ "models": [
+  {
+   "id": "MM-01",
+   "name": "Deflated Sharpe ratio",
+   "functions": [
+    "deflated_sharpe"
+   ],
+   "question": "Is the best Sharpe more than the luck of N trials?",
+   "equation": "PSR against SR0 = sqrt(V)((1-g)Z(1-1/N) + g Z(1-1/(Ne)))",
+   "source": "Bailey, Lopez de Prado (2014), The Deflated Sharpe Ratio",
+   "source_checked": "read",
+   "assumptions": "Returns roughly stationary; every trial is counted; trials independent (otherwise too strict)",
+   "test": "test_lucky_best_of_noise_is_deflated",
+   "status": "tested"
+  },
+  {
+   "id": "MM-02",
+   "name": "Probability of backtest overfitting (CSCV)",
+   "functions": [
+    "pbo_cscv"
+   ],
+   "question": "How often does the in-sample winner land in the lower half out of sample?",
+   "equation": "share of splits with ln(w/(1-w)) <= 0",
+   "source": "Bailey, Borwein, Lopez de Prado, Zhu (2017), J. Computational Finance, doi 10.21314/JCF.2016.322",
+   "source_checked": "read",
+   "assumptions": "All variants on the same days; an edge shared by every variant is not credited",
+   "test": "test_pbo_low_for_a_real_edge_and_near_half_for_noise",
+   "status": "tested"
+  },
+  {
+   "id": "MM-03",
+   "name": "Stationary bootstrap",
+   "functions": [
+    "stationary_bootstrap",
+    "bootstrap_ci"
+   ],
+   "question": "Confidence interval that keeps short-term dependence",
+   "equation": "blocks of geometric length, wrapped",
+   "source": "Politis, Romano (1994), JASA 89",
+   "source_checked": "not opened",
+   "assumptions": "Stationary series; the mean block length is chosen, not estimated",
+   "test": "test_bootstrap_block_length_and_interval",
+   "status": "tested"
+  },
+  {
+   "id": "MM-04",
+   "name": "Ledoit-Wolf shrinkage",
+   "functions": [
+    "ledoit_wolf"
+   ],
+   "question": "Stable covariance from short samples",
+   "equation": "d mu I + (1-d) S, d = b2/d2",
+   "source": "Ledoit, Wolf (2004), J. Multivariate Analysis 88(2)",
+   "source_checked": "not opened",
+   "assumptions": "Identity target; independent observations",
+   "test": "test_ledoit_wolf_shrinks_more_with_less_data",
+   "status": "tested"
+  },
+  {
+   "id": "MM-05",
+   "name": "Minimum variance portfolio",
+   "functions": [
+    "min_variance"
+   ],
+   "question": "Lowest-risk fully invested mix",
+   "equation": "S^-1 1 / 1'S^-1 1",
+   "source": "Markowitz (1952), closed form",
+   "source_checked": "not opened",
+   "assumptions": "Shorts allowed; covariance is known",
+   "test": "test_min_variance_two_assets_closed_form",
+   "status": "tested"
+  },
+  {
+   "id": "MM-06",
+   "name": "Equal risk contribution",
+   "functions": [
+    "equal_risk"
+   ],
+   "question": "Every holding adds the same risk",
+   "equation": "w_i (S w)_i equal",
+   "source": "Maillard, Roncalli, Teiletche (2010), J. Portfolio Management",
+   "source_checked": "not opened",
+   "assumptions": "Long only; ignores expected return",
+   "test": "test_equal_risk_contributions_are_equal",
+   "status": "tested"
+  },
+  {
+   "id": "MM-07",
+   "name": "EWMA volatility",
+   "functions": [
+    "ewma_vol"
+   ],
+   "question": "Volatility now",
+   "equation": "s2 = l s2 + (1-l) r^2",
+   "source": "RiskMetrics Technical Document (1996)",
+   "source_checked": "not opened",
+   "assumptions": "Zero mean; fixed decay",
+   "test": "test_ewma_by_hand",
+   "status": "tested"
+  },
+  {
+   "id": "MM-08",
+   "name": "HAR realised volatility",
+   "functions": [
+    "har_fit",
+    "har_forecast"
+   ],
+   "question": "Volatility tomorrow",
+   "equation": "RV' = b0 + b1 RVd + b2 RVw + b3 RVm",
+   "source": "Corsi (2009), J. Financial Econometrics, doi 10.1093/jjfinec/nbp001",
+   "source_checked": "summary",
+   "assumptions": "Linear, constant coefficients; floored at zero",
+   "test": "test_har_recovers_its_coefficients",
+   "status": "tested"
+  },
+  {
+   "id": "MM-09",
+   "name": "Mean-reversion half-life",
+   "functions": [
+    "half_life"
+   ],
+   "question": "How long does a spread take to close half?",
+   "equation": "-ln 2 / ln b from an AR(1) fit",
+   "source": "AR(1) closed form",
+   "source_checked": "not opened",
+   "assumptions": "AR(1); biased low in short samples",
+   "test": "test_half_life",
+   "status": "tested"
+  },
+  {
+   "id": "MM-10",
+   "name": "Corwin-Schultz spread",
+   "functions": [
+    "corwin_schultz"
+   ],
+   "question": "Bid-ask spread from daily highs and lows",
+   "equation": "S = 2(e^a - 1)/(1 + e^a)",
+   "source": "Corwin, Schultz (2012), J. Finance, doi 10.1111/j.1540-6261.2012.01729.x",
+   "source_checked": "summary",
+   "assumptions": "Continuous trading; negative estimates set to zero, which biases tiny spreads up",
+   "test": "test_corwin_schultz_recovers_a_simulated_spread",
+   "status": "tested"
+  },
+  {
+   "id": "MM-11",
+   "name": "Amihud illiquidity",
+   "functions": [
+    "amihud"
+   ],
+   "question": "Price move per unit traded",
+   "equation": "mean |r| / volume",
+   "source": "Amihud (2002), J. Financial Markets 5",
+   "source_checked": "not opened",
+   "assumptions": "Compares days or coins, not a cost in itself",
+   "test": "test_impact_and_illiquidity",
+   "status": "tested"
+  },
+  {
+   "id": "MM-12",
+   "name": "Square-root impact",
+   "functions": [
+    "sqrt_impact"
+   ],
+   "question": "Cost of a large order",
+   "equation": "Y s sqrt(Q/V)",
+   "source": "Toth et al. (2011), arXiv 1105.1694",
+   "source_checked": "read",
+   "assumptions": "Y near 1 is an order of magnitude, not fitted here",
+   "test": "test_impact_and_illiquidity",
+   "status": "tested"
+  },
+  {
+   "id": "MM-13",
+   "name": "Almgren-Chriss schedule",
+   "functions": [
+    "almgren_chriss"
+   ],
+   "question": "Trade slowly or quickly?",
+   "equation": "x_j = X sinh(k(T-t_j)) / sinh(kT)",
+   "source": "Almgren, Chriss (2001), J. Risk, doi 10.21314/JOR.2001.041",
+   "source_checked": "summary",
+   "assumptions": "Linear impact; no drift; constant volatility",
+   "test": "test_almgren_chriss",
+   "status": "tested"
+  },
+  {
+   "id": "MM-14",
+   "name": "Kelly fraction",
+   "functions": [
+    "kelly"
+   ],
+   "question": "Growth-optimal size, capped",
+   "equation": "f = m / s^2",
+   "source": "Thorp (2006), The Kelly Criterion",
+   "source_checked": "not opened",
+   "assumptions": "Known mean and variance; the mean never is, so use a fraction",
+   "test": "test_kelly",
+   "status": "tested"
+  },
+  {
+   "id": "MM-15",
+   "name": "Drawdown without drift",
+   "functions": [
+    "drift_free_max_drawdown"
+   ],
+   "question": "Drawdown that luck alone produces",
+   "equation": "sqrt(pi/2) s sqrt(T)",
+   "source": "Magdon-Ismail et al. (2004), J. Applied Probability 41",
+   "source_checked": "read",
+   "assumptions": "Brownian motion without drift; fat tails make it worse",
+   "test": "test_driftless_drawdown_matches_simulation",
+   "status": "tested"
+  },
+  {
+   "id": "MM-16",
+   "name": "Cornish-Fisher VaR",
+   "functions": [
+    "cornish_fisher_var"
+   ],
+   "question": "Loss limit with skew and fat tails",
+   "equation": "z + (z^2-1)S/6 + (z^3-3z)K/24 - (2z^3-5z)S^2/36",
+   "source": "Cornish, Fisher (1938) expansion",
+   "source_checked": "not opened",
+   "assumptions": "Moderate skew and kurtosis only; not monotone beyond that",
+   "test": "test_cornish_fisher_is_normal_without_skew",
+   "status": "tested"
+  },
+  {
+   "id": "MM-17",
+   "name": "Black-Scholes and implied volatility",
+   "functions": [
+    "black_scholes",
+    "implied_vol"
+   ],
+   "question": "European option value and greeks",
+   "equation": "S N(d1) - K e^-rT N(d2)",
+   "source": "Black, Scholes (1973), J. Political Economy",
+   "source_checked": "not opened",
+   "assumptions": "Constant volatility and rate; no dividend; no jumps",
+   "test": "test_black_scholes_known_value_parity_and_greeks",
+   "status": "tested"
+  },
+  {
+   "id": "MM-18",
+   "name": "Cash-and-carry return",
+   "functions": [
+    "carry_return"
+   ],
+   "question": "What a hedged funding position earns on its capital",
+   "equation": "(rs - rp + f) / c",
+   "source": "Definition; background in BIS Working Paper 1087, Crypto Carry",
+   "source_checked": "summary",
+   "assumptions": "No liquidation, no exchange failure",
+   "test": "test_carry",
+   "status": "tested"
+  }
+ ]
+}

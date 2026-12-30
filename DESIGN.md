@@ -157,7 +157,7 @@ ADR-0007 design floor 1.0.0. Vendored and unchanged: `frontend/src/app/design-fl
 | `--color-border` | `#334155` | slate-700 |
 | `--color-focus` | `#a855f7` | focus ring colour, >= 3:1 on bg |
 | `--color-danger` / `--color-success` | `#f87171` / `#4ade80` | red-400 / green-400 |
-| `--font-sans` | Inter (Latin), then Noto Sans Thai (Thai) | `next/font` in `frontend/src/lib/fonts.ts`; Latin-first stack |
+| `--font-sans` | Inter (Latin), then Noto Sans Thai (Thai) | `frontend/src/lib/fonts.ts`; Latin-first stack |
 | `--leading-thai` / `--leading-thai-heading` | 1.7 / 1.35 | every Tailwind text size uses these (body >= 1.6, headings >= 1.3) |
 | `--radius-sm` / `-md` / `-lg` | 0.125rem / 0.375rem / 0.5rem | Tailwind v3 defaults, so existing `rounded-*` are unchanged |
 | `--shadow-sm` / `-md` / `-lg` | Tailwind v3 defaults | existing `shadow-*` are unchanged |

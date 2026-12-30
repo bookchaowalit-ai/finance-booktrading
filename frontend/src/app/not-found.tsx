@@ -3,13 +3,14 @@
  * Without it Next renders a default 404 document with no lang attribute (ADR-0007 lang rule).
  */
 import Link from 'next/link';
-import { fontClassName } from '@/lib/fonts';
+import { fontClassName, inter, preloadFonts } from '@/lib/fonts';
 
 export const metadata = {
-  title: 'BookFinance: 404',
+  title: 'TradeBot Pro: 404',
 };
 
 export default function RootNotFound() {
+  preloadFonts(inter);
   return (
     <html lang="en" className={fontClassName}>
       <body>

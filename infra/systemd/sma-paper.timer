@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily sma50 paper trading report, after the 00:00 UTC daily close
+
+[Timer]
+OnCalendar=*-*-* 07:20 Asia/Bangkok
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
