@@ -697,8 +697,9 @@ async def test_sync_defers_sell_retry_while_a_buy_is_unresolved(monkeypatch):
     """Both cancels unresolved: the sync must not book the SELL before the
     BUY's lot exists (0.3 bought, 0.2 sold leaves 0.1)."""
     state = RealGridState(symbol="BTCTHB", current_order_size=1.0)
+    final = {98: 0.2, 99: None}
     bot, cfg, _ = _bot(
-        monkeypatch, state, final_executed={98: 0.2, 99: 0.3},
+        monkeypatch, state, final_executed=final,
         order_info={98: {"side": "SELL", "price": "110"}, 99: {"side": "BUY", "price": "100"}},
     )
     bot._unresolved_cancels[("BTCTHB", "98")] = ("SELL", 110.0, None)
@@ -707,7 +708,11 @@ async def test_sync_defers_sell_retry_while_a_buy_is_unresolved(monkeypatch):
     await bot._sync_open_orders(cfg, state)
     assert ("BTCTHB", "98") in bot._unresolved_cancels  # deferred
 
-    await bot.kill()
+    final[99] = 0.3  # the BUY can be read: it is booked first, then the SELL
+    await bot._sync_open_orders(cfg, state)
+    assert state.lot_qty[100.0] == pytest.approx(0.1)
+
+    await bot.kill()  # neither is booked again
     assert state.lot_qty[100.0] == pytest.approx(0.1)
 
 
@@ -1246,9 +1251,9 @@ async def test_no_stop_for_a_lot_a_sell_may_have_closed(monkeypatch):
     # Its size is not known: it may have sold every lot. A SELL of two lots
     # holds both, one of one lot only its own. No new BUY meanwhile.
     assert bot._lots_maybe_sold(state) == {100.0, 200.0}
-    bot._sell_sizes["12"] = 2.0
+    bot._sell_sizes[("BTCTHB", "12")] = 2.0
     assert bot._lots_maybe_sold(state) == {100.0, 200.0}
-    bot._sell_sizes["12"] = 1.0
+    bot._sell_sizes[("BTCTHB", "12")] = 1.0
     assert not bot._buy_slot_free(cfg, state)
     await bot._check_stop_loss(cfg, state, 50.0)
     assert [c.kwargs["quantity"] for c in bot._place_grid_order.call_args_list] == [1.0]
@@ -1279,7 +1284,7 @@ async def test_a_cancelled_sell_of_unknown_fill_holds_its_lot_and_new_buys(monke
     assert bot._buy_slot_free(cfg, state)
 
     bot._unresolved_cancels[("BTCTHB", "12")] = ("SELL", 96.0, 100.0)
-    bot._sell_sizes["12"] = 1.0
+    bot._sell_sizes[("BTCTHB", "12")] = 1.0
 
     assert bot._lots_maybe_sold(state) == {100.0}
     assert not bot._buy_slot_free(cfg, state)
@@ -1303,7 +1308,7 @@ async def test_several_unread_sells_hold_every_lot_and_a_cancelled_buy_holds_sel
     state.active_sells = {210.0: "21", 220.0: "22"}
     bot, cfg, _ = _bot(monkeypatch, state)
     bot._last_sync_ok["BTCTHB"] = 1.0
-    bot._sell_sizes = {"21": 1.0, "22": 1.0}
+    bot._sell_sizes = {("BTCTHB", "21"): 1.0, ("BTCTHB", "22"): 1.0, ("ETHTHB", "21"): 0.1}
     bot._unread_sells["BTCTHB"] = {"21": (210.0, 1.0), "22": (220.0, 1.0)}
     assert bot._lots_maybe_sold(state) == {100.0, 200.0, 300.0}
     del state.active_sells[220.0]  # booked
@@ -1313,3 +1318,32 @@ async def test_several_unread_sells_hold_every_lot_and_a_cancelled_buy_holds_sel
     assert bot._buy_slot_free(cfg, state) and not bot._pending_buys(state)
     bot._unresolved_cancels[("BTCTHB", "11")] = ("BUY", 90.0, None)
     assert bot._pending_buys(state) and not bot._buy_slot_free(cfg, state)
+
+
+@pytest.mark.asyncio
+async def test_sync_books_a_cancelled_buy_the_bot_never_tracked(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._unresolved_cancels[("BTCTHB", "11")] = ("BUY", 90.0, None)
+    bot._order_status = AsyncMock(return_value=None)
+    await bot._sync_open_orders(cfg, state)
+    assert bot._pending_buys(state) and 90.0 not in state.lot_qty
+
+    bot._order_status = AsyncMock(return_value={"status": "CANCELED", "executedQty": "0.4"})
+    await bot._sync_open_orders(cfg, state)
+    assert not bot._pending_buys(state) and state.lot_qty[90.0] == pytest.approx(0.4)
+
+
+@pytest.mark.asyncio
+async def test_a_late_open_answer_does_not_clear_a_newer_unread_mark(monkeypatch):
+    state = _lots(p100=1.0)
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+
+    async def late(_symbol, _oid):
+        bot._unread_sells["BTCTHB"]["12"] = (110.0, time.time() + 1)  # another sync noted it meanwhile
+        return "open"
+
+    bot._verify_fill = late
+    await bot._sync_open_orders(cfg, state)
+    assert bot._lots_maybe_sold(state) == {100.0}
