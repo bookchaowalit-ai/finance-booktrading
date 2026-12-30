@@ -125,7 +125,8 @@ docker compose up -d --build
 docker compose ps            # all services "running"; backend/strategy "healthy"
 
 # production host: §Emergency stop first, then §Backup, then the lines below.
-# On a new host with no containers yet there is nothing to stop or back up.
+# On a new host with no containers yet there is nothing to stop or back up. A first
+# start from an empty database has not been tried: check that all tables exist.
 git pull --ff-only origin main \
   && $PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
   && $PC up -d --build || echo "STOPPED: pull failed, flag not true, or start failed"
@@ -189,9 +190,11 @@ The same three steps every time, whatever the answers say. Kill first: stopping 
 container does not cancel open orders.
 
 1. Send the kill **once** and keep the answer. It stops both grid loops and
-   cancels the open orders it can see:
+   cancels the open orders it can see. Send it to `strategy` itself: the backend
+   proxy (`/strategy-api`) wants the session of an admin and answers `401` to
+   `AUTH_TOKEN`:
    ```bash
-   curl -s -m 30 -X POST http://127.0.0.1:8080/strategy-api/api/real-grid/kill -H "Authorization: Bearer $AUTH_TOKEN"; echo
+   curl -s -m 30 -X POST http://127.0.0.1:8001/api/real-grid/kill -H "Authorization: Bearer $AUTH_TOKEN"; echo
    ```
 2. **At once**, also when step 1 gave no answer or an error, stop both services
    that can place orders. The kill does not stop signal orders, so do not wait
@@ -269,15 +272,15 @@ makes a failed `pg_dump` fail the whole command.
 
 ```bash
 # Outside the checkout, so no `git add` can pick the files up.
-mkdir -p -m 700 ~/bookfinance-backups && cd ~/bookfinance-backups
+B=~/bookfinance-backups; mkdir -p -m 700 "$B"
 umask 077                      # the dump holds money records: only you may read it
 set -o pipefail -o noclobber   # never overwrite an existing backup file
 D=$(date +%F-%H%M%S)
 docker exec bookfinance-postgres sh -c 'psql -At -U "$POSTGRES_USER" "$POSTGRES_DB" \
-  -c "SELECT extversion FROM pg_extension WHERE extname = '"'timescaledb'"'"' > db_$D.timescaledb \
-  && [ -s db_$D.timescaledb ] && echo "version ok"
+  -c "SELECT extversion FROM pg_extension WHERE extname = '"'timescaledb'"'"' > "$B"/db_$D.timescaledb \
+  && [ -s "$B"/db_$D.timescaledb ] && echo "version ok"
 docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
-  | gzip > db_$D.sql.gz && gunzip -t db_$D.sql.gz && echo "db backup ok"
+  | gzip > "$B"/db_$D.sql.gz && gunzip -t "$B"/db_$D.sql.gz && echo "db backup ok"
 
 # Redis writes to AOF; force a fresh RDB snapshot, wait for it, then copy.
 # REDISCLI_AUTH is passed by name from the shell (set it from the secrets store).
@@ -287,8 +290,8 @@ BEFORE=$($R LASTSAVE); $R BGSAVE
 for i in $(seq 1 120); do [ "$($R LASTSAVE)" != "$BEFORE" ] && break; sleep 1; done
 if [ "$($R LASTSAVE)" != "$BEFORE" ] \
    && $R INFO persistence | grep -q 'rdb_last_bgsave_status:ok'; then
-  docker cp bookfinance-redis:/data/dump.rdb redis_$D.rdb \
-    && chmod 600 redis_$D.rdb && echo "redis backup ok"   # holds session tokens
+  docker cp bookfinance-redis:/data/dump.rdb "$B"/redis_$D.rdb \
+    && chmod 600 "$B"/redis_$D.rdb && echo "redis backup ok"   # holds session tokens
 else
   echo "redis backup FAILED (no new snapshot in 120 s or save error)"
 fi
@@ -297,7 +300,7 @@ fi
 Keep a file as a backup only when its command printed `ok`; the database backup
 needs both `version ok` and `db backup ok`. Do not start or deploy without them:
 the block goes on to Redis after a failed database backup, so its last line
-proves nothing. Go back to the checkout afterwards.
+proves nothing.
 
 ## Rollback
 
