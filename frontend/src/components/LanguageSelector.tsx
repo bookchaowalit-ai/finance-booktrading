@@ -75,7 +75,7 @@ export default function LanguageSelector() {
         <button
           onClick={() => setIsOpen(!isOpen)}
           className="flex min-h-[44px] min-w-[44px] items-center gap-2 px-3 py-2 rounded-lg hover:bg-slate-800 transition-colors"
-          aria-label="Select language"
+          aria-label={`${currentLocale?.nativeName || 'English'}, select language`}
         >
           <Globe className="w-5 h-5 text-gray-600 dark:text-gray-400" />
           <span className="text-sm text-gray-300 hidden sm:inline">
