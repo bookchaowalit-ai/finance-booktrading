@@ -53,8 +53,11 @@ var (
 // may or may not have been created.
 const codeServerError = 90
 
-// historyPageSize is how many history rows one lookup reads.
-const historyPageSize = 100
+// One lookup reads up to historyPages pages of historyPageSize rows.
+const (
+	historyPageSize = 100
+	historyPages    = 10
+)
 
 // creditRounding is what one fill of a buy can lose when it is credited with 8
 // decimals. It counts as fee, so that no unsellable rest is expected.
@@ -440,7 +443,7 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 // Bitkub cannot query by client ID directly, absence is only proved
 // indirectly: it returns ErrNotFound when the order is not open and no fill
 // on the symbol since `since` is unattributed. When an open order or fill in
-// that window carries no client ID, or the history page is full of rows
+// that window carries no client ID, or all history pages are full of rows
 // newer than `since`, or an unknown sell may have taken its coins (see
 // lostSell), it returns ErrAmbiguous and the caller must keep the
 // order pending.
@@ -474,35 +477,49 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		}
 	}
 
-	var history []struct {
+	type historyRow struct {
+		TxnID    flexString `json:"txn_id"`
 		OrderID  flexString `json:"order_id"`
 		Side     string     `json:"side"`
 		Amount   flexFloat  `json:"amount"`
 		ClientID *string    `json:"client_id"`
 		TS       int64      `json:"ts"`
 	}
-	hq := url.Values{"sym": sym["sym"], "lmt": {strconv.Itoa(historyPageSize)}}
-	if err := c.v3Get(ctx, "/api/v3/market/my-order-history", hq, &history); err != nil {
-		return nil, err
-	}
-	recent := 0
 	known, seen := knownOrders.Load(c.orderKey(symbol, clientID))
-	for _, h := range history {
-		if h.ClientID != nil && *h.ClientID == clientID {
-			return c.stateWithClientID(ctx, symbol, string(h.OrderID), h.Side, clientID)
+	counted := map[flexString]bool{} // a new trade moves rows on to the next page
+	for page := 1; ; page++ {
+		hq := url.Values{"sym": sym["sym"], "lmt": {strconv.Itoa(historyPageSize)}}
+		if page > 1 {
+			hq.Set("p", strconv.Itoa(page))
 		}
-		if inWindow(h.TS, cutoff) {
-			recent++
-			if strings.EqualFold(h.Side, "sell") {
-				others += float64(h.Amount)
+		var history []historyRow
+		if err := c.v3Get(ctx, "/api/v3/market/my-order-history", hq, &history); err != nil {
+			return nil, err
+		}
+		recent := 0
+		for _, h := range history {
+			if h.ClientID != nil && *h.ClientID == clientID {
+				return c.stateWithClientID(ctx, symbol, string(h.OrderID), h.Side, clientID)
 			}
+			if !inWindow(h.TS, cutoff) {
+				continue
+			}
+			recent++
 			if h.ClientID == nil {
 				ambiguous = true
 			}
+			if strings.EqualFold(h.Side, "sell") && (h.TxnID == "" || !counted[h.TxnID]) {
+				counted[h.TxnID] = true
+				others += float64(h.Amount)
+			}
 		}
-	}
-	if recent >= historyPageSize {
-		ambiguous = true
+		if recent < historyPageSize {
+			break // the rest is older than the order
+		}
+		if page == historyPages {
+			ambiguous = true
+			break
+		}
 	}
 	if seen {
 		ref := known.(orderRef)

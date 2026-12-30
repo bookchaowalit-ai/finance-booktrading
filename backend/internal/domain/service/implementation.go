@@ -416,6 +416,13 @@ func (s *BotServiceImpl) SetExchangeManager(em *exchange.ExchangeManager) {
 	s.runningMu.Lock()
 	defer s.runningMu.Unlock()
 	s.exchangeManager = em
+	if em != nil {
+		em.SetBotRunning(func() bool {
+			s.runningMu.RLock()
+			defer s.runningMu.RUnlock()
+			return s.isRunning || s.stopPending
+		})
+	}
 }
 
 // gridParams is an immutable snapshot of the grid configuration handed to the

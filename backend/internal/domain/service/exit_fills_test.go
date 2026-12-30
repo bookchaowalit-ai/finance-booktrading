@@ -322,3 +322,18 @@ func TestAutoPartialSecondBuyIsJudgedWithThePosition(t *testing.T) {
 		t.Fatalf("reason = %q", order.stopReason)
 	}
 }
+
+// A price from before the buy filled cannot stop it out either.
+func TestGridDoesNotStopANewBuyAtAnOlderPrice(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(stopAt(5))
+	book.pending = &gridPendingOrder{clientOrderID: "b", side: "BUY", level: 1, quantity: 1, price: 100, submittedAt: *now}
+	ex.status["b"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	svc.gridStep(context.Background(), testGrid, book, 90, ex)
+	if book.exiting != "" || book.position != 1 {
+		t.Fatalf("exiting=%q position=%v", book.exiting, book.position)
+	}
+	svc.gridStep(context.Background(), testGrid, book, 90, ex) // still 90 after the fill
+	if s := ex.sells(); len(s) != 1 {
+		t.Fatalf("sells = %+v", s)
+	}
+}

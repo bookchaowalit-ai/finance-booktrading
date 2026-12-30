@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"trading-bot-system/backend/internal/adapter/exchange"
@@ -196,21 +197,20 @@ func gridStateFromStatus(status string) gridOrderState {
 func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gridBook, currentPrice float64, ex gridExchange) string {
 	if order := book.pending; order != nil {
 		order.cancelNow = book.exiting != "" && !order.exit
-		before, _ := book.held()
+		before, costBefore := book.held()
 		filled := s.reconcileGridOrder(ctx, grid, book, ex)
-		// Only now, so that a trigger sees the fills the lookup just reported.
-		// The price was read before those coins were bought. Above their cost
-		// it can be from before the fall that filled the order: no profit and
-		// no new peak. Coins held before can still have hit a trailing stop.
-		held, cost := book.held()
-		switch {
-		case held <= before+positionEpsilon || currentPrice <= cost/held:
+		// The price was read before the lookup, so it says nothing about coins
+		// the lookup just found: those wait for the next price. The coins held
+		// before can have hit their stop at it.
+		if held, _ := book.held(); held <= before+positionEpsilon {
 			s.watchExit(grid.symbol, book, currentPrice)
-		case before > positionEpsilon && currentPrice <= book.peak:
-			rule := book.rule
-			book.rule.TakeProfitPercent = 0
-			s.watchExit(grid.symbol, book, currentPrice)
-			book.rule = rule
+		} else if before > positionEpsilon && currentPrice > 0 && book.exiting == "" {
+			entry := costBefore / before
+			reason := book.rule.ExitReason(entry, math.Max(math.Max(book.peak, entry), currentPrice), currentPrice)
+			if reason != "" && reason != model.ExitTakeProfit {
+				book.exiting = reason
+				s.reportExit(grid.symbol, reason, entry, currentPrice)
+			}
 		}
 		if book.pending == order && book.exiting != "" && !order.exit && !order.unknown && !order.cancelNow {
 			order.cancelNow = true

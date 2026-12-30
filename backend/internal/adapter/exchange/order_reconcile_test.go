@@ -400,3 +400,22 @@ func TestSizingAnExitNeedsTheKeysOfTheBot(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestKeysAreNotReplacedUnderARunningBot(t *testing.T) {
+	running := true
+	m := &ExchangeManager{
+		apiKeys: map[string]*config.ExchangeAPIKey{"bitkub": {APIKey: "old"}},
+		botKeys: map[config.ExchangeProvider]botKey{config.ExchangeBitkub: {apiKey: "old"}},
+	}
+	m.SetBotRunning(func() bool { return running })
+	if err := m.ConfigureExchange("bitkub", "new", "s", false); err == nil || m.apiKeys["bitkub"].APIKey != "old" {
+		t.Fatalf("keys replaced while the bot holds a position: %v", err)
+	}
+	if err := m.ConfigureExchange("bitkub", "old", "s2", false); err != nil {
+		t.Fatal(err) // the same key with a corrected secret
+	}
+	running = false
+	if err := m.ConfigureExchange("bitkub", "new", "s", false); err != nil {
+		t.Fatal(err)
+	}
+}

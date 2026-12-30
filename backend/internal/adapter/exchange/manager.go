@@ -32,6 +32,8 @@ type ExchangeManager struct {
 	// botKeys is the API key and network per provider with which the bot placed its first
 	// order there. Guarded by mu.
 	botKeys map[config.ExchangeProvider]botKey
+	// botRunning reports whether a bot run is active; nil = none is. Guarded by mu.
+	botRunning func() bool
 	// keyChanges counts every save and removal of keys. Guarded by mu.
 	keyChanges int
 }
@@ -175,6 +177,13 @@ func (m *ExchangeManager) GetBotTicker(ctx context.Context, provider config.Exch
 	return ticker, nil
 }
 
+// SetBotRunning sets how the manager learns whether a bot run is active.
+func (m *ExchangeManager) SetBotRunning(running func() bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.botRunning = running
+}
+
 // ForgetBotKeys lets a new run use the keys that are saved now, except on the
 // exchanges in keep, where an order of an earlier run may still be out there.
 func (m *ExchangeManager) ForgetBotKeys(keep map[string]bool) {
@@ -218,6 +227,16 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
+
+	// The bot would have to leave its position alone with other keys, so it is
+	// stopped first. Removing keys stays possible at any time.
+	m.mu.RLock()
+	used, pinned := m.botKeys[config.ExchangeProvider(provider)]
+	running := m.botRunning
+	m.mu.RUnlock()
+	if pinned && used != (botKey{apiKey, useTestnet}) && running != nil && running() {
+		return errors.New("the running bot trades with the saved keys of this exchange: stop the bot, then save the new keys")
+	}
 
 	// Save to database
 	if m.dbRepo != nil {
