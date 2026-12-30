@@ -27,6 +27,7 @@ export default function FinanceDiaryPage() {
 
   const [entries, setEntries] = useState<FinanceDiaryEntry[]>([]);
   const [hasError, setHasError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [newEntry, setNewEntry] = useState({
@@ -54,6 +55,8 @@ export default function FinanceDiaryPage() {
       warning('Title is required');
       return;
     }
+    if (saving) return;
+    setSaving(true);
     try {
       await financeApi.createDiaryEntry({ ...newEntry, mood: newEntry.mood as MoodType });
       success('Diary entry added');
@@ -62,6 +65,8 @@ export default function FinanceDiaryPage() {
       await loadEntries();
     } catch (err: any) {
       showError(err.message || 'Failed to save entry');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -101,7 +106,7 @@ export default function FinanceDiaryPage() {
               ))}
             </div>
             <textarea className="w-full px-3 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white" value={newEntry.content} onChange={(e) => setNewEntry({ ...newEntry, content: e.target.value })} rows={3} placeholder="Write about your financial day..." />
-            <Button onClick={handleSave}>Save Entry</Button>
+            <Button onClick={handleSave} disabled={saving}>Save Entry</Button>
           </div>
         </Card>
       )}

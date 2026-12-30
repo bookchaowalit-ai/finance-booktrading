@@ -23,6 +23,7 @@ export default function FinanceGoalsPage() {
 
   const [goals, setGoals] = useState<FinanceGoal[]>([]);
   const [hasError, setHasError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
 
@@ -56,6 +57,8 @@ export default function FinanceGoalsPage() {
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
     const { deadline, priority, ...rest } = formData;
     try {
       await financeApi.createGoal({ ...rest, type: 'savings', priority: priority as GoalPriority, targetDate: dayToTime(deadline) });
@@ -65,6 +68,8 @@ export default function FinanceGoalsPage() {
       await loadGoals();
     } catch (err: any) {
       showError(err.message || 'Failed to save goal');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -202,7 +207,7 @@ export default function FinanceGoalsPage() {
             </div>
             <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
               <Button variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button onClick={handleSave} leftIcon={<Check className="w-4 h-4" />}>Create Goal</Button>
+              <Button onClick={handleSave} disabled={saving} leftIcon={<Check className="w-4 h-4" />}>Create Goal</Button>
             </div>
           </div>
         </div>

@@ -569,10 +569,21 @@ func (m *ExchangeManager) getBitkubTicker(symbol string) (*TickerInfo, error) {
 	}, nil
 }
 
+// binanceOrders reads the order executor once: removing the keys clears it at any moment.
+func (m *ExchangeManager) binanceOrders() (*BinanceOrderExecutor, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.binanceExecutor == nil {
+		return nil, fmt.Errorf("Binance executor not initialized — configure API keys first")
+	}
+	return m.binanceExecutor, nil
+}
+
 // placeBinanceOrder places a REAL order on Binance Global via the order executor
 func (m *ExchangeManager) placeBinanceOrder(ctx context.Context, symbol string, side string, quantity float64, price float64) (interface{}, error) {
-	if m.binanceExecutor == nil {
-		return nil, fmt.Errorf("Binance order executor not initialized — configure API keys first")
+	executor, err := m.binanceOrders()
+	if err != nil {
+		return nil, err
 	}
 
 	// Determine order type
@@ -590,7 +601,7 @@ func (m *ExchangeManager) placeBinanceOrder(ctx context.Context, symbol string, 
 		Price:    price,
 	}
 
-	result, err := m.binanceExecutor.PlaceOrder(ctx, order)
+	result, err := executor.PlaceOrder(ctx, order)
 	if err != nil {
 		return nil, fmt.Errorf("Binance order failed: %w", err)
 	}
@@ -626,10 +637,11 @@ func (m *ExchangeManager) GetOpenOrdersOn(ctx context.Context, provider config.E
 
 	switch provider {
 	case config.ExchangeBinance:
-		if m.binanceExecutor == nil {
-			return nil, fmt.Errorf("Binance executor not initialized")
+		executor, err := m.binanceOrders()
+		if err != nil {
+			return nil, err
 		}
-		return m.binanceExecutor.GetOpenOrders(ctx, symbol)
+		return executor.GetOpenOrders(ctx, symbol)
 	case config.ExchangeBinanceTH:
 		if m.binanceTHAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
@@ -655,10 +667,11 @@ func (m *ExchangeManager) CancelOrderOn(ctx context.Context, provider config.Exc
 	switch provider {
 	case config.ExchangeBinance:
 		// An order that can be followed must also be one the kill switch can cancel.
-		if m.binanceExecutor == nil {
-			return fmt.Errorf("Binance executor not initialized")
+		executor, err := m.binanceOrders()
+		if err != nil {
+			return err
 		}
-		return m.binanceExecutor.CancelOrder(ctx, strconv.FormatInt(orderID, 10), model.TradeSymbol(symbol))
+		return executor.CancelOrder(ctx, strconv.FormatInt(orderID, 10), model.TradeSymbol(symbol))
 	case config.ExchangeBinanceTH:
 		if m.binanceTHAdapter == nil {
 			return fmt.Errorf("Binance TH adapter not initialized")
@@ -679,10 +692,11 @@ func (m *ExchangeManager) GetOrderStatusOn(ctx context.Context, provider config.
 
 	switch provider {
 	case config.ExchangeBinance:
-		if m.binanceExecutor == nil {
-			return nil, fmt.Errorf("Binance executor not initialized")
+		executor, err := m.binanceOrders()
+		if err != nil {
+			return nil, err
 		}
-		return m.binanceExecutor.GetOrderByID(ctx, symbol, orderID)
+		return executor.GetOrderByID(ctx, symbol, orderID)
 	case config.ExchangeBinanceTH:
 		if m.binanceTHAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")

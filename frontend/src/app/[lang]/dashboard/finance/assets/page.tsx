@@ -38,6 +38,7 @@ export default function AssetsPage() {
   const [assets, setAssets] = useState<AssetData[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState<AssetData | null>(null);
 
@@ -104,6 +105,8 @@ export default function AssetsPage() {
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
     const values = { ...formData, type: formData.type as AssetType, purchaseDate: dayToTime(formData.purchaseDate) };
     try {
       if (editingAsset) {
@@ -116,6 +119,8 @@ export default function AssetsPage() {
       await loadAssets();
     } catch (err: any) {
       showError(err.message || 'Failed to save asset');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -363,7 +368,7 @@ export default function AssetsPage() {
             {/* Modal Footer */}
             <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
               <Button variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button onClick={handleSave} leftIcon={<Check className="w-4 h-4" />}>
+              <Button onClick={handleSave} disabled={saving} leftIcon={<Check className="w-4 h-4" />}>
                 {editingAsset ? 'Update' : 'Add'} Asset
               </Button>
             </div>

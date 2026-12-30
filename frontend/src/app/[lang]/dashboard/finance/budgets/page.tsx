@@ -32,6 +32,7 @@ export default function FinanceBudgetsPage() {
   const [budgets, setBudgets] = useState<Array<FinanceBudget & { spent: number }>>([]);
   const [categories, setCategories] = useState<FinanceCategory[]>([]);
   const [hasError, setHasError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editingBudget, setEditingBudget] = useState<FinanceBudget | null>(null);
@@ -86,6 +87,8 @@ export default function FinanceBudgetsPage() {
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
     const values = { ...formData, period: formData.period as BudgetPeriod, categoryId: formData.categoryId || undefined };
     try {
       if (editingBudget) {
@@ -98,6 +101,8 @@ export default function FinanceBudgetsPage() {
       await loadBudgets();
     } catch (err: any) {
       showError(err.message || 'Failed to save budget');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -300,7 +305,7 @@ export default function FinanceBudgetsPage() {
             </div>
             <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
               <Button variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button onClick={handleSave} leftIcon={<Check className="w-4 h-4" />}>
+              <Button onClick={handleSave} disabled={saving} leftIcon={<Check className="w-4 h-4" />}>
                 {editingBudget ? 'Update' : 'Create'} Budget
               </Button>
             </div>
