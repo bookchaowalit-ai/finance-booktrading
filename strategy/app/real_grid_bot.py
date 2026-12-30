@@ -272,6 +272,7 @@ SYMBOL_DEFAULTS = {
 BINANCE_TH_FEE_PCT = 0.1              # 0.1% per side
 ROUND_TRIP_FEE_PCT = BINANCE_TH_FEE_PCT * 2  # 0.2% round trip
 MIN_PROFITABLE_SPACING_PCT = 0.5      # spacing must be > 0.5% to profit after fees
+BINANCE_TH_MIN_NOTIONAL_THB = 100.0   # every Binance TH THB pair (see SYMBOL_DEFAULTS)
 
 # Account capital base (THB) used as the equity denominator for drawdown
 # tracking. Cumulative PnL alone is NOT a valid equity curve: early on the
@@ -798,6 +799,41 @@ class RealGridBot:
         if remaining > 1e-12:
             pieces.append((0.0, remaining))
         return pieces, stops
+
+    def _grid_sell_qty(self, state: RealGridState, sell_price: float) -> float:
+        """Quantity of a grid SELL @ sell_price: one whole lot, or 0.0 for none.
+
+        The lot is the one the fill booking takes first (the highest buy below
+        the sell price, see _lot_order), so the SELL is booked against the
+        lot it was sized for. No SELL when that lot plus both fees is not
+        below the sell price, when an open SELL already covers it, or when it
+        is under the exchange minimum notional. The grid so never sells coins
+        it did not buy nor a lot below its cost; stop-losses are placed by
+        _check_stop_loss. The quantity is a filled quantity, so it already
+        matches the pair's step size.
+        """
+        below = [lot for lot in state.buy_fill_prices if lot < sell_price]
+        if not below:
+            return 0.0
+        lot = max(below)
+        fee = BINANCE_TH_FEE_PCT / 100.0
+        if lot * (1 + fee) >= sell_price * (1 - fee):
+            return 0.0
+        covered = set()
+        stop_sells = {placed: buy for buy, placed in state.stop_loss_orders.items()}
+        for p in state.active_sells:
+            if p in stop_sells:
+                covered.add(stop_sells[p])
+            else:
+                lower = [b for b in state.buy_fill_prices if b < p]
+                if lower:
+                    covered.add(max(lower))
+        if lot in covered:
+            return 0.0
+        qty = self._lot_quantity(state, lot)
+        if qty * sell_price < BINANCE_TH_MIN_NOTIONAL_THB:
+            return 0.0
+        return qty
 
     def _expected_sell_qty(self, state: RealGridState, sell_price: float) -> float:
         """What a SELL sold when the exchange did not say: its first lot's size."""
@@ -1568,7 +1604,7 @@ class RealGridBot:
             
             # Auto-rebalance only when the symbol is not halted. A daily
             # accounting rollover must never bypass a persistent kill switch.
-            if not state.halted:
+            if not state.halted and state.regime != "extreme":
                 await self._rebalance_grid(cfg, state)
             else:
                 logger.info(
@@ -1638,8 +1674,18 @@ class RealGridBot:
         regime = await self._detect_regime(cfg, state)
         self._apply_regime_adjustment(cfg, state, regime)
         
-        # If halted by extreme regime, skip this tick
-        if state.halted:
+        # Extreme volatility pauses the grid, it does not kill it: cancel the
+        # open BUYs, keep protecting held lots, place nothing new. The grid
+        # resumes by itself once the regime leaves extreme (a persistent halt
+        # here stopped every symbol within days in the 2026-12-20 backtest).
+        if regime == "extreme":
+            if BINANCE_TH_MAINNET:  # safety mode sends no cancels, like placement
+                owned = self._owned(cfg.symbol)
+                for price_key, order_id in list(state.active_buys.items()):
+                    if order_id in owned and state.active_buys.get(price_key) == order_id:
+                        # Confirmed cancels only; a partial fill is booked as a lot.
+                        await self._cancel_and_book_buy(cfg, state, price_key, order_id)
+            await self._check_stop_loss(cfg, state, price)
             await self._save_state(cfg.symbol)
             return
 
@@ -1648,6 +1694,12 @@ class RealGridBot:
 
         # Step 5.5: Detect trend direction (bear market protection)
         bear_skip = await self._handle_bear_market(cfg, state, price)
+
+        # Step 5.6: Check stop-loss on filled buy positions. It runs before the
+        # bear filter ends the tick, and after its BUY cancels have booked any
+        # partial fill, so a falling market never leaves a lot without its stop.
+        await self._check_stop_loss(cfg, state, price)
+
         if bear_skip:
             logger.info(
                 "[RealGrid %s] price=%.6g trend=%s — buy orders paused (bear market)",
@@ -1655,9 +1707,6 @@ class RealGridBot:
             )
             await self._save_state(cfg.symbol)
             return
-
-        # Step 5.6: Check stop-loss on filled buy positions
-        await self._check_stop_loss(cfg, state, price)
 
         # Step 6: Calculate dynamic spacing based on volatility mode
         if cfg.volatility_mode == "atr":
@@ -1737,8 +1786,9 @@ class RealGridBot:
                 else:
                     sell_price = round((price + (spacing * level)) / tick) * tick
                 sell_price = float(f"{sell_price:.10g}")
-                if sell_price not in state.active_sells:
-                    if await self._place_grid_order(cfg, state, "SELL", sell_price):
+                sell_qty = self._grid_sell_qty(state, sell_price)
+                if sell_price not in state.active_sells and sell_qty > 0:
+                    if await self._place_grid_order(cfg, state, "SELL", sell_price, quantity=sell_qty):
                         oid = state.active_sells.get(sell_price)
                         if oid:
                             self._order_extents(cfg.symbol)[oid] = (sell_price - price) / price * 100.0
@@ -2250,8 +2300,9 @@ class RealGridBot:
         logger.info("[RealGrid %s] Rebalancing grid — cancelling all open orders", cfg.symbol)
 
         for price, order_id in list(state.active_buys.items()):
-            if await self._cancel_order(cfg.symbol, order_id):
-                del state.active_buys[price]
+            # Confirmed cancels only, partial fills booked as lots (it removes
+            # the BUY itself); an unconfirmed one stays tracked for sync.
+            if await self._cancel_and_book_buy(cfg, state, price, order_id):
                 logger.debug("[RealGrid %s] Cancelled BUY @ %d", cfg.symbol, price)
 
         for price, order_id in list(state.active_sells.items()):
@@ -2571,7 +2622,8 @@ class RealGridBot:
         - high_vol: one level fewer, 1.5x spacing, ATR floor and stale
                     threshold (the stale threshold must stay wider than the
                     spacing, or a fresh order is cancelled as drift next tick)
-        - extreme:  HALT trading (too dangerous)
+        - extreme:  pause: _tick cancels BUYs and places nothing new until
+                    the regime leaves extreme (stop-losses keep running)
 
         Every value is derived from the symbol's base (the configured value,
         kept current by update_config), so the result never depends on the
@@ -2607,9 +2659,10 @@ class RealGridBot:
             )
 
         elif regime == "extreme":
-            # HALT — too dangerous to trade
-            state.halted = True
-            logger.warning("[%s] EXTREME regime: TRADING HALTED (ATR >90th percentile)", cfg.symbol)
+            # A pause, not the kill switch: _tick handles it and the grid
+            # resumes when the regime leaves extreme. state.halted stays for
+            # the daily loss limit, the flash-crash breaker and kill().
+            logger.warning("[%s] EXTREME regime: new orders paused (ATR >90th percentile)", cfg.symbol)
 
         else:  # normal
             for key in REGIME_BASE_KEYS:
@@ -2786,7 +2839,11 @@ class RealGridBot:
                         cfg.symbol, int(placed_price), int(price),
                     )
                     if old_oid:
-                        await self._cancel_order(cfg.symbol, old_oid)
+                        if not await self._cancel_order(cfg.symbol, old_oid):
+                            # Unconfirmed: the old stop may still be live, so a
+                            # second exit for the same lot could fill. Retry
+                            # the chase next tick.
+                            continue
                         state.order_times.pop(old_oid, None)
                     state.active_sells.pop(placed_price, None)
                     state.stop_loss_orders.pop(buy_price, None)
@@ -3174,6 +3231,30 @@ class RealGridBot:
                     total_open_notional,
                     candidate_notional,
                     GRID_MAX_PORTFOLIO_NOTIONAL_THB,
+                )
+                return False
+
+            cap = cfg.max_position
+            if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not math.isfinite(cap) or cap <= 0:
+                logger.warning("[RealGrid %s] BUY blocked: max_position %r is not a positive number", cfg.symbol, cap)
+                return False
+            held = sum(self._lot_quantity(state, lot) for lot in state.buy_fill_prices)
+            pending = sum(
+                1
+                for u in self._uncertain_submissions
+                if u["symbol"] == cfg.symbol and u.get("side") == "BUY"
+            )
+            # Open BUYs are counted at the larger of the base and current size.
+            open_buys = (self._open_buy_count(cfg.symbol, state) + pending) * max(order_size, cfg.order_size)
+            if held + open_buys + order_size > cap * (1 + 1e-9):
+                logger.info(
+                    "[RealGrid %s] BUY blocked: %.10g held + %.10g in open BUYs + %.10g "
+                    "> max_position %.10g",
+                    cfg.symbol,
+                    held,
+                    open_buys,
+                    order_size,
+                    cfg.max_position,
                 )
                 return False
 

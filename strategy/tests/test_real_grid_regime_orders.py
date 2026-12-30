@@ -2,7 +2,7 @@
 
 Spec:
 - BUYs never exceed grid_levels: a BUY still open at another price counts.
-- On a regime switch (not into extreme, which halts), open BUYs are
+- On a regime switch (not into extreme, which pauses the grid), open BUYs are
   cancelled through the confirmed-cancel path so the grid is re-placed at
   the new spacing; an unconfirmed cancel stays tracked; SELLs (exits of
   held lots) are left alone.
@@ -65,6 +65,7 @@ async def test_sells_are_still_placed_when_buys_are_capped():
     cfg = _cfg_for("BNBTHB", buy_only=False)
     bot, state = _bot(cfg)
     state.active_buys = {9_800.0: "old-buy"}
+    bot._add_to_lot(state, 9_500.0, cfg.order_size)  # a lot the grid bought
     await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
     sides = [c.args[2] for c in bot._place_grid_order.await_args_list]
     assert "BUY" not in sides
@@ -826,6 +827,7 @@ async def test_sells_are_still_placed_before_the_first_sync():
     cfg = _cfg_for("BNBTHB", buy_only=False)
     bot, state = _bot(cfg)
     del bot._last_sync_ok[cfg.symbol]
+    bot._add_to_lot(state, 9_500.0, cfg.order_size)  # a lot the grid bought
     await bot._place_grid_levels(cfg, state, price=10_000.0, spacing=300.0)
     assert [c.args[2] for c in bot._place_grid_order.await_args_list] == ["SELL"]
 
