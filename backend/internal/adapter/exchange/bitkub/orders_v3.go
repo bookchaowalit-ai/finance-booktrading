@@ -134,8 +134,9 @@ func (c *Client) freeBefore(ctx context.Context, symbol string) float64 {
 // coinOf is the coin of a symbol in any form V3Symbol reads.
 func coinOf(symbol string) string { return strings.TrimSuffix(V3Symbol(symbol), "_thb") }
 
-// historyLag is how long a fill may stay out of the history when there is no
-// balance from before the sell to compare with.
+// historyLag is the longest a fill may stay out of the history. After it a sell
+// that is nowhere to be found never arrived, even when coins are missing: they
+// can have left another way, and a stop-loss must not wait for ever.
 const historyLag = 10 * time.Minute
 
 // maybeSold reports whether an unknown sell that is nowhere to be found may
@@ -145,8 +146,11 @@ func (c *Client) maybeSold(ctx context.Context, symbol, clientID string, since t
 	if !ok {
 		return false
 	}
+	if time.Since(since) >= historyLag {
+		return false
+	}
 	if before.(float64) < 0 {
-		return time.Since(since) < historyLag
+		return true
 	}
 	now, err := c.AvailableBalance(ctx, coinOf(symbol))
 	return err != nil || now < before.(float64)-1e-9

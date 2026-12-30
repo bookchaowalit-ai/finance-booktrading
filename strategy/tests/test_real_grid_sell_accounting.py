@@ -1472,3 +1472,20 @@ async def test_an_unfilled_stop_re_arms_even_when_a_tick_drops_its_price(monkeyp
     bot._journal.record_exit = AsyncMock(side_effect=tick)
     await bot._sync_open_orders(cfg, state)
     assert 95.0 not in state.active_sells and not state.stop_loss_triggered.get(100.0)
+
+
+@pytest.mark.asyncio
+async def test_orders_of_the_go_bot_are_not_taken_over(monkeypatch):
+    """The Go bot sells its own coins; a lot booked here would sell them again."""
+    state = _lots()
+    snapshot = [
+        {"orderId": 7, "status": "NEW", "side": "BUY", "price": "96", "clientOrderId": "grid-ab12-1"},
+        {"orderId": 8, "status": "NEW", "side": "SELL", "price": "110", "clientOrderId": "sig-ab12-2"},
+        {"orderId": 9, "status": "NEW", "side": "BUY", "price": "95", "clientOrderId": "x7Kq"},
+    ]
+    bot, cfg, _ = _bot(monkeypatch, state, open_orders=snapshot)
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert state.active_buys == {95.0: "9"}
+    assert state.active_sells == {}

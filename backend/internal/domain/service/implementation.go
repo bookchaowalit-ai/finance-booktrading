@@ -531,10 +531,16 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	}
 
 	// The positions of the run before are forgotten below, so new keys may be
-	// used, unless an order of it could still be out there.
+	// used, except where an order of it could still be out there.
 	if s.exchangeManager != nil {
-		if left, err := s.unresolvedOrderList(ctx); err == nil && len(left) == 0 {
-			s.exchangeManager.ForgetBotKeys()
+		if left, err := s.unresolvedOrderList(ctx); err == nil {
+			keep := map[string]bool{}
+			for _, o := range left {
+				keep[o.Exchange] = true
+			}
+			if !keep[""] { // an order on an exchange that was not recorded
+				s.exchangeManager.ForgetBotKeys(keep)
+			}
 		}
 	}
 

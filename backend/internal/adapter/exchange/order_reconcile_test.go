@@ -391,7 +391,11 @@ func TestSizingAnExitNeedsTheKeysOfTheBot(t *testing.T) {
 	if _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 1, true); !errors.Is(err, errBotKeysChanged) {
 		t.Fatalf("err = %v", err)
 	}
-	m.ForgetBotKeys() // a new run
+	m.ForgetBotKeys(map[string]bool{"bitkub": true}) // an order of the last run is still out there
+	if _, err := m.botKeyState(config.ExchangeBitkub); err == nil {
+		t.Fatal("the keys of an open order must stay")
+	}
+	m.ForgetBotKeys(map[string]bool{"binance": true}) // a new run
 	if _, err := m.botKeyState(config.ExchangeBitkub); err != nil {
 		t.Fatal(err)
 	}

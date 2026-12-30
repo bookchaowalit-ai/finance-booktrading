@@ -174,12 +174,16 @@ func (m *ExchangeManager) GetBotTicker(ctx context.Context, provider config.Exch
 	return ticker, nil
 }
 
-// ForgetBotKeys lets the bot use the keys that are saved now. For a new run,
-// when nothing of the runs before it is left to look after.
-func (m *ExchangeManager) ForgetBotKeys() {
+// ForgetBotKeys lets a new run use the keys that are saved now, except on the
+// exchanges in keep, where an order of an earlier run may still be out there.
+func (m *ExchangeManager) ForgetBotKeys(keep map[string]bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.botKeys = nil
+	for provider := range m.botKeys {
+		if !keep[string(provider)] {
+			delete(m.botKeys, provider)
+		}
+	}
 }
 
 func (m *ExchangeManager) botKeyState(provider config.ExchangeProvider) (changes int, err error) {

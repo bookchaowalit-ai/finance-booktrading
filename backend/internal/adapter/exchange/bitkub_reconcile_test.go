@@ -214,6 +214,9 @@ func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
 	if !absent("grid-lost-2") {
 		t.Fatal("a stop-loss must not wait for ever")
 	}
+	if !absent("grid-lost-1") { // coins gone, but no trace of a sell all that time
+		t.Fatal("a withdrawal must not block the stop-loss")
+	}
 }
 
 // Stopping the bot during the balance read before a sell: nothing was sent, so

@@ -44,6 +44,10 @@ BACKEND_API_BASE = os.getenv("BACKEND_API_BASE", "http://backend:8080")
 # Real-money orders require an explicit BINANCE_TH_USE_TESTNET=false; unset means safety mode.
 BINANCE_TH_MAINNET = os.getenv("BINANCE_TH_USE_TESTNET", "true").strip().lower() == "false"
 
+# Client order IDs of the Go bot (nextClientOrderID in its grid and signal
+# orders). It may trade the same symbol on the same account.
+GO_BOT_ORDER_PREFIXES = ("grid-", "sig-")
+
 
 @dataclass
 class RealGridConfig:
@@ -2317,6 +2321,10 @@ class RealGridBot:
                 if status not in ("NEW", "PARTIALLY_FILLED"):
                     continue
                 if price <= 0 or order_id in cancelled:
+                    continue
+                if str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
+                    # The Go bot's own order: it sells those coins itself, and
+                    # booked here as a lot they would be sold a second time.
                     continue
 
                 if side == "BUY" and price not in state.active_buys:
