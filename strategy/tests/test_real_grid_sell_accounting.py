@@ -1347,3 +1347,34 @@ async def test_a_late_open_answer_does_not_clear_a_newer_unread_mark(monkeypatch
     bot._verify_fill = late
     await bot._sync_open_orders(cfg, state)
     assert bot._lots_maybe_sold(state) == {100.0}
+
+
+@pytest.mark.asyncio
+async def test_kill_is_not_contained_while_a_buy_cannot_be_read(monkeypatch):
+    """The BUY left the open list unread and a SELL sold from it: the kill
+    says so, books nothing out of order, and the next one books both."""
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    final = {11: None, 12: 0.4}
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed=final)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+    await bot._sync_open_orders(cfg, state)
+
+    assert (await bot.kill())["contained"] is False
+    assert state.cumulative_pnl == 0 and 90.0 not in state.lot_qty
+
+    final[11] = 1.0
+    await bot.kill()
+    assert state.lot_qty[90.0] == pytest.approx(0.6) and state.cumulative_pnl > 0
+
+
+@pytest.mark.asyncio
+async def test_a_stop_never_takes_the_price_of_a_tracked_sell(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0)
+    state.active_sells = {50.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._place_grid_order = AsyncMock(return_value=True)
+
+    await bot._check_stop_loss(cfg, state, 50.0)
+
+    prices = [c.args[3] for c in bot._place_grid_order.call_args_list]
+    assert prices and 50.0 not in prices

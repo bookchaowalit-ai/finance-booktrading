@@ -1323,6 +1323,18 @@ class RealGridBot:
                 live_rechecked = []
                 # Cancels from an earlier kill whose execution was unknown:
                 # they are off the book now, so only this re-check finds them.
+                # So are orders a sync found gone and could not read.
+                for state in self.states.values():
+                    self._pending_buys(state)
+                    self._pending_sells(state)
+                    unread_buys = self._unread_buys.get(state.symbol, {})
+                    for price, oid in state.active_buys.items():
+                        if oid in unread_buys:
+                            self._unresolved_cancels.setdefault((state.symbol, oid), ("BUY", price, None))
+                    for oid, (price, _) in self._unread_sells.get(state.symbol, {}).items():
+                        self._unresolved_cancels.setdefault(
+                            (state.symbol, oid), ("SELL", price, self._stop_lot_for(state, price))
+                        )
                 for (symbol, order_id) in list(self._unresolved_cancels):
                     # Claim it: a sync running outside the tick lock (restart)
                     # may have booked and removed it meanwhile.
@@ -2180,7 +2192,7 @@ class RealGridBot:
             for oid in [o for o, (_, noted) in unread_sells.items() if o in actual_order_ids and requested_at > noted]:
                 del unread_sells[oid]
             for price, oid in filled_sell_prices:
-                unread_sells.setdefault(oid, (price, time.time()))
+                unread_sells[oid] = (price, time.time())
 
             for sell_price, oid in filled_sell_prices:
                 if state.active_sells.get(sell_price) != oid:
@@ -2902,6 +2914,8 @@ class RealGridBot:
         tick = cfg.tick_size
 
         for buy_price in list(state.filled_buy_prices.keys()):
+            if buy_price not in state.filled_buy_prices:
+                continue  # closed by a fill booked earlier in this loop
             if state.stop_loss_triggered.get(buy_price, False):
                 # Stop already placed — verify it's still working, chase if stale
                 placed_price = state.stop_loss_orders.get(buy_price)
@@ -2943,7 +2957,13 @@ class RealGridBot:
             if drop_pct >= stop_threshold:
                 # Decimal tick rounding like the grid levels: int() turned a
                 # sub-baht stop (e.g. VELOTHB ~0.11 THB) into price 0.
-                sell_price = float(f"{round(price / tick) * tick:.10g}")
+                ticks = round(price / tick)
+                sell_price = float(f"{ticks * tick:.10g}")
+                # SELLs are tracked by price: one at the same price would
+                # replace the other's record, so take the next free tick down.
+                while sell_price in state.active_sells and ticks > 1:
+                    ticks -= 1
+                    sell_price = float(f"{ticks * tick:.10g}")
 
                 logger.warning(
                     "[RealGrid %s] STOP-LOSS triggered: bought@%s, now@%s (drop=%.1f%%, threshold=%.1f%%)",
