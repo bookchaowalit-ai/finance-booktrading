@@ -27,6 +27,9 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    whatever the flags say. `BINANCE_TH_USE_TESTNET` covers `strategy` only; the
    Go grid in `backend` trades with its own keys and does not read it. A kill
    lives in memory: a new container starts with real grid switched on again.
+   The kill cancels **every** open order on its symbols, also ones you placed by
+   hand. Before planned work write down the orders you want to keep (or take the
+   Binance TH key out of `.env` for them, see rule 3) and place them again after.
 2. **Every start uses the safe override**, so `strategy` always comes back
    unable to place real orders. Make it once, next to the compose file (it is
    not tracked):
@@ -39,7 +42,7 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    Do not use `./deploy.sh production`: it starts without the safe override.
 3. **Safety mode stops new orders, not cancels.** `strategy` still reads the open
    orders of its symbols and cancels those older than 4 hours or too far from the
-   price, also ones placed by hand. An order you want to keep on those symbols
+   price, also ones placed by hand, before or after a restart. An order you want to keep on those symbols
    needs `strategy` stopped, or its Binance TH key taken out first.
 
 Going back to real money is a step of its own, only with the owner's approval and
@@ -115,9 +118,9 @@ docker compose up -d --build
 docker compose ps            # all services "running"; backend/strategy "healthy"
 
 # production host: §Emergency stop first, then §Backup, then
-git pull --ff-only origin main
-$PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
-  && $PC up -d --build || echo "STOPPED: flag not true, or start failed"
+git pull --ff-only origin main \
+  && $PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
+  && $PC up -d --build || echo "STOPPED: pull failed, flag not true, or start failed"
 $PC exec -T strategy printenv BINANCE_TH_USE_TESTNET    # must print: true
 ```
 
@@ -200,8 +203,9 @@ open orders.
    docker compose stop strategy     # local
    $PC stop strategy                # production
    ```
-4. If step 1 did not show `contained: true`, or step 2 was used: the repo has
-   no command to list or cancel orders. Use the app or website of every
+4. Always look at the exchanges yourself, also after `contained: true`: the kill
+   sees only the account of the keys it has now, not one whose keys were replaced.
+   The repo has no command to list or cancel orders. Use the app or website of every
    exchange that has a key configured, or had one since the last start of the
    bots (a removed key leaves its orders open), not Binance TH alone: the Go bot can
    trade another exchange and symbols outside `REAL_SYMBOLS`. List the open
@@ -272,7 +276,8 @@ umask 077                      # the dump holds money records: only you may read
 set -o pipefail -o noclobber   # never overwrite an existing backup file
 D=$(date +%F-%H%M%S)
 docker exec bookfinance-postgres sh -c 'psql -At -U "$POSTGRES_USER" "$POSTGRES_DB" \
-  -c "SELECT extversion FROM pg_extension WHERE extname = '"'timescaledb'"'"' > db_$D.timescaledb
+  -c "SELECT extversion FROM pg_extension WHERE extname = '"'timescaledb'"'"' > db_$D.timescaledb \
+  && [ -s db_$D.timescaledb ] && echo "version ok"
 docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
   | gzip > db_$D.sql.gz && gunzip -t db_$D.sql.gz && echo "db backup ok"
 
@@ -291,7 +296,8 @@ else
 fi
 ```
 
-Keep a file as a backup only when its command printed `ok`.
+Keep a file as a backup only when its command printed `ok`; the database backup
+needs both `version ok` and `db backup ok`.
 
 ## Rollback
 
@@ -387,7 +393,13 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    docker exec bookfinance-postgres sh -c '
      psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
        -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO \"${POSTGRES_DB}_bad_$(date +%Y%m%d)\"" \
-       -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""'
+       -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""' && echo "swap ok"
+   ```
+   Without `swap ok` the bad database is still in use: do **not** go on to step 4.
+   A TimescaleDB background worker can hold the connection. Stop the workers, then
+   run the swap again:
+   ```bash
+   docker exec bookfinance-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT _timescaledb_functions.stop_background_workers()"'
    ```
 4. Check out the last good commit or tag and start it with the safe override
    (rule 2 at the top). `true` is safe for old and new code; unset is not safe for
