@@ -10,7 +10,7 @@ session store กับ channel ส่งราคาให้ strategy
 ## Decision
 
 - Database: image `timescale/timescaledb:latest-pg16`; `market_data` และ `klines` เป็น hypertable (`create_hypertable` ใน migration 001, 011).
-- Schema: 22 migration ใน `backend/migrations/` ใช้ `github.com/golang-migrate/migrate/v4`; backend รัน `database.RunMigrations` ตอน start และ **ทำงานต่อแม้ migration error** (`logger.Info("Migration warning"...)`). Compose prod ยัง mount `./backend/migrations` เป็น `/docker-entrypoint-initdb.d` ด้วย.
+- Schema: 22 migration ใน `backend/migrations/` ใช้ `github.com/golang-migrate/migrate/v4`; backend รัน `database.RunMigrations` ตอน start และ **ทำงานต่อแม้ migration error** (`logger.Info("Migration warning"...)`). Compose ไม่ mount migration เป็น init script แล้ว เพราะไฟล์ down จะรันก่อน up บนฐานข้อมูลเปล่า.
 - Redis 7 (`--appendonly yes`, `maxmemory 256mb`, `allkeys-lru`): session token (TTL 7 วัน), market data publish, real grid state key `real_grid:{symbol}:state`.
 
 ## Consequences
