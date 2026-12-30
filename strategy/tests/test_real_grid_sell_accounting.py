@@ -1449,3 +1449,26 @@ async def test_a_stop_does_not_reuse_the_price_of_an_unresolved_cancel(monkeypat
 
     prices = [c.args[3] for c in bot._place_grid_order.call_args_list]
     assert prices and 50.0 not in prices
+
+
+@pytest.mark.asyncio
+async def test_an_unfilled_stop_re_arms_even_when_a_tick_drops_its_price(monkeypatch):
+    state = _lots(p100=1.0)
+    state.active_buys = {90.0: "11"}
+    state.active_sells = {95.0: "12"}
+    state.stop_loss_orders = {100.0: 95.0}
+    state.stop_loss_triggered = {100.0: True}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    async def read(_client, _symbol, oid):
+        return {"status": "CANCELED", "executedQty": "0"} if oid == "12" else None
+
+    async def tick(*_a, **_k):
+        if 95.0 not in state.active_sells:
+            state.stop_loss_orders.pop(100.0, None)
+
+    bot._order_status = read
+    bot._journal.record_exit = AsyncMock(side_effect=tick)
+    await bot._sync_open_orders(cfg, state)
+    assert 95.0 not in state.active_sells and not state.stop_loss_triggered.get(100.0)

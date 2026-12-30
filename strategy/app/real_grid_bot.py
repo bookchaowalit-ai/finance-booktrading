@@ -961,16 +961,18 @@ class RealGridBot:
             # Containment cancels every order anyway; elsewhere cancel it here.
             if booking and booking["stops"] and not getattr(self, "_containing", 0):
                 await self._cancel_superseded_stops(state.symbol, state, booking["stops"])
-        else:
-            try:
-                await self._journal.record_exit(order_id, 0.0, "CANCELLED", 0.0)
-            except Exception as e:
-                logger.warning("Journal exit (cancel) failed: %s", e)
         if stop_lot is not None and state.stop_loss_orders.get(stop_lot) == sell_price:
             state.stop_loss_orders.pop(stop_lot, None)
             if stop_lot in state.buy_fill_prices:
                 state.stop_loss_triggered[stop_lot] = False
         self._unresolved_cancels.pop((state.symbol, order_id), None)
+        if executed_qty <= 0:
+            # Last: a tick may run during this write, and the lot is re-armed
+            # by then.
+            try:
+                await self._journal.record_exit(order_id, 0.0, "CANCELLED", 0.0)
+            except Exception as e:
+                logger.warning("Journal exit (cancel) failed: %s", e)
 
     async def _cancel_superseded_stops(self, symbol: str, state: RealGridState, stop_prices: List[float]) -> Set[str]:
         """Cancel resting stop-loss SELLs sized for lots another sell shrank or closed.
@@ -2222,9 +2224,12 @@ class RealGridBot:
                     # that ended without selling anything needs no lot.
                     known = await self._order_status(self._http, cfg.symbol, oid)
                     if self._ended_unfilled(known) and state.active_sells.get(sell_price) == oid:
-                        del state.active_sells[sell_price]
-                        state.order_times.pop(oid, None)
-                        await self._book_cancelled_sell(state, sell_price, oid, 0.0)
+                        # Recorded with its lot first: a tick beside this sync
+                        # may drop the stop's price while it is booked.
+                        self._unresolved_cancels.setdefault(
+                            (cfg.symbol, oid), ("SELL", sell_price, self._stop_lot_for(state, sell_price))
+                        )
+                        await self._retry_unresolved_sell_cancels(cfg.symbol, state)
                     continue
                 # Verify against the exchange before booking profit — an
                 # externally-cancelled sell booked as a fill would fabricate PnL
