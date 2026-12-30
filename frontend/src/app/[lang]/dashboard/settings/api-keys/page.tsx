@@ -202,9 +202,11 @@ export default function APIKeysPage() {
           body: JSON.stringify({ provider: keyToDelete.exchange }),
         });
         if (!res.ok) {
-          // The key stays in the list: it is still stored on the server.
+          // The message says what is still stored; the list then shows what the server uses now.
           const body = await res.json().catch(() => null);
-          error(body?.error ? `API key not deleted: ${body.error}` : 'Failed to delete API key');
+          error(body?.error ? `API key: ${body.error}` : 'Failed to delete API key');
+          setDeleteConfirmId(null);
+          await loadAPIKeys();
           return;
         }
       }

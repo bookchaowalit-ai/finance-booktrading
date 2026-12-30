@@ -1295,3 +1295,21 @@ async def test_an_older_listing_does_not_clear_an_unread_buy(monkeypatch):
 
     del state.active_buys[90.0]  # booked meanwhile
     assert not bot._pending_buys(state)
+
+
+@pytest.mark.asyncio
+async def test_several_unread_sells_hold_every_lot_and_a_cancelled_buy_holds_sells(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0, p300=1.0)
+    state.active_sells = {210.0: "21", 220.0: "22"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._last_sync_ok["BTCTHB"] = 1.0
+    bot._sell_sizes = {"21": 1.0, "22": 1.0}
+    bot._unread_sells["BTCTHB"] = {"21": (210.0, 1.0), "22": (220.0, 1.0)}
+    assert bot._lots_maybe_sold(state) == {100.0, 200.0, 300.0}
+    del state.active_sells[220.0]  # booked
+    assert bot._lots_maybe_sold(state) == {200.0}
+
+    del state.active_sells[210.0]
+    assert bot._buy_slot_free(cfg, state) and not bot._pending_buys(state)
+    bot._unresolved_cancels[("BTCTHB", "11")] = ("BUY", 90.0, None)
+    assert bot._pending_buys(state) and not bot._buy_slot_free(cfg, state)

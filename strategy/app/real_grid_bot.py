@@ -768,12 +768,15 @@ class RealGridBot:
         return ([first] if first is not None else []) + rest
 
     def _pending_buys(self, state: RealGridState) -> bool:
-        """A BUY's outcome is not known: it left the open list unread."""
+        """A BUY's outcome is not known: it left the open list unread, or it
+        was cancelled with an unknown fill (an order of unknown side counts)."""
         unread = self._unread_buys.get(state.symbol, {})
         tracked = set(state.active_buys.values())
         for oid in [o for o in unread if o not in tracked and (state.symbol, o) not in self._unresolved_cancels]:
             del unread[oid]  # booked or cancelled since
-        return bool(unread)
+        return bool(unread) or any(
+            sym == state.symbol and side != "SELL" for (sym, _), (side, _, _) in self._unresolved_cancels.items()
+        )
 
     def _pending_sells(self, state: RealGridState) -> Dict[str, tuple]:
         """SELLs that may have executed and are not booked yet: gone from the
@@ -790,23 +793,24 @@ class RealGridBot:
 
     def _lots_maybe_sold(self, state: RealGridState) -> Set[float]:
         """Lots a SELL gone from the open list but not booked may have sold from."""
-        left = {lot: self._lot_quantity(state, lot) for lot in state.buy_fill_prices}
+        pending = self._pending_sells(state)
+        if not pending:
+            return set()
+        (oid, (price, stop_lot)), *more = pending.items()
+        size = self._sell_sizes.get(oid)
+        if more or size is None:
+            # Which lots several SELLs take depends on the order they are
+            # booked in: hold them all.
+            return set(state.buy_fill_prices)
+        order = self._lot_order(state, price)
+        if stop_lot in state.buy_fill_prices:
+            order = [stop_lot] + [lot for lot in order if lot != stop_lot]
         lots: Set[float] = set()
-        for oid, (price, stop_lot) in self._pending_sells(state).items():
-            size = self._sell_sizes.get(oid)
-            if size is None:
-                return set(left)
-            order = self._lot_order(state, price)
-            if stop_lot in left:
-                order = [stop_lot] + [lot for lot in order if lot != stop_lot]
-            for lot in order:
-                if size <= 1e-12:
-                    break
-                take = min(left[lot], size)
-                if take > 0:
-                    left[lot] -= take
-                    size -= take
-                    lots.add(lot)
+        for lot in order:
+            if size <= 1e-12:
+                break
+            lots.add(lot)
+            size -= self._lot_quantity(state, lot)
         return lots
 
     def _close_lot(self, state: RealGridState, lot: float):
@@ -1964,9 +1968,7 @@ class RealGridBot:
         BUY-first, so the SELL finds its lot. A zero-fill one realizes
         nothing and is finalized at once.
         """
-        blocked = self._pending_buys(state) or any(
-            sym == symbol and side != "SELL" for (sym, _), (side, _, _) in self._unresolved_cancels.items()
-        )
+        blocked = self._pending_buys(state)
         for (sym, order_id), (side, price, stop_lot) in list(self._unresolved_cancels.items()):
             if sym != symbol or side != "SELL" or price <= 0:
                 continue
