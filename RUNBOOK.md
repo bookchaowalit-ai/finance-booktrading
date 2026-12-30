@@ -28,8 +28,8 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    Go grid in `backend` trades with its own keys and does not read it. A kill
    lives in memory: a new container starts with real grid switched on again.
    The kill cancels **every** open order on its symbols, also ones you placed by
-   hand. Before planned work write down the orders you want to keep, and place
-   them again after.
+   hand. Before planned work write down the orders you want to keep. Placed again
+   on those symbols while `strategy` runs, they can be cancelled again (rule 3).
 2. **Every start uses the safe override**, so `strategy` always comes back
    unable to place real orders. Make it once, next to the compose file (it is
    not tracked):
@@ -280,6 +280,8 @@ migration ran. Names come from the container's own settings; `pipefail`
 makes a failed `pg_dump` fail the whole command.
 
 ```bash
+# Outside the checkout, so no `git add` can pick the files up.
+mkdir -p -m 700 ~/bookfinance-backups && cd ~/bookfinance-backups
 umask 077                      # the dump holds money records: only you may read it
 set -o pipefail -o noclobber   # never overwrite an existing backup file
 D=$(date +%F-%H%M%S)
@@ -305,16 +307,17 @@ fi
 ```
 
 Keep a file as a backup only when its command printed `ok`; the database backup
-needs both `version ok` and `db backup ok`.
+needs both `version ok` and `db backup ok`. Do not start or deploy without them:
+the block goes on to Redis after a failed database backup, so its last line
+proves nothing. Go back to the checkout afterwards.
 
 ## Rollback
 
 All commands here are for production (`-f docker-compose.prod.yml`).
 
-1. Safety first: run the kill from §Emergency stop. When `contained: true` does
-   not come, for whatever reason, finish §Emergency stop steps 2 to 4: both loops
-   stopped, no open bot order left on any exchange, and that written in
-   `docs/EVIDENCE_LOG.md`. Leave the paper kill switch active.
+1. Safety first: do all of §Emergency stop, step 4 (looking at the exchanges
+   yourself) also after `contained: true`: both loops stopped, no open bot order
+   left on any exchange, and that written in `docs/EVIDENCE_LOG.md`. Leave the paper kill switch active.
    Older code reads an unset `BINANCE_TH_USE_TESTNET` as mainnet
    (before commit `0df5ec4` the default was `false`, see
    `strategy/app/real_grid_bot.py`), and the prod compose does not pass the
@@ -371,6 +374,7 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    ```bash
    umask 077
    set -o pipefail -o noclobber
+   cd ~/bookfinance-backups                  # go back to the checkout for step 4
    V=$(cat db_<before-deploy>.timescaledb)   # the version the backup was made with
    gunzip -c db_<before-deploy>.sql.gz > restore_<before-deploy>.sql && echo "backup file ok" \
    && docker exec bookfinance-postgres sh -c 'createdb -T template0 -U "$POSTGRES_USER" restore_check' \
