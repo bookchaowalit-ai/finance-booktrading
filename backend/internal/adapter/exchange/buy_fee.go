@@ -88,11 +88,7 @@ func orderTrades(ctx context.Context, client *http.Client, baseURL, path, apiKey
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err // without the signed URL: the caller logs it
-		}
-		return nil, err
+		return nil, withoutURL(err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
@@ -103,6 +99,16 @@ func orderTrades(ctx context.Context, client *http.Client, baseURL, path, apiKey
 		return nil, fmt.Errorf("trade list returned HTTP %d", resp.StatusCode)
 	}
 	return body, nil
+}
+
+// withoutURL drops the request URL, which carries a signature, from a
+// transport error that is going to be logged.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
 
 // apiRoot is /api/v1 for Binance TH and /api/v3 for Global.

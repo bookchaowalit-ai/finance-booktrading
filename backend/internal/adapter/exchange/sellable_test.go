@@ -92,8 +92,13 @@ func TestSellableQuantityOnBitkubReadsTheV4Balances(t *testing.T) {
 		}
 	}
 	for _, data = range []string{`[]`, `{"BTC":0.4}`, `[{"symbol":"BTC"}]`} {
-		if _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 0.5, true); err == nil {
+		if _, err := c.AvailableBalance(context.Background(), "BTC"); err == nil {
 			t.Errorf("%s: an answer without the balance must be an error, not zero", data)
+		}
+		// The position is still sold, cut to the lot step.
+		qty, _, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 0.123456789, true)
+		if err != nil || qty != 0.12345678 {
+			t.Errorf("%s: qty=%v err=%v", data, qty, err)
 		}
 	}
 }

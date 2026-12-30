@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"trading-bot-system/backend/internal/config"
+	"trading-bot-system/backend/internal/logger"
 )
 
 // bitkubStep is Bitkub's amount precision.
@@ -33,7 +34,8 @@ type sellRules struct {
 //
 // It is never more than quantity. It can be less: part of the coins can be
 // locked in another order, an order has a maximum size, and quantities have to
-// be a multiple of the lot step.
+// be a multiple of the lot step. When the free balance cannot be read, all of
+// quantity counts as free.
 func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest float64, err error) {
 	m.mu.RLock()
 	executor := m.binanceExecutor
@@ -71,7 +73,10 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 		return 0, 0, fmt.Errorf("unsupported exchange: %s", provider)
 	}
 	if err != nil {
-		return 0, 0, err
+		// The lot rules still hold: an exit that ignores them is refused on
+		// every retry for as long as the balance cannot be read.
+		logger.Warn("Free balance not known, sizing the exit by the position", "symbol", symbol, "provider", provider, "error", withoutURL(err))
+		free = quantity
 	}
 	for _, b := range balances {
 		if strings.EqualFold(b.Currency, rules.base) {
