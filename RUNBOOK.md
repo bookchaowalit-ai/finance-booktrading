@@ -51,6 +51,23 @@ fi
 Only a successful `exec` counts: if it fails (container stopped or
 restarting), the flag is unknown, not unset.
 
+That command reads the container that runs **now**. Before a start, also check
+what the next container will get from the compose files and `.env`:
+
+```bash
+if C=$(docker compose -f <compose-file> config strategy); then
+  if echo "$C" | grep -Eiq '^ +BINANCE_TH_USE_TESTNET: *"? *false *"?$'; then
+    echo "NEXT START: MAINNET, REAL MONEY"
+  else
+    echo "next start: safety mode"
+  fi
+else
+  echo "CHECK FAILED: do not start"
+fi
+```
+
+Give it the same `-f` list as the start command.
+
 The compose files do **not** pass `POLY_DRY_RUN` or `POLY_DISABLED_SIGNALS` to
 the `strategy` container, so setting them in `.env` alone has no effect. Add
 them to the `strategy` service `environment:` (or a compose override file),
@@ -130,11 +147,12 @@ container. Stopping a container does not cancel open orders.
 
 1. `POST /strategy-api/api/real-grid/kill` (admin). The kill endpoint lives in
    `strategy`; it also stops the Go grid loop and cancels open orders.
-   Read the response. Go on only with `contained: true`. With
-   `contained: false`, read `failed` / `uncertain` and follow
-   `strategy/RUNBOOK.md` §Real grid kill (retry after 60 s, check the exchange
-   by hand).
-2. Only if strategy does not answer (container down, or the proxy times out):
+   Read the response. With `contained: true`, go to step 3. With anything
+   else, read `failed` / `uncertain`, follow `strategy/RUNBOOK.md` §Real grid
+   kill (retry after 60 s, check the exchange by hand), and do step 2 before
+   you cancel any order by hand.
+2. If strategy does not answer (container down, or the proxy times out), or
+   answers without `contained: true` (for example `go_bot_stopped: false`):
    stop the Go loop on the backend. This does not cancel orders. First note
    the exchange and symbol it traded (`/api/bot/status`), then stop it:
    ```bash
@@ -214,6 +232,7 @@ migration ran. Names come from the container's own settings; `pipefail`
 makes a failed `pg_dump` fail the whole command.
 
 ```bash
+umask 077                      # the dump holds money records: only you may read it
 set -o pipefail -o noclobber   # never overwrite an existing backup file
 D=$(date +%F-%H%M%S)
 docker exec bookfinance-postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
@@ -240,8 +259,11 @@ Keep a file as a backup only when its command printed `ok`.
 All commands here are for production (`-f docker-compose.prod.yml`).
 
 1. Safety first. If real grid may be trading, run the kill from
-   §Emergency stop and wait for `contained: true`. Leave the paper kill switch
-   active. Older code reads an unset `BINANCE_TH_USE_TESTNET` as mainnet
+   §Emergency stop and wait for `contained: true`. If the bad deploy broke
+   `strategy` and that answer cannot come, finish §Emergency stop steps 2 to 4
+   instead: both loops stopped, no open bot order left on any exchange, and
+   that written in `docs/EVIDENCE_LOG.md`. Leave the paper kill switch active.
+   Older code reads an unset `BINANCE_TH_USE_TESTNET` as mainnet
    (before commit `0df5ec4` the default was `false`, see
    `strategy/app/real_grid_bot.py`), and the prod compose does not pass the
    variable. So step 4 sets it explicitly before any container starts.
@@ -295,6 +317,7 @@ All commands here are for production (`-f docker-compose.prod.yml`).
       track it by hand, and write down every fill the backup does not know
       about, before trading is turned back on.
    ```bash
+   umask 077
    set -o pipefail -o noclobber
    gunzip -c db_<before-deploy>.sql.gz > restore_<before-deploy>.sql && echo "backup file ok" \
    && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
