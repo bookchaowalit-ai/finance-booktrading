@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"sync"
 	"time"
@@ -511,8 +510,6 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 		Status:    status,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
-
-		ExchangeOrderID: binanceResp.OrderID,
 	}
 
 	logger.Info("REAL order placed on Binance",
@@ -549,48 +546,6 @@ func (b *BinanceOrderExecutor) GetOrderByClientID(ctx context.Context, symbol, c
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	return classifyLookupResponse(b.httpClient.Do(req))
-}
-
-// GetOrderByID returns one order by the exchange's order number, with the
-// status and executed quantity as Binance wrote them.
-func (b *BinanceOrderExecutor) GetOrderByID(ctx context.Context, symbol string, orderID int64) (*Order, error) {
-	if b.apiKey == "" || b.apiSecret == "" {
-		return nil, fmt.Errorf("Binance API credentials not configured")
-	}
-	req, err := signedGet(ctx, b.baseURL, b.orderEndpoint(), b.apiKey,
-		fmt.Sprintf("symbol=%s&orderId=%d", url.QueryEscape(symbol), orderID), b.generateSignature)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-	return classifyLookupResponse(b.httpClient.Do(req))
-}
-
-// GetOpenOrders lists the open orders of a symbol.
-func (b *BinanceOrderExecutor) GetOpenOrders(ctx context.Context, symbol string) ([]Order, error) {
-	if b.apiKey == "" || b.apiSecret == "" {
-		return nil, fmt.Errorf("Binance API credentials not configured")
-	}
-	req, err := signedGet(ctx, b.baseURL, "/api/v3/openOrders", b.apiKey, "symbol="+url.QueryEscape(symbol), b.generateSignature)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err)
-	}
-	resp, err := b.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read response: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Binance API returned HTTP %d: %s", resp.StatusCode, body)
-	}
-	orders := []Order{}
-	if err := json.Unmarshal(body, &orders); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-	return orders, nil
 }
 
 // CancelOrderByClientID cancels an open order by the client order ID it was

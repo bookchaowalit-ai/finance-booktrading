@@ -39,9 +39,6 @@ type Order struct {
 	Status    OrderStatus `json:"status"`
 	CreatedAt time.Time   `json:"created_at"`
 	UpdatedAt time.Time   `json:"updated_at"`
-	// ExchangeOrderID is the exchange's own order number: open orders and order
-	// status name orders by it, so a caller needs it to follow the order.
-	ExchangeOrderID int64 `json:"orderId,omitempty"`
 }
 
 // OrderStatus represents the status of an order

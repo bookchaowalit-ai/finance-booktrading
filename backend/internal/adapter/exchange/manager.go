@@ -3,7 +3,6 @@ package exchange
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"sync"
 	"time"
 	"trading-bot-system/backend/internal/adapter/database"
@@ -637,11 +636,7 @@ func (m *ExchangeManager) GetOpenOrdersOn(ctx context.Context, provider config.E
 
 	switch provider {
 	case config.ExchangeBinance:
-		executor, err := m.binanceOrders()
-		if err != nil {
-			return nil, err
-		}
-		return executor.GetOpenOrders(ctx, symbol)
+		return nil, fmt.Errorf("Binance open orders not yet implemented")
 	case config.ExchangeBinanceTH:
 		if m.binanceTHAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
@@ -665,13 +660,6 @@ func (m *ExchangeManager) CancelOrder(ctx context.Context, symbol string, orderI
 func (m *ExchangeManager) CancelOrderOn(ctx context.Context, provider config.ExchangeProvider, symbol string, orderID int64) error {
 
 	switch provider {
-	case config.ExchangeBinance:
-		// An order that can be followed must also be one the kill switch can cancel.
-		executor, err := m.binanceOrders()
-		if err != nil {
-			return err
-		}
-		return executor.CancelOrder(ctx, strconv.FormatInt(orderID, 10), model.TradeSymbol(symbol))
 	case config.ExchangeBinanceTH:
 		if m.binanceTHAdapter == nil {
 			return fmt.Errorf("Binance TH adapter not initialized")
@@ -691,12 +679,6 @@ func (m *ExchangeManager) GetOrderStatus(ctx context.Context, symbol string, ord
 func (m *ExchangeManager) GetOrderStatusOn(ctx context.Context, provider config.ExchangeProvider, symbol string, orderID int64) (*Order, error) {
 
 	switch provider {
-	case config.ExchangeBinance:
-		executor, err := m.binanceOrders()
-		if err != nil {
-			return nil, err
-		}
-		return executor.GetOrderByID(ctx, symbol, orderID)
 	case config.ExchangeBinanceTH:
 		if m.binanceTHAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
