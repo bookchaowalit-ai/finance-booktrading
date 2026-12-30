@@ -374,11 +374,13 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    `down` without the override.
 5. Right after the restart, run the §Configure check with
    `-f docker-compose.prod.yml -f <override-file>`. After a rollback only an
-   explicit `true` is safe; "unset" is not. Then kill real grid again
-   and confirm `contained: true`. A release from before `0df5ec4` answers only
-   `status: killed`; that is not a confirmation, so do §Emergency stop steps 2
-   and 4 as well. The real-grid on/off switch lives in memory and a new
-   `strategy` container starts with it on.
+   explicit `true` is safe; "unset" is not. When it shows safety mode, do
+   **not** call the kill: it cancels every open order on its symbols, also
+   ones placed by hand. When it shows anything else, kill real grid again and
+   confirm `contained: true` (the on/off switch lives in memory, and a new
+   `strategy` container starts with it on). An answer without the field
+   `contained` (older releases answer only `status: killed`) confirms
+   nothing: do §Emergency stop steps 2 to 4.
 6. Run the health checks and `monitor.py` above with
    `-f docker-compose.prod.yml -f <override-file>`; record the rollback in `docs/EVIDENCE_LOG.md`.
 
