@@ -1089,6 +1089,15 @@ class RealGridBot:
         except (TypeError, ValueError):
             return None
 
+    def _ended_unfilled(self, status: Optional[Dict]) -> bool:
+        """The exchange says the order ended and names an executed quantity of 0."""
+        if not status or status.get("status") == "FILLED" or status.get("status") not in self.FINAL_ORDER_STATUSES:
+            return False
+        try:
+            return float(status["executedQty"]) == 0
+        except (KeyError, TypeError, ValueError):
+            return False
+
     async def _book_cancelled_buy(self, symbol: str, state: RealGridState, price: float, order_id: str) -> bool:
         """Drop a BUY the exchange confirmed cancelled, keeping any fill as a lot.
 
@@ -2209,7 +2218,14 @@ class RealGridBot:
                     # the cancel retry (or the next kill), never assumed here.
                     continue
                 if self._pending_buys(state):
-                    continue  # stays tracked: its BUY has to be booked first
+                    # A fill stays tracked: its BUY has to be booked first. One
+                    # that ended without selling anything needs no lot.
+                    known = await self._order_status(self._http, cfg.symbol, oid)
+                    if self._ended_unfilled(known) and state.active_sells.get(sell_price) == oid:
+                        del state.active_sells[sell_price]
+                        state.order_times.pop(oid, None)
+                        await self._book_cancelled_sell(state, sell_price, oid, 0.0)
+                    continue
                 # Verify against the exchange before booking profit — an
                 # externally-cancelled sell booked as a fill would fabricate PnL
                 asked = time.time()
@@ -2967,11 +2983,17 @@ class RealGridBot:
                 ticks = round(price / tick)
                 sell_price = float(f"{ticks * tick:.10g}")
                 # SELLs are tracked by price: one at the same price would
-                # replace the other's record, so take the next free tick down.
-                while sell_price in state.active_sells and ticks > 1:
+                # replace the other's record, and a cancelled one whose fill is
+                # not known yet is booked by price later. Take the next free
+                # tick down.
+                held = {
+                    p for (sym, _), (side, p, _) in self._unresolved_cancels.items()
+                    if sym == cfg.symbol and side != "BUY"
+                }
+                while (sell_price in state.active_sells or sell_price in held) and ticks > 1:
                     ticks -= 1
                     sell_price = float(f"{ticks * tick:.10g}")
-                if sell_price in state.active_sells:
+                if sell_price in state.active_sells or sell_price in held:
                     logger.warning("[RealGrid %s] STOP-LOSS for buy@%s waits: no free price", cfg.symbol, buy_price)
                     continue
 
