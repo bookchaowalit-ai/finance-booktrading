@@ -35,7 +35,7 @@ type ExchangeManager struct {
 	// during the run. Guarded by mu.
 	botRun      bool
 	keyChanges  int
-	removedKeys map[string]string
+	removedKeys map[string]config.ExchangeAPIKey
 }
 
 // Balance represents exchange balance
@@ -121,11 +121,11 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	return manager
 }
 
-// accountTag tells one account (API key and network) from another without
-// holding the key itself.
+// accountTag tells one API key and network from another without holding the key.
+// The bots' client order IDs carry it.
 func accountTag(apiKey string, testnet bool) string {
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%t", apiKey, testnet)))
-	return hex.EncodeToString(sum[:8])
+	return hex.EncodeToString(sum[:3])
 }
 
 // AccountTag is the tag of the keys in use on provider, "" without keys.
@@ -151,7 +151,7 @@ func (m *ExchangeManager) BeginBotRun() error {
 	if m.keyChanges > 0 {
 		return errors.New("exchange keys are being changed: try again in a moment")
 	}
-	m.botRun, m.removedKeys = true, map[string]string{}
+	m.botRun, m.removedKeys = true, map[string]config.ExchangeAPIKey{}
 	return nil
 }
 
@@ -162,15 +162,29 @@ func (m *ExchangeManager) EndBotRun() {
 	m.botRun, m.removedKeys = false, nil
 }
 
+// ErrKeysInUse refuses other keys while a bot runs.
+var ErrKeysInUse = errors.New("the bot is running with the saved exchange keys: stop the bot first, or confirm that the new keys belong to the same account")
+
 // beginKeyChange starts a save of keys (tag names their account) or, with an
 // empty tag, a removal. Removing is always possible: it is what one does when a
-// key leaked. During a run nothing is replaced; only removed keys can be put
-// back. The caller calls endKeyChange when it is done.
-func (m *ExchangeManager) beginKeyChange(provider, tag string) error {
+// key leaked. During a run keys are replaced only when the user says they are of
+// the same account (sameAccount; the network must match), or when they are the
+// ones removed during it. The caller calls endKeyChange when it is done.
+func (m *ExchangeManager) beginKeyChange(provider, tag string, testnet, sameAccount bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.botRun && tag != "" && (m.apiKeys[provider] != nil || m.removedKeys[provider] != tag) {
-		return errors.New("the bot is running with the saved exchange keys: stop the bot first, then change them")
+	if m.botRun && tag != "" {
+		last := m.apiKeys[provider]
+		if removed, ok := m.removedKeys[provider]; last == nil && ok {
+			last = &removed
+			sameAccount = sameAccount || accountTag(removed.APIKey, removed.UseTestnet) == tag
+		}
+		if last != nil && last.UseTestnet != testnet {
+			sameAccount = false
+		}
+		if !sameAccount {
+			return ErrKeysInUse
+		}
 	}
 	m.keyChanges++
 	return nil
@@ -205,10 +219,20 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 
 // ConfigureExchange configures API keys for an exchange provider
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
+	return m.configureExchange(provider, apiKey, apiSecret, useTestnet, false)
+}
+
+// RotateKeys is ConfigureExchange with keys the user says are of the account in
+// use, which a running bot can go on with.
+func (m *ExchangeManager) RotateKeys(provider, apiKey, apiSecret string, useTestnet bool) error {
+	return m.configureExchange(provider, apiKey, apiSecret, useTestnet, true)
+}
+
+func (m *ExchangeManager) configureExchange(provider, apiKey, apiSecret string, useTestnet, sameAccount bool) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
-	if err := m.beginKeyChange(provider, accountTag(apiKey, useTestnet)); err != nil {
+	if err := m.beginKeyChange(provider, accountTag(apiKey, useTestnet), useTestnet, sameAccount); err != nil {
 		return err
 	}
 	defer m.endKeyChange()
@@ -254,7 +278,7 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
-	if err := m.beginKeyChange(provider, ""); err != nil {
+	if err := m.beginKeyChange(provider, "", false, false); err != nil {
 		return err
 	}
 	defer m.endKeyChange()
@@ -280,7 +304,7 @@ func (m *ExchangeManager) dropClients(provider string) {
 	defer m.mu.Unlock()
 
 	if m.botRun && m.apiKeys[provider] != nil {
-		m.removedKeys[provider] = m.accountTagLocked(provider)
+		m.removedKeys[provider] = *m.apiKeys[provider]
 	}
 	delete(m.apiKeys, provider)
 	switch config.ExchangeProvider(provider) {

@@ -81,16 +81,30 @@ export default function APIKeysPage() {
       const keyToSave = keys.find(k => k.exchange === selectedExchange);
 
       if (keyToSave) {
-        const response = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
-          method: 'POST',
-          headers: getAuthHeaders(true),
-          body: JSON.stringify({
-            provider: selectedExchange,
-            api_key: keyToSave.apiKey,
-            api_secret: keyToSave.apiSecret,
-            use_testnet: keyToSave.testnet,
-          }),
-        });
+        const save = (sameAccount: boolean) =>
+          fetch(`${API_BASE_URL}/api/exchange/configure`, {
+            method: 'POST',
+            headers: getAuthHeaders(true),
+            body: JSON.stringify({
+              provider: selectedExchange,
+              api_key: keyToSave.apiKey,
+              api_secret: keyToSave.apiSecret,
+              use_testnet: keyToSave.testnet,
+              same_account: sameAccount,
+            }),
+          });
+        let response = await save(false);
+        if (response.status === 409) {
+          const data = await response.clone().json().catch(() => null);
+          if (
+            data?.code === 'bot_running' &&
+            window.confirm(
+              'บอทกำลังทำงานด้วยคีย์เดิม กดตกลงเฉพาะเมื่อคีย์ใหม่เป็นของบัญชีเดียวกัน ถ้าเป็นบัญชีอื่น บอทอาจขายเหรียญผิดบัญชี ให้หยุดบอทก่อน'
+            )
+          ) {
+            response = await save(true);
+          }
+        }
 
         if (response.ok) {
           setApiKeys(keys);

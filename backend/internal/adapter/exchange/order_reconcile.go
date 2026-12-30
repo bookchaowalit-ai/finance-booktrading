@@ -148,6 +148,11 @@ func avgFillPrice(cumQuote string, executed float64) float64 {
 	return quote / executed
 }
 
+// outcomeUnknownCodes are Binance's errors after which the order may exist,
+// whatever the HTTP status: -1000 unknown error, -1001 disconnected, -1006
+// unexpected response, -1007 timeout.
+var outcomeUnknownCodes = map[int]bool{-1000: true, -1001: true, -1006: true, -1007: true}
+
 // classifyOrderResponse turns a Binance-style order submission response into
 // an order or a classified error.
 func classifyOrderResponse(resp *http.Response, doErr error) (*Order, error) {
@@ -165,14 +170,18 @@ func classifyOrderResponse(resp *http.Response, doErr error) (*Order, error) {
 	if resp.StatusCode >= 500 {
 		return nil, fmt.Errorf("%w: HTTP %d: %s", ErrOrderStateUnknown, resp.StatusCode, string(body))
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("order rejected: HTTP %d: %s", resp.StatusCode, string(body))
-	}
 	var apiErr struct {
 		Code int    `json:"code"`
 		Msg  string `json:"msg"`
 	}
-	if err := json.Unmarshal(body, &apiErr); err == nil && apiErr.Code != 0 {
+	parsed := json.Unmarshal(body, &apiErr) == nil
+	if parsed && outcomeUnknownCodes[apiErr.Code] {
+		return nil, fmt.Errorf("%w: code %d: %s", ErrOrderStateUnknown, apiErr.Code, apiErr.Msg)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("order rejected: HTTP %d: %s", resp.StatusCode, string(body))
+	}
+	if parsed && apiErr.Code != 0 {
 		return nil, fmt.Errorf("order rejected (code %d): %s", apiErr.Code, apiErr.Msg)
 	}
 	var order Order

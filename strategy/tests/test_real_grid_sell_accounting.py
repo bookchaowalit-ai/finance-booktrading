@@ -1489,3 +1489,16 @@ async def test_orders_of_the_go_bot_are_not_taken_over(monkeypatch):
 
     assert state.active_buys == {95.0: "9"}
     assert state.active_sells == {}
+
+
+@pytest.mark.asyncio
+async def test_a_go_order_taken_over_earlier_is_dropped(monkeypatch):
+    """Persisted by an older version: neither tracked nor booked any more."""
+    state = _lots()
+    state.active_buys[96.0] = "7"
+    snapshot = [{"orderId": 7, "status": "NEW", "side": "BUY", "price": "96", "clientOrderId": "grid-ab12-1"}]
+    bot, cfg, _ = _bot(monkeypatch, state, open_orders=snapshot)
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert 96.0 not in state.active_buys

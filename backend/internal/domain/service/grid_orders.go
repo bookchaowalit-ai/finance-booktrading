@@ -101,8 +101,6 @@ type gridPendingOrder struct {
 	// provider is the exchange the order went to; lookups and cancels go
 	// there even after a provider switch.
 	provider string
-	// account tags the keys it was sent with (memory only).
-	account string
 	// unknown is true while the exchange has never confirmed the order.
 	unknown bool
 	// missingSince is when lookups began to find nothing, zero while they do.
@@ -304,6 +302,7 @@ func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, b
 	if ctx.Err() != nil {
 		return ""
 	}
+	s.tagAccount(order)
 	symbol, side, quantity, currentPrice, clientOrderID := grid.symbol, order.side, order.quantity, order.price, order.clientOrderID
 	if err := s.noteSubmission(ctx, symbol, order); err != nil {
 		logger.Warn("Grid order not placed", "symbol", symbol, "side", side, "error", err)

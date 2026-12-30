@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -496,7 +497,11 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	idle := !s.isRunning && !s.stopPending
 	s.runningMu.RUnlock()
 	if idle {
-		s.reconcileUnresolved() // cancels what an earlier run left open
+		// Cancels what an earlier run left open. What such an order filled is
+		// shown to the user before a new run starts.
+		if fills := s.reconcileUnresolved(); len(fills) > 0 {
+			return fmt.Errorf("%w: %s", input.ErrLateFills, strings.Join(fills, ", "))
+		}
 	}
 	s.runningMu.Lock()
 	defer s.runningMu.Unlock()
@@ -513,12 +518,12 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 		return err
 	}
 	if len(left) > 0 {
-		if params == nil || !params.OrdersChecked {
+		if params == nil || !allChecked(left, params.CheckedOrders) {
 			names := make([]string, len(left))
 			for i, o := range left {
 				names[i] = fmt.Sprintf("%s %s on %s", o.Symbol, o.ClientOrderID, o.Exchange)
 			}
-			return fmt.Errorf("%w: %s", input.ErrOrdersLeft, strings.Join(names, ", "))
+			return &input.OrdersLeftError{Orders: left, Detail: strings.Join(names, ", ")}
 		}
 		s.forgetLeftOrders(left)
 	}
@@ -809,7 +814,6 @@ type unresolvedOrder struct {
 	clientOrderID string
 	submittedAt   time.Time
 	provider      string
-	account       string // see gridPendingOrder
 }
 
 // leftOrders names the orders of earlier runs whose end is not known yet, the
@@ -824,6 +828,16 @@ func (s *BotServiceImpl) leftOrders(ctx context.Context) ([]model.UnresolvedOrde
 	return left, nil
 }
 
+// allChecked reports whether the user confirmed every one of these orders.
+func allChecked(left []model.UnresolvedOrder, checked []string) bool {
+	for _, o := range left {
+		if !slices.Contains(checked, o.ClientOrderID) {
+			return false
+		}
+	}
+	return true
+}
+
 // forgetLeftOrders drops them once the user has checked them on the exchange.
 func (s *BotServiceImpl) forgetLeftOrders(left []model.UnresolvedOrder) {
 	for _, o := range left {
@@ -833,6 +847,22 @@ func (s *BotServiceImpl) forgetLeftOrders(left []model.UnresolvedOrder) {
 		s.tradedMu.Unlock()
 		s.settleSubmission(o.Symbol, &gridPendingOrder{clientOrderID: o.ClientOrderID}, false)
 	}
+}
+
+// tagAccount adds the tag of the keys an order is sent with to its client order
+// ID, so that even after a restart it is never looked up on another account.
+func (s *BotServiceImpl) tagAccount(o *gridPendingOrder) {
+	if tag := s.accountTag(o.provider); tag != "" && orderAccount(o.clientOrderID) == "" {
+		o.clientOrderID += "-" + tag
+	}
+}
+
+// orderAccount is the tag in a client order ID (kind-run-number-tag).
+func orderAccount(clientOrderID string) string {
+	if parts := strings.Split(clientOrderID, "-"); len(parts) == 4 {
+		return parts[3]
+	}
+	return ""
 }
 
 func (s *BotServiceImpl) accountTag(provider string) string {
@@ -916,7 +946,7 @@ func (s *BotServiceImpl) parkUnknownOrders(symbol string, orders ...*gridPending
 		if s.unresolved == nil {
 			s.unresolved = make(map[string]unresolvedOrder)
 		}
-		s.unresolved[o.clientOrderID] = unresolvedOrder{symbol: symbol, clientOrderID: o.clientOrderID, submittedAt: o.submittedAt, provider: o.provider, account: o.account}
+		s.unresolved[o.clientOrderID] = unresolvedOrder{symbol: symbol, clientOrderID: o.clientOrderID, submittedAt: o.submittedAt, provider: o.provider}
 	}
 }
 
@@ -924,7 +954,6 @@ func (s *BotServiceImpl) parkUnknownOrders(symbol string, orders ...*gridPending
 // order whose outcome is not known yet survives a backend restart. An order
 // it cannot record is not sent.
 func (s *BotServiceImpl) noteSubmission(ctx context.Context, symbol string, o *gridPendingOrder) error {
-	o.account = s.accountTag(o.provider)
 	store, ok := s.botStatusRepo.(repository.UnresolvedOrderStore)
 	if !ok {
 		return nil
@@ -972,7 +1001,8 @@ func (s *BotServiceImpl) storedUnresolved(ctx context.Context) ([]model.Unresolv
 // own (the run's is cancelled). An order the exchange knows in any state is
 // resolved, except an open one: that is cancelled, and kept until it is final. One
 // still not found after gridUnknownGrace never reached the exchange.
-func (s *BotServiceImpl) reconcileUnresolved() {
+// It returns, and reports, what such orders had filled.
+func (s *BotServiceImpl) reconcileUnresolved() (fills []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), botStopReconcileTimeout)
 	defer cancel()
 	// Records from an earlier process too: their submissions may go live.
@@ -991,12 +1021,9 @@ func (s *BotServiceImpl) reconcileUnresolved() {
 		}
 	}
 	s.tradedMu.Unlock()
-	if len(orders) == 0 {
-		return
-	}
 	for _, o := range orders {
 		// Another account knows nothing of the order, which proves nothing.
-		if o.account != "" && o.account != s.accountTag(o.provider) {
+		if account := orderAccount(o.clientOrderID); account != "" && account != s.accountTag(o.provider) {
 			logger.Warn("Unknown order not looked up: the exchange keys changed", "symbol", o.symbol, "clientOrderId", o.clientOrderID)
 			continue
 		}
@@ -1014,7 +1041,7 @@ func (s *BotServiceImpl) reconcileUnresolved() {
 		}
 		if report.state == gridOrderOpen {
 			var final bool
-			if _, final = s.cancelAndLookup(ctx, o.symbol, &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt}); !final {
+			if report, final = s.cancelAndLookup(ctx, o.symbol, &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt}); !final {
 				continue
 			}
 		}
@@ -1025,7 +1052,19 @@ func (s *BotServiceImpl) reconcileUnresolved() {
 		delete(s.unresolved, o.clientOrderID)
 		s.tradedMu.Unlock()
 		s.settleSubmission(o.symbol, &gridPendingOrder{clientOrderID: o.clientOrderID}, false)
+		if report.executedQty > 0 {
+			fill := fmt.Sprintf("%s %s on %s filled %.8f", o.symbol, o.clientOrderID, o.provider, report.executedQty)
+			fills = append(fills, fill)
+			s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+				Timestamp: time.Now(),
+				Activity:  "STOPPED",
+				Symbol:    o.symbol,
+				Message:   "An order of an earlier run went through: " + fill + ". If it was a buy, no stop-loss watches those coins",
+				Level:     "warning",
+			})
+		}
 	}
+	return fills
 }
 
 // liveExchange is the exchange view for orders of one symbol; each order
@@ -1408,6 +1447,11 @@ func (s *BotServiceImpl) checkAutoPositions(ctx context.Context, orders *signalO
 				continue
 			}
 			price = 0 // already triggered: a market exit needs no price
+		}
+		// Coins of a buy that is still open are not in this average yet;
+		// reconcileAutoOrders has judged both together.
+		if o := orders.pending[symbol]; o != nil && o.side == "BUY" && o.executedQty > 0 && pos.exiting == "" {
+			continue
 		}
 		if noExitRules(pos.provider) {
 			s.bitkubAutoExit(ctx, orders, symbol, pos.entryPrice, price, cfg)

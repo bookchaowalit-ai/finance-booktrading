@@ -445,6 +445,9 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	if pending := orders.pending[symbol]; pending != nil {
 		pending.cancelNow = !pending.exit
 		if _, final := s.reconcileSignalOrder(ctx, orders, symbol, pending, ex); !final {
+			if pending.cancelNow && !pending.unknown {
+				s.cancelStaleSignalOrder(ctx, orders, symbol, pending, ex) // also when the lookup failed
+			}
 			return
 		}
 	}

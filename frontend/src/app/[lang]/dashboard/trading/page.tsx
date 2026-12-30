@@ -318,7 +318,7 @@ export default function TradingPage() {
             `${data.error}\n\nบอทหาผลของคำสั่งจากรอบก่อนไม่ได้ กดตกลงเมื่อเช็กในแอปของตลาดแล้วว่าไม่มีคำสั่งนี้ค้างอยู่`
           )
         ) {
-          response = await start({ ...requestBody, ordersChecked: true });
+          response = await start({ ...requestBody, checkedOrders: data.orders });
         }
       }
       if (response.ok) {

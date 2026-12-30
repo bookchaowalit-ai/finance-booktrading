@@ -350,7 +350,8 @@ func TestStoppingCancelsTheOpenBuy(t *testing.T) {
 	if len(ex.cancels) != 1 || left() != 1 {
 		t.Fatalf("cancels=%v left=%d", ex.cancels, left())
 	}
-	if err := svc.Start(context.Background(), nil); !errors.Is(err, input.ErrOrdersLeft) {
+	var gate *input.OrdersLeftError
+	if err := svc.Start(context.Background(), nil); !errors.As(err, &gate) {
 		t.Fatalf("a new run started beside an order of the last one: %v", err)
 	}
 	ex.status["b"] = gridOrderReport{state: gridOrderDone}
@@ -383,10 +384,11 @@ func TestStartKnowsTheOrderOfAnEarlierProcess(t *testing.T) {
 	}
 	restarted := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
 	restarted.orderLookup = func(string) gridExchange { return &lookupStub{report: gridOrderReport{state: gridOrderOpen}} }
-	if err := restarted.Start(context.Background(), nil); !errors.Is(err, input.ErrOrdersLeft) {
+	var gate *input.OrdersLeftError
+	if err := restarted.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL", CheckedOrders: []string{"another"}}); !errors.As(err, &gate) {
 		t.Fatalf("start = %v", err)
 	}
-	if err := restarted.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL", OrdersChecked: true}); err != nil {
+	if err := restarted.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL", CheckedOrders: []string{gate.Orders[0].ClientOrderID}}); err != nil {
 		t.Fatal(err)
 	}
 	if len(repo.orders) != 0 {
@@ -401,5 +403,47 @@ func TestALostExitIsNotSentAgainOnOneMiss(t *testing.T) {
 	sell := &gridPendingOrder{side: "SELL", unknown: true, submittedAt: now.Add(-2 * gridUnknownGrace)}
 	if sell.gone(now) || !sell.gone(now.Add(gridUnknownGrace)) {
 		t.Fatal("a sell must be missing for the whole grace")
+	}
+}
+
+func TestStartNamesALateFillOnce(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	svc.orderLookup = func(string) gridExchange {
+		return &lookupStub{report: gridOrderReport{state: gridOrderFilled, executedQty: 0.5}}
+	}
+	svc.isRunning = false
+	svc.parkUnknownOrders("BTCUSDT", unknownOrder("sig-x-1", 0))
+	if err := svc.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL"}); !errors.Is(err, input.ErrLateFills) {
+		t.Fatalf("start = %v", err)
+	}
+	if err := svc.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = svc.Stop(context.Background())
+}
+
+// "Not found" on another account proves nothing.
+func TestAnOrderOfAnotherAccountStaysUnresolved(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	stub := &lookupStub{report: gridOrderReport{state: gridOrderNotFound}}
+	svc.orderLookup = func(string) gridExchange { return stub }
+	svc.isRunning = false
+	svc.parkUnknownOrders("BTCUSDT", unknownOrder("sig-x-1-a1b2c3", 2*gridUnknownGrace))
+	svc.reconcileUnresolved()
+	if left, _ := svc.leftOrders(context.Background()); len(left) != 1 || stub.calls.Load() != 0 {
+		t.Fatalf("left=%v lookups=%d", left, stub.calls.Load())
+	}
+}
+
+// Coins of an open buy count in the average before the held ones are judged.
+func TestAutoJudgesHeldAndOpenBuyTogether(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	orders.pending["BTCUSDT"] = &gridPendingOrder{clientOrderID: "b", side: "BUY", quantity: 2, price: 80, executedQty: 1}
+	pos := positionInfo{entryPrice: 100, quantity: 1, provider: "binance"}
+	svc.positions["BTCUSDT"] = &pos
+	svc.checkAutoPositions(context.Background(), orders, input.SignalConfig{StopLossPct: 0.1, TakeProfitPct: 1}, map[string]positionInfo{"BTCUSDT": pos}, nil, nil)
+	if svc.positions["BTCUSDT"].exiting != "" {
+		t.Fatal("judged by half of the coins")
 	}
 }

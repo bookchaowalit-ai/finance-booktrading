@@ -282,12 +282,18 @@ func TestKeysStayAsTheyAreWhileTheBotRuns(t *testing.T) {
 	if err := m.ConfigureExchange("bitkub", "old", "s", false); err != nil {
 		t.Fatal(err) // the same keys again
 	}
+	if m.RotateKeys("bitkub", "next", "s", true) == nil {
+		t.Fatal("testnet is never the same account")
+	}
+	if err := m.RotateKeys("bitkub", "next", "s", false); err != nil {
+		t.Fatal(err) // a revoked key, replaced without losing the position
+	}
 	m.EndBotRun()
 	if err := save(); err != nil {
 		t.Fatal(err)
 	}
 	// And no run starts in the middle of a change.
-	if err := m.beginKeyChange("bitkub", "x"); err != nil {
+	if err := m.beginKeyChange("bitkub", "x", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if m.BeginBotRun() == nil {
@@ -308,5 +314,16 @@ func TestOldOrderIDsAreDropped(t *testing.T) {
 	dropOldOrderIDs(time.Now().Add(25 * time.Hour))
 	if q := orderQuery("u", "OLD", "id-1"); q != "symbol=OLD&origClientOrderId=id-1" {
 		t.Fatal(q)
+	}
+}
+
+func TestUnknownOutcomeCodesAreNotRejections(t *testing.T) {
+	for code, unknown := range map[string]bool{"-1006": true, "-1007": true, "-2010": false} {
+		resp := httptest.NewRecorder()
+		resp.WriteHeader(http.StatusBadRequest)
+		resp.WriteString(`{"code":` + code + `,"msg":"m"}`)
+		if _, err := classifyOrderResponse(resp.Result(), nil); err == nil || IsOrderStateUnknown(err) != unknown {
+			t.Fatalf("%s: %v", code, err)
+		}
 	}
 }

@@ -415,6 +415,7 @@ class RealGridBot:
         # Size of each SELL as placed or listed; one not known counts as all lots.
         # Order ids are only unique within a symbol, so the key is (symbol, id).
         self._sell_sizes: Dict[tuple, float] = {}
+        self._go_orders: Set[str] = set()  # orders seen in this sync that are the Go bot's
         self._unresolved_cancels: Dict[tuple, tuple] = {}  # (symbol, id) -> (side, price, stop lot or None)
         # Order POSTs whose outcome is unknown (timeout, 5xx): the order may
         # still go live, so containment waits them out (UNCERTAIN_GRACE_SEC).
@@ -2325,6 +2326,7 @@ class RealGridBot:
                 if str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
                     # The Go bot's own order: it sells those coins itself, and
                     # booked here as a lot they would be sold a second time.
+                    self._go_orders.add(order_id)
                     continue
 
                 if side == "BUY" and price not in state.active_buys:
@@ -2335,6 +2337,14 @@ class RealGridBot:
                     # counts toward the cap and is cleaned up by the stale rules.
                 elif side == "SELL" and price not in state.active_sells:
                     state.active_sells[price] = order_id
+
+            # Orders of the Go bot that an earlier version took over.
+            for tracked in (state.active_buys, state.active_sells):
+                for price, oid in list(tracked.items()):
+                    if oid in self._go_orders:
+                        logger.warning("[RealGrid %s] order %s belongs to the Go bot: no longer tracked here", cfg.symbol, oid)
+                        del tracked[price]
+            self._go_orders.clear()
 
         except Exception as e:
             logger.warning("Failed to sync open orders: %s", e)
@@ -2918,7 +2928,12 @@ class RealGridBot:
                 params={"symbol": symbol, "orderId": order_id},
             )
             if resp.status_code == 200:
-                status = (resp.json().get("status") or "").upper()
+                order = resp.json()
+                if str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
+                    # Not this grid's to book; the running sync drops it.
+                    self._go_orders.add(str(order_id))
+                    return "open"
+                status = (order.get("status") or "").upper()
                 if status == "FILLED":
                     return "filled"
                 if status in ("CANCELED", "CANCELLED", "EXPIRED", "EXPIRED_IN_MATCH", "REJECTED"):

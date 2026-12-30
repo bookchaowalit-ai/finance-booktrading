@@ -44,14 +44,26 @@ type BotStartParams struct {
 	SignalConfig SignalConfig // configuration for SIGNAL/AUTO modes
 	// StartedBy is the user whose stop-loss/take-profit rules apply to the run.
 	StartedBy string
-	// OrdersChecked says the user checked on the exchange the orders an earlier
-	// run left (see ErrOrdersLeft); the run then starts without them.
-	OrdersChecked bool
+	// CheckedOrders are the client order IDs of orders an earlier run left (see
+	// OrdersLeftError) that the user checked on the exchange; the run starts
+	// without them.
+	CheckedOrders []string
 }
 
-// ErrOrdersLeft is returned by BotHandler.Start while an order of an earlier run
-// may still be open: the new run would neither know nor protect what it buys.
-var ErrOrdersLeft = errors.New("an order of an earlier run may still be open; try again in a minute, or cancel it on the exchange and confirm that")
+// OrdersLeftError is returned by BotHandler.Start while orders of an earlier run
+// may still be open: the new run would neither know nor protect what they buy.
+type OrdersLeftError struct {
+	Orders []model.UnresolvedOrder
+	Detail string
+}
+
+func (e *OrdersLeftError) Error() string {
+	return "an order of an earlier run may still be open; try again in a minute, or cancel it on the exchange and confirm that: " + e.Detail
+}
+
+// ErrLateFills is returned once by BotHandler.Start when an order of an earlier
+// run turned out to have filled.
+var ErrLateFills = errors.New("an order of an earlier run went through and no stop-loss watches it; decide about those coins, then start again")
 
 // SignalConfig holds configuration for signal-driven and auto bot modes
 type SignalConfig struct {

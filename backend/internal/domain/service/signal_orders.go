@@ -150,6 +150,7 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 // submitSignalOrder records and submits one order and applies the answer. It
 // reports whether the order filled.
 func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrderBook, symbol string, order *gridPendingOrder, ex gridExchange) bool {
+	s.tagAccount(order)
 	side, quantity, currentPrice := order.side, order.quantity, order.price
 	if err := s.noteSubmission(ctx, symbol, order); err != nil {
 		logger.Warn("Signal trade order not placed", "symbol", symbol, "side", side, "error", err)

@@ -179,7 +179,13 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 		if v, ok := reqBody["investment"].(float64); ok {
 			params.Investment = v
 		}
-		params.OrdersChecked, _ = reqBody["ordersChecked"].(bool)
+		if ids, ok := reqBody["checkedOrders"].([]interface{}); ok {
+			for _, id := range ids {
+				if text, ok := id.(string); ok {
+					params.CheckedOrders = append(params.CheckedOrders, text)
+				}
+			}
+		}
 		if v, ok := reqBody["botMode"].(string); ok {
 			params.BotMode = v
 		}
@@ -211,8 +217,17 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.botHandler.Start(r.Context(), params); err != nil {
-		if errors.Is(err, input.ErrOrdersLeft) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "orders_left"})
+		var left *input.OrdersLeftError
+		if errors.As(err, &left) {
+			ids := make([]string, len(left.Orders))
+			for i, o := range left.Orders {
+				ids[i] = o.ClientOrderID
+			}
+			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "orders_left", "orders": ids})
+			return
+		}
+		if errors.Is(err, input.ErrLateFills) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "late_fills"})
 			return
 		}
 		respondError(w, "Internal server error", err, http.StatusInternalServerError)
