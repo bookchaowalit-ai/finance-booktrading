@@ -161,7 +161,7 @@ func TestBitkubAcceptedOrderIsReadByItsID(t *testing.T) {
 // A sell whose answer was lost and that is in neither list may still have gone
 // through: the coins it took say so. Only an untouched balance proves it absent.
 func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
-	free, balanceDown := "2", false
+	free, balanceDown, open := "2", false, "[]"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/v3/market/place-ask":
@@ -172,6 +172,8 @@ func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
 				return
 			}
 			w.Write([]byte(`{"code":"0","data":[{"symbol":"BTC","available":"` + free + `"}]}`))
+		case strings.Contains(r.URL.Path, "my-open-orders"):
+			w.Write([]byte(`{"error":0,"result":` + open + `}`))
 		default:
 			w.Write([]byte(`{"error":0,"result":[]}`))
 		}
@@ -219,6 +221,16 @@ func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
 	if err != nil || r.Status != "FILLED" || r.ExecutedQty != 1 {
 		t.Fatalf("report = %+v, %v", r, err)
 	}
+	// Another sell holds those coins: this one never arrived.
+	open = `[{"id":"9","side":"sell","amount":"1","client_id":"manual"}]`
+	if !absent("grid-lost-1") {
+		t.Fatal("coins locked by another order are not a fill")
+	}
+	free = "0" // both
+	if r, err = m.LookupOrderByClientIDSince(ctx, "THB_BTC", "grid-lost-1", since); err != nil || r.Status != "FILLED" {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	open = "[]"
 	free = "1.5" // another amount left the wallet
 	if !absent("grid-lost-1") {
 		t.Fatal("a withdrawal must not block the stop-loss")

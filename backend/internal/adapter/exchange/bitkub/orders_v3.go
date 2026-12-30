@@ -152,8 +152,9 @@ const historyLag = 10 * time.Minute
 
 // lostSell judges an unknown sell that is in neither list. It returns the sell
 // as filled when, after historyLag, just its coins are gone; wait when it cannot
-// tell yet. Neither means it never arrived.
-func (c *Client) lostSell(ctx context.Context, symbol, clientID string, since time.Time) (sold *OrderState, wait bool) {
+// tell yet. Neither means it never arrived. others is the quantity of the other
+// sells since then, open or filled: those coins are not this sell's.
+func (c *Client) lostSell(ctx context.Context, symbol, clientID string, since time.Time, others float64) (sold *OrderState, wait bool) {
 	v, ok := soldFrom.Load(c.orderKey(symbol, clientID))
 	if !ok {
 		return nil, false
@@ -170,7 +171,7 @@ func (c *Client) lostSell(ctx context.Context, symbol, clientID string, since ti
 	if !late {
 		return nil, gone > 1e-9
 	}
-	if math.Abs(gone-start.amt) <= start.amt*1e-6+1e-8 {
+	if math.Abs(gone-others-start.amt) <= start.amt*1e-6+1e-8 {
 		return &OrderState{ClientID: clientID, Side: "sell", Status: "FILLED", ExecutedBase: start.amt}, false
 	}
 	return nil, false // coins that left another way
@@ -365,6 +366,14 @@ func (c *Client) OrderInfo(ctx context.Context, symbol, id, side string) (*Order
 	}
 	if st.Side == "sell" {
 		st.ExecutedBase = float64(r.Filled)
+		var value, sold float64
+		for _, h := range r.History {
+			value += float64(h.Amount * h.Rate)
+			sold += float64(h.Amount)
+		}
+		if sold > 0 {
+			st.AvgPrice = value / sold
+		}
 	} else if r.Rate > 0 {
 		// A bid's amount and filled are THB; convert at the limit rate.
 		st.ExecutedBase = float64(r.Filled / r.Rate)
@@ -445,13 +454,14 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 	var open []struct {
 		ID       flexString `json:"id"`
 		Side     string     `json:"side"`
+		Amount   flexFloat  `json:"amount"`
 		ClientID *string    `json:"client_id"`
 		TS       int64      `json:"ts"`
 	}
 	if err := c.v3Get(ctx, "/api/v3/market/my-open-orders", sym, &open); err != nil {
 		return nil, err
 	}
-	ambiguous := false
+	ambiguous, others := false, 0.0
 	for _, o := range open {
 		if o.ClientID != nil && *o.ClientID == clientID {
 			return c.stateWithClientID(ctx, symbol, string(o.ID), o.Side, clientID)
@@ -459,11 +469,15 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		if o.ClientID == nil && inWindow(o.TS, cutoff) {
 			ambiguous = true
 		}
+		if strings.EqualFold(o.Side, "sell") && inWindow(o.TS, cutoff) {
+			others += float64(o.Amount) // a sell's amount is in the coin
+		}
 	}
 
 	var history []struct {
 		OrderID  flexString `json:"order_id"`
 		Side     string     `json:"side"`
+		Amount   flexFloat  `json:"amount"`
 		ClientID *string    `json:"client_id"`
 		TS       int64      `json:"ts"`
 	}
@@ -479,6 +493,9 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		}
 		if inWindow(h.TS, cutoff) {
 			recent++
+			if strings.EqualFold(h.Side, "sell") {
+				others += float64(h.Amount)
+			}
 			if h.ClientID == nil {
 				ambiguous = true
 			}
@@ -493,7 +510,7 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 	}
 	if !ambiguous {
 		var sold *OrderState
-		if sold, ambiguous = c.lostSell(ctx, symbol, clientID, since); sold != nil {
+		if sold, ambiguous = c.lostSell(ctx, symbol, clientID, since, others); sold != nil {
 			return sold, nil
 		}
 	}

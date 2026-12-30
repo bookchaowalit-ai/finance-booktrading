@@ -290,3 +290,12 @@ func jsonNum(v int64) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+func TestOrderInfoReportsThePriceOfASell(t *testing.T) {
+	f, c := newFake(t)
+	f.info["9/sell"] = `{"amount":"1","rate":0,"filled":1,"status":"filled","history":[{"amount":0.25,"rate":120},{"amount":0.75,"rate":100}]}`
+	st, err := c.OrderInfo(context.Background(), "btc_thb", "9", "sell")
+	if err != nil || st.ExecutedBase != 1 || st.AvgPrice != 105 {
+		t.Fatalf("state = %+v, %v", st, err)
+	}
+}
