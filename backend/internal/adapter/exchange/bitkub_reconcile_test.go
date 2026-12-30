@@ -115,3 +115,44 @@ func TestBitkubCancelByClientID(t *testing.T) {
 		t.Fatal("a Bitkub cancel without a window must fail")
 	}
 }
+
+// Bitkub gives the order's ID when it accepts it. Later its state is read by
+// that ID, also while neither the open orders nor the history show it.
+func TestBitkubAcceptedOrderIsReadByItsID(t *testing.T) {
+	status, cancels := "unfilled", 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v3/market/place-ask":
+			w.Write([]byte(`{"error":0,"result":{"id":"501"}}`))
+		case "/api/v3/market/order-info":
+			if q := r.URL.Query(); q.Get("id") != "501" || q.Get("sd") != "sell" {
+				t.Errorf("query = %v", q)
+			}
+			w.Write([]byte(`{"error":0,"result":{"id":"501","amount":"1","rate":100,"filled":0.4,"status":"` + status + `","history":[]}}`))
+		case "/api/v3/market/cancel-order":
+			cancels++
+			w.Write([]byte(`{"error":0}`))
+		default: // open orders and history know nothing
+			w.Write([]byte(`{"error":0,"result":[]}`))
+		}
+	}))
+	defer srv.Close()
+	c := bitkub.NewClient("k", "s", false)
+	c.BaseURL = srv.URL
+	m := &ExchangeManager{currentProvider: config.ExchangeBitkub, bitkubClient: c}
+	ctx, since := context.Background(), time.Now()
+	if _, err := m.PlaceOrderWithClientID(ctx, "THB_BTC", "SELL", 1, 0, "grid-bk-id"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CancelOrderByClientID(ctx, "THB_BTC", "grid-bk-id", since); err != nil || cancels != 1 {
+		t.Fatalf("cancel = %v, sent %d", err, cancels)
+	}
+	status = "cancelled"
+	r, err := m.LookupOrderByClientIDSince(ctx, "THB_BTC", "grid-bk-id", since)
+	if err != nil || r.Status != "CANCELED" || r.ExecutedQty != 0.4 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	if err := m.CancelOrderByClientID(ctx, "THB_BTC", "grid-bk-id", since); !errors.Is(err, ErrOrderNotFound) || cancels != 1 {
+		t.Fatalf("cancel of a final order = %v, sent %d", err, cancels)
+	}
+}

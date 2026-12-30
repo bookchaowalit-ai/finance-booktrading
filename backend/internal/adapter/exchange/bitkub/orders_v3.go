@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -100,6 +101,18 @@ type flexString string
 func (f *flexString) UnmarshalJSON(b []byte) error {
 	*f = flexString(strings.Trim(string(b), `"`))
 	return nil
+}
+
+// orderRef names an order for OrderInfo.
+type orderRef struct{ id, side string }
+
+// knownOrders remembers Bitkub's ID of every order seen here. A filled order can
+// leave the open orders before the trade history shows it; by ID its state is
+// read directly. Not part of the client, because new keys replace the client.
+var knownOrders sync.Map // BaseURL|symbol|client id -> orderRef
+
+func (c *Client) orderKey(symbol, clientID string) string {
+	return c.BaseURL + "|" + V3Symbol(symbol) + "|" + clientID
 }
 
 // OrderState is the exchange-neutral state of one Bitkub order.
@@ -242,6 +255,9 @@ func (c *Client) PlaceOrderV3(ctx context.Context, symbol, side string, amt, rat
 	if err := json.Unmarshal(env.Result, &res); err != nil || res.ID == "" {
 		return nil, fmt.Errorf("%w: accepted without a readable order id", ErrOutcomeUnknown)
 	}
+	if clientID != "" {
+		knownOrders.Store(c.orderKey(symbol, clientID), orderRef{string(res.ID), side})
+	}
 	return &OrderState{ID: string(res.ID), ClientID: clientID, Side: side, Status: "NEW"}, nil
 }
 
@@ -338,7 +354,9 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 // since. It checks open orders first, then the trade history, and reads the
 // order state with OrderInfo.
 //
-// Bitkub cannot query by client ID directly, so absence is only proved
+// An order whose Bitkub ID is known is read by that ID; then ErrNotFound is
+// never returned. Otherwise, as
+// Bitkub cannot query by client ID directly, absence is only proved
 // indirectly: it returns ErrNotFound when the order is not open and no fill
 // on the symbol since `since` is unattributed. When an open order or fill in
 // that window carries no client ID, or the history page is full of rows
@@ -347,6 +365,10 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID string, since time.Time) (*OrderState, error) {
 	if clientID == "" {
 		return nil, fmt.Errorf("bitkub: empty client id")
+	}
+	if ref, ok := knownOrders.Load(c.orderKey(symbol, clientID)); ok {
+		r := ref.(orderRef)
+		return c.stateWithClientID(ctx, symbol, r.id, r.side, clientID)
 	}
 	cutoff := since.Add(-clockSkew).UnixMilli()
 	sym := url.Values{"sym": {V3Symbol(symbol)}}
@@ -402,6 +424,7 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 }
 
 func (c *Client) stateWithClientID(ctx context.Context, symbol, id, side, clientID string) (*OrderState, error) {
+	knownOrders.Store(c.orderKey(symbol, clientID), orderRef{id, side})
 	st, err := c.OrderInfo(ctx, symbol, id, side)
 	if err != nil {
 		return nil, err

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -334,6 +335,10 @@ func (s *BotServiceImpl) recordSignalFill(ctx context.Context, book *signalOrder
 			pos.entryPrice = (pos.entryPrice*pos.quantity + price*qty) / (pos.quantity + qty)
 			pos.quantity += qty
 			pos.fees += order.baseFee
+			pos.peakPrice = math.Max(pos.peakPrice, order.peak)
+			if pos.exiting == "" {
+				pos.exiting = order.stopReason // triggered while the buy was open
+			}
 		case side == "SELL" && pos != nil:
 			pos.quantity -= qty
 			if exitClosed(pos.quantity-pos.fees, order.dust) {

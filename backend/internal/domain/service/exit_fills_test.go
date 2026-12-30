@@ -240,3 +240,34 @@ func TestAnExitOfDustEnds(t *testing.T) {
 		t.Fatal("auto keeps a position it can never sell")
 	}
 }
+
+// The price of a tick is read before the order lookup. If the market fell
+// through the buy in between, that price is no profit.
+func TestGridTakesNoProfitAtAPriceFromBeforeTheBuy(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(model.StopLossTakeProfit{TakeProfitPercent: 10, Enabled: true})
+	ctx := context.Background()
+	book.pending = &gridPendingOrder{clientOrderID: "b", side: "BUY", level: 1, quantity: 1, price: 130, submittedAt: *now}
+	ex.status["b"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	svc.gridStep(ctx, testGrid, book, 150, ex)
+	if book.exiting != "" || book.position != 1 {
+		t.Fatalf("exiting=%q position=%v", book.exiting, book.position)
+	}
+	svc.gridStep(ctx, testGrid, book, 150, ex) // a price from after the fill
+	if s := ex.sells(); len(s) != 1 || s[0].price != 0 {
+		t.Fatalf("sells = %+v", s)
+	}
+}
+
+func TestAutoKeepsAStopThatTriggeredOnASecondBuy(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	signalClock(orders)
+	ex := newExitExchange()
+	ctx := context.Background()
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
+	order := &gridPendingOrder{clientOrderID: "b2", side: "BUY", quantity: 1, price: 100, stopReason: model.ExitStopLoss}
+	svc.applySignalReport(ctx, orders, "BTCUSDT", order, gridOrderReport{state: gridOrderDone, executedQty: 0.5})
+	if pos := svc.positions["BTCUSDT"]; pos.quantity != 1.5 || pos.exiting != model.ExitStopLoss {
+		t.Fatalf("position = %+v", pos)
+	}
+}

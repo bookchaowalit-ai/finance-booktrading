@@ -66,6 +66,9 @@ func cancelBitkubByClientID(ctx context.Context, c *bitkub.Client, symbol, clien
 	if err != nil {
 		return err
 	}
+	if st.Status == "FILLED" || st.Status == "CANCELED" {
+		return ErrOrderNotFound // not open any more
+	}
 	return c.CancelOrderV3(ctx, symbol, st.ID, st.Side)
 }
 
