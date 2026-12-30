@@ -146,6 +146,10 @@ func NoteSent(symbol, clientOrderID, side string, quantity float64) {
 	})
 }
 
+// ErrMayBeRenamed is returned for an order that is not found while a cancelled
+// one of the same side, size and time is: only the user can tell them apart.
+var ErrMayBeRenamed = errors.New("the order is not found by its ID, but a cancelled order looks like it; check on the exchange what it filled")
+
 // renamedWindow is how far the exchange's time of an order may be from ours.
 const renamedWindow = time.Minute
 
@@ -265,6 +269,9 @@ func classifyOrderResponse(resp *http.Response, doErr error) (*Order, error) {
 		// HTTP 200 with an unparsable body: the order was most likely accepted.
 		return nil, fmt.Errorf("%w: failed to parse order response: %w", ErrOrderStateUnknown, err)
 	}
+	if order.OrderID <= 0 && order.Status == "" {
+		return nil, fmt.Errorf("%w: the answer names no order", ErrOrderStateUnknown)
+	}
 	return &order, nil
 }
 
@@ -313,14 +320,14 @@ const (
 // findInHistory searches the account's orders of a symbol since shortly before
 // an order was sent. The lookup by client order ID found nothing; only when the
 // history lacks the order too, ErrOrderNotFound says that it never arrived.
-// renamedToo also takes a cancelled order that looks like it: never with keys
-// other than the order's, which would make them look like those of its account.
-func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID string, since time.Time, renamedToo bool, sign func(string) string) (*Order, error) {
+// A cancelled order that looks like it is neither: it may be this one under
+// another ID, or one the owner placed. That is ErrMayBeRenamed.
+func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID string, since time.Time, sign func(string) string) (*Order, error) {
 	if since.IsZero() {
 		return nil, ErrOrderNotFound
 	}
 	sent, _ := sentOrders.Load(orderIDKey(symbol, clientOrderID))
-	var renamed []Order
+	renamed := false
 	from := fmt.Sprintf("startTime=%d", since.Add(-5*time.Minute).UnixMilli())
 	for page := 0; page < historyPages; page++ {
 		req, err := signedGet(ctx, baseURL, path, apiKey, fmt.Sprintf("symbol=%s&%s&limit=%d", symbol, from, historyPage), sign)
@@ -346,20 +353,16 @@ func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiK
 				rememberOrderID(baseURL, symbol, clientOrderID, &orders[i])
 				return &orders[i], nil
 			}
-			if sent, ok := sent.(sentOrder); ok && renamedToo && sent.mayBe(&orders[i], since) {
-				renamed = append(renamed, orders[i])
+			if sent, ok := sent.(sentOrder); ok && sent.mayBe(&orders[i], since) {
+				renamed = true
 			}
 			last = max(last, orders[i].OrderID)
 		}
 		if len(orders) < historyPage {
-			switch len(renamed) {
-			case 0:
-				return nil, ErrOrderNotFound
-			case 1:
-				rememberOrderID(baseURL, symbol, clientOrderID, &renamed[0])
-				return &renamed[0], nil
+			if renamed {
+				return nil, ErrMayBeRenamed
 			}
-			return nil, errors.New("several cancelled orders could be this one") // proves nothing
+			return nil, ErrOrderNotFound
 		}
 		from = fmt.Sprintf("orderId=%d", last+1)
 	}

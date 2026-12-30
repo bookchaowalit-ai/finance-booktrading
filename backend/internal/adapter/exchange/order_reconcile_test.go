@@ -381,7 +381,7 @@ func TestSelectedOnlyHoldsForSells(t *testing.T) {
 }
 
 // Binance TH gave the cancelled order another ID before the bot saw its number.
-func TestARenamedOrderIsFoundInTheHistory(t *testing.T) {
+func TestAnOrderThatMayBeRenamedIsNotGuessed(t *testing.T) {
 	now := time.Now()
 	entry := func(id int, side, qty, name string, at time.Time) string {
 		return fmt.Sprintf(`{"orderId":%d,"clientOrderId":"%s","status":"CANCELED","side":"%s","origQty":"%s","executedQty":"0.4","time":%d}`, id, name, side, qty, at.UnixMilli())
@@ -391,9 +391,9 @@ func TestARenamedOrderIsFoundInTheHistory(t *testing.T) {
 		list []string
 		want string
 	}{
-		"mine":         {[]string{entry(1, "BUY", "1", "x", now), entry(2, "SELL", "2", "x", now), entry(3, "SELL", "1", "grid-other", now), entry(4, "SELL", "1", "x", now.Add(-4*time.Minute)), mine}, "0.4"},
+		"mine":         {[]string{entry(1, "BUY", "1", "x", now), entry(2, "SELL", "2", "x", now), entry(3, "SELL", "1", "grid-other", now), entry(4, "SELL", "1", "x", now.Add(-4*time.Minute)), mine}, "may be"},
 		"none":         {[]string{entry(2, "SELL", "2", "x", now)}, "not found"},
-		"two could be": {[]string{mine, entry(6, "SELL", "1", "y", now)}, "unknown"},
+		"two could be": {[]string{mine, entry(6, "SELL", "1", "y", now)}, "may be"},
 	} {
 		a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
 			if !strings.HasSuffix(r.URL.Path, "/allOrders") {
@@ -405,15 +405,14 @@ func TestARenamedOrderIsFoundInTheHistory(t *testing.T) {
 		})
 		symbol := "REN" + strings.ReplaceAll(name, " ", "")
 		NoteSent(symbol, "sig-n-1", "SELL", 1)
-		if _, err := a.FindOrder(context.Background(), symbol, "sig-n-1", now, false); !errors.Is(err, ErrOrderNotFound) {
-			t.Errorf("%s: other keys took an order that only looks like it: %v", name, err)
-		}
-		order, err := a.FindOrder(context.Background(), symbol, "sig-n-1", now, true)
+		order, err := a.FindOrder(context.Background(), symbol, "sig-n-1", now)
 		got := "unknown"
 		if err == nil {
 			got = order.ExecutedQty
 		} else if errors.Is(err, ErrOrderNotFound) {
 			got = "not found"
+		} else if errors.Is(err, ErrMayBeRenamed) {
+			got = "may be"
 		}
 		if got != tc.want {
 			t.Errorf("%s: got %s (%v), want %s", name, got, err, tc.want)

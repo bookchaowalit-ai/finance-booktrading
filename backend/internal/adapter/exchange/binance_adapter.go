@@ -569,8 +569,8 @@ func (b *BinanceOrderExecutor) GetOrderByClientID(ctx context.Context, symbol, c
 }
 
 // FindOrder searches the order history, see findInHistory.
-func (b *BinanceOrderExecutor) FindOrder(ctx context.Context, symbol, clientOrderID string, since time.Time, renamedToo bool) (*Order, error) {
-	return findInHistory(ctx, b.httpClient, b.baseURL, "/api/v3/allOrders", b.apiKey, symbol, clientOrderID, since, renamedToo, b.generateSignature)
+func (b *BinanceOrderExecutor) FindOrder(ctx context.Context, symbol, clientOrderID string, since time.Time) (*Order, error) {
+	return findInHistory(ctx, b.httpClient, b.baseURL, "/api/v3/allOrders", b.apiKey, symbol, clientOrderID, since, b.generateSignature)
 }
 
 // CancelOrderByClientID cancels an open order by the client order ID it was

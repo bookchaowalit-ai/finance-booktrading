@@ -442,5 +442,6 @@ func (s *BotServiceImpl) reportResumed(symbol string, st storedState) {
 // uncheckable reports whether a lookup error leaves an order the exchange once
 // had unjudged for now. Without its keys only the user can check it.
 func uncheckable(ex gridExchange, o unresolvedOrder, err error) bool {
-	return o.cancelUnsure && accountOf(ex, o.provider) != "" && !errors.Is(err, exchange.ErrOtherKeys) && !errors.Is(err, exchange.ErrReconcileUnsupported)
+	return o.cancelUnsure && accountOf(ex, o.provider) != "" && !errors.Is(err, exchange.ErrOtherKeys) &&
+		!errors.Is(err, exchange.ErrReconcileUnsupported) && !errors.Is(err, exchange.ErrMayBeRenamed)
 }
