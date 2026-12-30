@@ -66,14 +66,5 @@ async def predict_price(request: PredictionRequest):
 
 @router.get("/prediction/{symbol}")
 async def get_prediction_for_symbol(symbol: str):
-    """
-    Get latest prediction for a symbol
-    Requires historical data to be loaded
-    """
-    # This would integrate with your historical data service
-    # For now, return placeholder
-    return {
-        "symbol": symbol,
-        "message": "Historical prediction requires data service integration",
-        "status": "placeholder"
-    }
+    """Not built: it needs the stored price history. POST /predict takes the prices in the request."""
+    raise HTTPException(status_code=501, detail=f"No stored price history for {symbol}; send the prices to POST /predict")

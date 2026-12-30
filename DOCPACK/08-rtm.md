@@ -38,8 +38,8 @@ related: 01-prd.md, 05-srs.md, 06-ux-flows.md, 07-test-uat.md
 
 | ID | ช่องว่าง | ผลกระทบ | ข้อเสนอ |
 |---|---|---|---|
-| GAP-01 | FR-02, FR-03, FR-05 (Core 5 สามหน้า) ไม่มี test เฉพาะ | หน้าที่เป็น trust surface อาจ regress (เคยมีบั๊ก rules-of-hooks ในหน้า Evidence ตาม `PRODUCT.md`) | เพิ่ม Vitest render test หรือ Playwright smoke ต่อหน้า |
-| GAP-02 | FR-13 ไม่มี test ว่า advanced ถูกซ่อน | หน้าเทรดอาจโผล่ใน default UI | test ของ `Sidebar.tsx` ตาม env flag |
+| GAP-01 | ~~FR-02, FR-03, FR-05 (Core 5 สามหน้า) ไม่มี test เฉพาะ~~ **ปิดแล้ว 2026-12-28** | หน้าที่เป็น trust surface อาจ regress | `frontend/src/components/corePages.test.tsx`: สามหน้าเปิดได้และบอกตรง ๆ เมื่อ API ล่มทั้งหมด |
+| GAP-02 | ~~FR-13 ไม่มี test ว่า advanced ถูกซ่อน~~ **ปิดแล้ว 2026-12-28** | หน้าเทรดอาจโผล่ใน default UI | `frontend/src/components/corePages.test.tsx`: เมนูปกติมีเฉพาะหน้าหลักและ docs |
 | GAP-03 | Playwright e2e ไม่ได้อยู่ใน CI | flow จริงไม่ถูกตรวจ | เพิ่ม job e2e แบบ headless |
 | GAP-04 | FR-18 ไม่มีหลักฐานการแจ้งเตือนจริง | operator ไม่รู้ตัวเมื่อ kill switch ทำงาน | ทดสอบ webhook ใน staging และบันทึกใน evidence log |
 | GAP-05 | NFR-05/06 (latency, uptime) ไม่มีการวัด | ตั้ง SLO ไม่ได้ | วัดหลังมี production (Gate 4) |

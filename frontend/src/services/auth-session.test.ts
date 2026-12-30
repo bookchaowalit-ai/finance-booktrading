@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { authenticate, register, UNEXPECTED_ANSWER_ERROR, STORAGE_ERROR } from './auth';
+import { authenticate, register, ACCOUNT_CREATED_ERROR, UNEXPECTED_ANSWER_ERROR, STORAGE_ERROR } from './auth';
 import { backendOfflineMessage } from './backendStatus';
 
 const realFetch = global.fetch;
@@ -47,5 +47,14 @@ describe.each([
     global.fetch = vi.fn().mockResolvedValue(json200(goodSession));
     await expect(call()).resolves.toEqual({ success: true, user: goodSession.user, token: 't0k' });
     expect(localStorage.getItem('auth_token')).toBe('t0k');
+  });
+});
+
+describe('register when the account is saved but the session is not', () => {
+  it('says the account exists instead of calling the server offline', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: 'x', code: 'account_created' }), { status: 503 }),
+    );
+    await expect(register('a@b.c', 'pw', 'A')).resolves.toEqual({ success: false, error: ACCOUNT_CREATED_ERROR.th });
   });
 });

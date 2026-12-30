@@ -672,9 +672,9 @@ class PolymarketPaperBot:
         # Signal 3: Time-decay (near resolution with high confidence price)
         if end_date and yes_price > 0:
             try:
-                from datetime import datetime
+                from datetime import datetime, timezone
                 end_dt = datetime.fromisoformat(end_date.replace("Z", "+00:00"))
-                now = datetime.now(end_dt.tzinfo) if end_dt.tzinfo else datetime.utcnow()
+                now = datetime.now(end_dt.tzinfo) if end_dt.tzinfo else datetime.now(timezone.utc).replace(tzinfo=None)
                 days_to_end = (end_dt - now).total_seconds() / 86400
 
                 if 0 < days_to_end < 7:  # within 7 days of resolution

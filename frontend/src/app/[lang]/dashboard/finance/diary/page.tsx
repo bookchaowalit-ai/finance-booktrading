@@ -10,50 +10,39 @@ import { useToast } from '@/components/ui/Toast';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/EmptyState';
+import LoadFailed from '@/components/LoadFailed';
+import { financeApi } from '@/services/financeApi';
+import type { FinanceDiaryEntry, MoodType } from '@/types/finance';
 import { BookMarked, Plus, Calendar, Smile, Frown, Meh } from 'lucide-react';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
-
-function authHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-  const base: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) base['Authorization'] = `Bearer ${token}`;
-  return base;
-}
-
 const MOODS = [
-  { value: 'happy', label: '😊 Great', icon: <Smile className="w-5 h-5" /> },
+  { value: 'great', label: '😊 Great', icon: <Smile className="w-5 h-5" /> },
   { value: 'neutral', label: '😐 Okay', icon: <Meh className="w-5 h-5" /> },
-  { value: 'sad', label: '😞 Bad', icon: <Frown className="w-5 h-5" /> },
+  { value: 'bad', label: '😞 Bad', icon: <Frown className="w-5 h-5" /> },
 ];
 
 export default function FinanceDiaryPage() {
   const { t } = useTranslation();
-  const { success, error: showError } = useToast();
+  const { success, error: showError, warning } = useToast();
 
-  const [entries, setEntries] = useState<any[]>([]);
+  const [entries, setEntries] = useState<FinanceDiaryEntry[]>([]);
+  const [hasError, setHasError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [newEntry, setNewEntry] = useState({
     title: '',
     mood: 'neutral',
-    spending: 0,
-    savings: 0,
-    notes: '',
+    content: '',
   });
 
   const loadEntries = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/api/finance/diary`, { headers: authHeaders() });
-      if (response.ok) {
-        const data = await response.json();
-        setEntries(Array.isArray(data) ? data : []);
-      } else {
-        setEntries([]);
-      }
+      setEntries(await financeApi.getDiaryEntries());
+      setHasError(false);
     } catch {
-      setEntries([]);
+      setHasError(true);
     } finally {
       setLoading(false);
     }
@@ -63,10 +52,21 @@ export default function FinanceDiaryPage() {
 
   const handleSave = async () => {
     if (!newEntry.title) {
-      setEntries([{ id: `entry_${Date.now()}`, ...newEntry, date: new Date().toISOString() }, ...entries]);
+      warning('Title is required');
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      await financeApi.createDiaryEntry({ ...newEntry, mood: newEntry.mood as MoodType });
       success('Diary entry added');
       setShowForm(false);
-      setNewEntry({ title: '', mood: 'neutral', spending: 0, savings: 0, notes: '' });
+      setNewEntry({ title: '', mood: 'neutral', content: '' });
+      await loadEntries();
+    } catch (err: any) {
+      showError(err.message || 'Failed to save entry');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -83,6 +83,7 @@ export default function FinanceDiaryPage() {
 
   return (
     <div className="space-y-6">
+      {hasError && <LoadFailed onRetry={loadEntries} />}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Financial Diary</h1>
@@ -104,8 +105,8 @@ export default function FinanceDiaryPage() {
                 </button>
               ))}
             </div>
-            <textarea className="w-full px-3 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white" value={newEntry.notes} onChange={(e) => setNewEntry({ ...newEntry, notes: e.target.value })} rows={3} placeholder="Write about your financial day..." />
-            <Button onClick={handleSave}>Save Entry</Button>
+            <textarea className="w-full px-3 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white" value={newEntry.content} onChange={(e) => setNewEntry({ ...newEntry, content: e.target.value })} rows={3} placeholder="Write about your financial day..." />
+            <Button onClick={handleSave} disabled={saving}>Save Entry</Button>
           </div>
         </Card>
       )}
@@ -121,7 +122,7 @@ export default function FinanceDiaryPage() {
                 <span className="text-xs text-gray-500">{new Date(entry.date).toLocaleDateString()}</span>
               </div>
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">{MOODS.find(m => m.value === entry.mood)?.label}</p>
-              {entry.notes && <p className="text-sm text-gray-700 dark:text-gray-300">{entry.notes}</p>}
+              {entry.content && <p className="text-sm text-gray-700 dark:text-gray-300">{entry.content}</p>}
             </Card>
           ))}
         </div>

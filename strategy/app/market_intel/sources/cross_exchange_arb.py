@@ -12,7 +12,7 @@ Exchanges compared:
 import logging
 import uuid
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import datetime, timezone
 
 import httpx
 
@@ -327,5 +327,5 @@ class CrossExchangeArbSource(BaseSource):
                 {"exchange": ex, "pairs": count}
                 for ex, count in exchanges.items()
             ],
-            last_updated=datetime.utcnow(),
+            last_updated=datetime.now(timezone.utc).replace(tzinfo=None),
         )

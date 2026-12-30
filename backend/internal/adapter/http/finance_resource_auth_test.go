@@ -49,7 +49,8 @@ func (r *goalAuthRepo) UpdateProgress(context.Context, string, float64, bool) er
 	r.tracker.writes++
 	return nil
 }
-func (r *goalAuthRepo) Delete(context.Context, string) error { r.tracker.writes++; return nil }
+func (r *goalAuthRepo) CompleteIfReached(context.Context, string) error { return nil }
+func (r *goalAuthRepo) Delete(context.Context, string) error            { r.tracker.writes++; return nil }
 
 type assetAuthRepo struct {
 	repository.FinanceAssetRepository

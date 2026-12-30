@@ -11,6 +11,9 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import EmptyState from '@/components/EmptyState';
+import LoadFailed from '@/components/LoadFailed';
+import { financeApi } from '@/services/financeApi';
+import type { BudgetPeriod, FinanceBudget, FinanceCategory } from '@/types/finance';
 import {
   Target,
   Plus,
@@ -22,27 +25,21 @@ import {
   Calendar,
 } from 'lucide-react';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
-
-function authHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
-  const base: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) base['Authorization'] = `Bearer ${token}`;
-  return base;
-}
-
 export default function FinanceBudgetsPage() {
   const { t } = useTranslation();
   const { success, error: showError, warning } = useToast();
 
-  const [budgets, setBudgets] = useState<any[]>([]);
+  const [budgets, setBudgets] = useState<Array<FinanceBudget & { spent: number }>>([]);
+  const [categories, setCategories] = useState<FinanceCategory[]>([]);
+  const [hasError, setHasError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
-  const [editingBudget, setEditingBudget] = useState<any>(null);
+  const [editingBudget, setEditingBudget] = useState<FinanceBudget | null>(null);
 
   const [formData, setFormData] = useState({
     name: '',
-    category: '',
+    categoryId: '',
     amount: 0,
     period: 'monthly',
   });
@@ -50,21 +47,18 @@ export default function FinanceBudgetsPage() {
   const loadBudgets = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${API_BASE_URL}/api/finance/budgets`, {
-        headers: authHeaders(),
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setBudgets(Array.isArray(data) ? data : []);
-      } else {
-        setBudgets([]);
-      }
+      const [rows, known] = await Promise.all([financeApi.getBudgets(), financeApi.getCategories('expense')]);
+      setBudgets(rows.map(({ budget, status }) => ({ ...budget, spent: status.spentAmount || 0 })));
+      setCategories(known);
+      setHasError(false);
     } catch {
-      setBudgets([]);
+      setHasError(true);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const categoryName = (id?: string) => categories.find((c) => c.id === id)?.name ?? 'All spending';
 
   useEffect(() => {
     loadBudgets();
@@ -72,15 +66,15 @@ export default function FinanceBudgetsPage() {
 
   const openNewBudget = () => {
     setEditingBudget(null);
-    setFormData({ name: '', category: '', amount: 0, period: 'monthly' });
+    setFormData({ name: '', categoryId: '', amount: 0, period: 'monthly' });
     setShowModal(true);
   };
 
-  const openEditBudget = (budget: any) => {
+  const openEditBudget = (budget: FinanceBudget) => {
     setEditingBudget(budget);
     setFormData({
       name: budget.name || '',
-      category: budget.category || '',
+      categoryId: budget.categoryId || '',
       amount: budget.amount || 0,
       period: budget.period || 'monthly',
     });
@@ -88,31 +82,39 @@ export default function FinanceBudgetsPage() {
   };
 
   const handleSave = async () => {
-    if (!formData.name || !formData.category || formData.amount <= 0) {
+    if (!formData.name || formData.amount <= 0) {
       warning('Please fill in all required fields');
       return;
     }
 
+    if (saving) return;
+    setSaving(true);
+    const values = { ...formData, period: formData.period as BudgetPeriod, categoryId: formData.categoryId || undefined };
     try {
       if (editingBudget) {
-        // Update existing
-        setBudgets(budgets.map(b => b.id === editingBudget.id ? { ...b, ...formData } : b));
-        success('Budget updated');
+        await financeApi.updateBudget(editingBudget.id, { ...editingBudget, ...values });
       } else {
-        // Add new
-        setBudgets([...budgets, { id: `budget_${Date.now()}`, ...formData, spent: 0 }]);
-        success('Budget created');
+        await financeApi.createBudget(values);
       }
+      success(editingBudget ? 'Budget updated' : 'Budget created');
       setShowModal(false);
+      await loadBudgets();
     } catch (err: any) {
       showError(err.message || 'Failed to save budget');
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleDelete = async (id: string) => {
     if (!confirm('Delete this budget?')) return;
-    setBudgets(budgets.filter(b => b.id !== id));
-    success('Budget deleted');
+    try {
+      await financeApi.deleteBudget(id);
+      success('Budget deleted');
+      await loadBudgets();
+    } catch (err: any) {
+      showError(err.message || 'Failed to delete budget');
+    }
   };
 
   const formatCurrency = (amount: number) => {
@@ -123,9 +125,9 @@ export default function FinanceBudgetsPage() {
     }).format(amount);
   };
 
-  const totalBudget = budgets.reduce((sum, b) => sum + (b.amount || 0), 0);
-  const totalSpent = budgets.reduce((sum, b) => sum + (b.spent || 0), 0);
-  const remaining = totalBudget - totalSpent;
+  // Counted, not added up: budgets overlap ("All spending" holds Food too) and run over
+  // different periods, so one purchase would count twice in a total.
+  const overBudget = budgets.filter((b) => (b.spent || 0) > (b.amount || 0)).length;
 
   if (loading) {
     return (
@@ -140,6 +142,7 @@ export default function FinanceBudgetsPage() {
 
   return (
     <div className="space-y-6">
+      {hasError && <LoadFailed onRetry={loadBudgets} />}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -155,18 +158,16 @@ export default function FinanceBudgetsPage() {
       {budgets.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card variant="elevated" className="p-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Total Budget</p>
-            <p className="text-2xl font-bold text-gray-900 dark:text-white">{formatCurrency(totalBudget)}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Budgets</p>
+            <p className="text-2xl font-bold text-gray-900 dark:text-white">{budgets.length}</p>
           </Card>
           <Card variant="elevated" className="p-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Total Spent</p>
-            <p className="text-2xl font-bold text-red-600">{formatCurrency(totalSpent)}</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Within budget</p>
+            <p className="text-2xl font-bold text-green-600">{budgets.length - overBudget}</p>
           </Card>
           <Card variant="elevated" className="p-4">
-            <p className="text-sm text-gray-500 dark:text-gray-400">Remaining</p>
-            <p className={`text-2xl font-bold ${remaining >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-              {formatCurrency(remaining)}
-            </p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">Over budget</p>
+            <p className={`text-2xl font-bold ${overBudget ? 'text-red-600' : 'text-gray-900 dark:text-white'}`}>{overBudget}</p>
           </Card>
         </div>
       )}
@@ -192,7 +193,7 @@ export default function FinanceBudgetsPage() {
                 <div className="flex items-start justify-between mb-4">
                   <div>
                     <h3 className="font-bold text-gray-900 dark:text-white">{budget.name}</h3>
-                    <p className="text-sm text-gray-500 capitalize">{budget.category}</p>
+                    <p className="text-sm text-gray-500 capitalize">{categoryName(budget.categoryId)}</p>
                   </div>
                   <div className="flex gap-1">
                     <button onClick={() => openEditBudget(budget)} className="p-1.5 text-gray-400 hover:text-gray-600 rounded">
@@ -265,13 +266,16 @@ export default function FinanceBudgetsPage() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Category</label>
-                <input
-                  type="text"
+                <select
                   className="w-full px-3 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  placeholder="e.g., Food, Transport, Entertainment"
-                />
+                  value={formData.categoryId}
+                  onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
+                >
+                  <option value="">All spending</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -299,7 +303,7 @@ export default function FinanceBudgetsPage() {
             </div>
             <div className="flex justify-end gap-3 p-6 border-t border-gray-200 dark:border-gray-700">
               <Button variant="ghost" onClick={() => setShowModal(false)}>Cancel</Button>
-              <Button onClick={handleSave} leftIcon={<Check className="w-4 h-4" />}>
+              <Button onClick={handleSave} disabled={saving} leftIcon={<Check className="w-4 h-4" />}>
                 {editingBudget ? 'Update' : 'Create'} Budget
               </Button>
             </div>

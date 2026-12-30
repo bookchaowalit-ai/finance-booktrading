@@ -612,7 +612,7 @@ export default function DexSwap({ chains, selectedChain, wallets, loadedWallet }
                 const val = e.target.value;
                 if (val === '' || /^\d*\.?\d*$/.test(val)) setAmountIn(val);
               }}
-              className="flex-1 bg-transparent text-2xl font-semibold text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-2xl font-semibold text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none"
             />
             <button
               onClick={() => setShowTokenSelector('in')}
@@ -654,7 +654,7 @@ export default function DexSwap({ chains, selectedChain, wallets, loadedWallet }
               placeholder="0.0"
               value={quote?.amount_out ?? (loading ? '...' : '')}
               readOnly
-              className="flex-1 bg-transparent text-2xl font-semibold text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none"
+              className="min-w-0 flex-1 bg-transparent text-2xl font-semibold text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none"
             />
             <button
               onClick={() => setShowTokenSelector('out')}
@@ -899,7 +899,7 @@ export default function DexSwap({ chains, selectedChain, wallets, loadedWallet }
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleImportCustomToken();
                     }}
-                    className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded-md text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                    className="min-w-0 flex-1 px-2.5 py-1.5 text-xs font-mono bg-white dark:bg-gray-600 border border-gray-300 dark:border-gray-500 rounded-md text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-purple-500"
                   />
                   <button
                     onClick={handleImportCustomToken}
