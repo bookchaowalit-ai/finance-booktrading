@@ -75,9 +75,17 @@ them to the `strategy` service `environment:` (or a compose override file),
 recreate it, and check what the bot sees:
 
 ```bash
+# local
 docker compose up -d strategy
 docker compose exec strategy env | grep '^POLY_'
+# production: always with the production file. The local one passes
+# BINANCE_TH_USE_TESTNET from .env into the same containers.
+docker compose -f docker-compose.prod.yml up -d strategy
+docker compose -f docker-compose.prod.yml exec strategy env | grep '^POLY_'
 ```
+
+On production finish §Emergency stop first if real grid may be trading: this
+recreates the container.
 
 ## Start (docker compose up)
 
@@ -149,9 +157,9 @@ container. Stopping a container does not cancel open orders.
 1. `POST /strategy-api/api/real-grid/kill` (admin). The kill endpoint lives in
    `strategy`; it also stops the Go grid loop and cancels open orders.
    Read the response. With `contained: true`, go to step 3. With anything
-   else, read `failed` / `uncertain`, follow `strategy/RUNBOOK.md` §Real grid
-   kill (retry after 60 s, check the exchange by hand), and do step 2 before
-   you cancel any order by hand.
+   else do step 2 **at once**: the Go loop may still be placing orders. Only
+   then read `failed` / `uncertain` and follow `strategy/RUNBOOK.md` §Real grid
+   kill (retry after 60 s, check the exchange by hand).
 2. If strategy does not answer (container down, or the proxy times out), or
    answers without `contained: true` (for example `go_bot_stopped: false`):
    stop the Go loop on the backend. This does not cancel orders. First note
@@ -172,7 +180,8 @@ container. Stopping a container does not cancel open orders.
    ```
 4. If step 1 did not show `contained: true`, or step 2 was used: the repo has
    no command to list or cancel orders. Use the app or website of every
-   exchange that has a key configured, not Binance TH alone: the Go bot can
+   exchange that has a key configured, or had one since the last start of the
+   bots (a removed key leaves its orders open), not Binance TH alone: the Go bot can
    trade another exchange and symbols outside `REAL_SYMBOLS`. List the open
    orders and fills of **all** symbols, cancel each open one the bots placed.
    An order sent just before the stop can still arrive: list them again after
