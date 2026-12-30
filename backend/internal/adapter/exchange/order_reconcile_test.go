@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -520,5 +522,17 @@ func TestAnEmptyLookupAnswerIsNoOrder(t *testing.T) {
 	resp.WriteString(`{}`)
 	if o, err := classifyLookupResponse(resp.Result(), nil); err == nil || errors.Is(err, ErrOrderNotFound) {
 		t.Fatalf("order=%v err=%v", o, err)
+	}
+}
+
+// Without a connection nothing was sent: the caller may send the order again.
+func TestAnOrderWithoutAConnectionWasNotSent(t *testing.T) {
+	dial := &url.Error{Op: "Post", Err: &net.OpError{Op: "dial", Err: errors.New("refused")}}
+	if _, err := classifyOrderResponse(nil, dial); err == nil || IsOrderStateUnknown(err) {
+		t.Fatalf("dial: %v", err)
+	}
+	read := &url.Error{Op: "Post", Err: &net.OpError{Op: "read", Err: errors.New("reset")}}
+	if _, err := classifyOrderResponse(nil, read); !IsOrderStateUnknown(err) {
+		t.Fatalf("read: %v", err)
 	}
 }

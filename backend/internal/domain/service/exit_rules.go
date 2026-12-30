@@ -233,8 +233,17 @@ func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gri
 	if err == nil && report.state == gridOrderNotFound && order.seen() && !noExitRules(order.provider) {
 		return report, errNotFoundNow
 	}
+	if err == nil && report.state == gridOrderNotFound && order.exit {
+		return report, errExitUnsure
+	}
 	return report, err
 }
+
+// errExitUnsure: a market sale of the whole position got no answer. The exchange
+// can be late to show it, and sent again it could sell other coins of the
+// account, so only the user can say that it did not happen.
+var errExitUnsure = errors.New("the sale got no answer and the exchange does not show it; it is not sent again. " +
+	"Check it on the exchange: if the coins are still there nothing protects them, so sell them there and stop the bot")
 
 // errNotFoundNow: how much of the order filled is not known, and a guess could
 // sell coins of the owner. It is asked again, and stays open until then.
@@ -461,6 +470,11 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 		return "", true
 	}
 
+	// A restart from here on goes on with the exit, also when the price recovers.
+	if err := s.saveGrid(grid.symbol, book, nil); err != nil {
+		logger.Warn("Triggered exit not stored", "symbol", grid.symbol, "error", err)
+	}
+
 	// The coins are on the exchange they were bought on.
 	provider := book.provider
 	if provider == "" {
@@ -632,6 +646,10 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	s.runningMu.RUnlock()
 	if position <= positionEpsilon {
 		return // the order just looked up already sold it
+	}
+	// A restart from here on goes on with the exit, also when the price recovers.
+	if err := s.saveAuto(symbol, nil); err != nil {
+		logger.Warn("Triggered exit not stored", "symbol", symbol, "error", err)
 	}
 	if provider == "" {
 		provider = ex.currentProvider()

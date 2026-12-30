@@ -47,6 +47,9 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    safe override. They cannot see whether you looked at the exchanges: do that first.
    A checkout from before this script has the old one, which checks nothing: run
    `git pull --ff-only origin main` before the first use.
+   Never start a new `backend` beside an old `strategy`, or the other way round:
+   a `strategy` from before the backend's stop-loss books the Go bot's buys as its
+   own, and both would sell them. The script updates the two together.
 3. **Safety mode stops new orders, not cancels.** `strategy` still reads the open
    orders of its symbols and cancels those older than 4 hours or too far from the
    price, also ones placed by hand, before or after a restart. An order you want to keep on those symbols

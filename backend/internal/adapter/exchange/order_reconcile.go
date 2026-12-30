@@ -233,9 +233,20 @@ func avgFillPrice(cumQuote string, executed float64) float64 {
 // unexpected response, -1007 timeout.
 var outcomeUnknownCodes = map[int]bool{-1000: true, -1001: true, -1006: true, -1007: true}
 
+// neverConnected reports whether a request failed before there was a connection
+// to send it over.
+func neverConnected(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
 // classifyOrderResponse turns a Binance-style order submission response into
 // an order or a classified error.
 func classifyOrderResponse(resp *http.Response, doErr error) (*Order, error) {
+	if neverConnected(doErr) {
+		// %v, not %w: a timeout here must not read as an unknown outcome.
+		return nil, fmt.Errorf("order not sent, no connection to the exchange: %v", doErr)
+	}
 	if doErr != nil {
 		return nil, fmt.Errorf("%w: request failed: %w", ErrOrderStateUnknown, doErr)
 	}

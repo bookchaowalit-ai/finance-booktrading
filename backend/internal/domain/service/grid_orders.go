@@ -401,6 +401,9 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 		if errors.Is(err, exchange.ErrReconcileUnsupported) {
 			level, msg = "error", "this exchange cannot look orders up; the grid is paused until the order is reconciled manually and the bot restarted"
 		}
+		if errors.Is(err, errExitUnsure) {
+			level = "error"
+		}
 		logger.Warn("Grid order reconciliation failed", "symbol", grid.symbol, "clientOrderId", order.clientOrderID, "error", err)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),

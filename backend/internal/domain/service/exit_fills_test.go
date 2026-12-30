@@ -533,8 +533,8 @@ func TestOnlyMissesInARowCount(t *testing.T) {
 	}
 }
 
-// A revoked key: the new one finds the buy, so its miss of the exit counts.
-func TestALostExitIsSentAgainWithNewKeys(t *testing.T) {
+// A revoked key: also with the new one the lost exit waits for the user.
+func TestALostExitIsNotSentAgainWithNewKeys(t *testing.T) {
 	svc, _ := newSignalTestService(model.BotModeGrid)
 	book := newGridBook(testGrid)
 	now := time.Now()
@@ -548,8 +548,8 @@ func TestALostExitIsSentAgainWithNewKeys(t *testing.T) {
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	now = now.Add(gridUnknownGrace)
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
-	if book.pending != nil {
-		t.Fatal("the lost exit blocks for good")
+	if book.pending != order || len(ex.sells()) != 0 {
+		t.Fatal("the lost exit was given up")
 	}
 }
 
@@ -602,8 +602,8 @@ func TestAnOpenOrderCannotBeConfirmedAway(t *testing.T) {
 	}
 }
 
-// The order history lacks the sell, so it never arrived: the stop is sent again.
-func TestALostExitWithoutABalanceIsSentAgain(t *testing.T) {
+// The history lacks the sell, but may be late: the stop is not sent again.
+func TestALostExitWithoutABalanceIsNotSentAgain(t *testing.T) {
 	svc, _ := newSignalTestService(model.BotModeGrid)
 	book := newGridBook(testGrid)
 	now := time.Now()
@@ -617,7 +617,7 @@ func TestALostExitWithoutABalanceIsSentAgain(t *testing.T) {
 		now = now.Add(gridUnknownGrace)
 		svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	}
-	if len(ex.sells()) != 2 || book.position != 0 {
+	if len(ex.sells()) != 1 || book.position != 1 {
 		t.Fatalf("sells=%v", ex.sells())
 	}
 }
@@ -669,7 +669,7 @@ func TestABuyConfirmedDuringStopIsReported(t *testing.T) {
 }
 
 // Another bot sold the same coin on the account meanwhile. That says nothing of
-// this sell, which the exchange never got: it is sent again.
+// this sell: it stays open until the exchange shows it.
 func TestALostExitIsNotJudgedByTheBalance(t *testing.T) {
 	svc, _, book, ex, now := exitGrid(stopAt(5))
 	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
@@ -677,11 +677,16 @@ func TestALostExitIsNotJudgedByTheBalance(t *testing.T) {
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
 	ex.free, ex.placeErr = 4, nil
-	for i := 0; i < 3 && len(ex.sells()) < 2; i++ {
+	for i := 0; i < 3; i++ {
 		*now = now.Add(gridUnknownGrace)
 		svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	}
-	if len(ex.sells()) != 2 || book.position != 0 {
+	if len(ex.sells()) != 1 || book.position != 1 {
+		t.Fatalf("sells=%v position=%v", ex.sells(), book.position)
+	}
+	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if len(ex.sells()) != 1 || book.position != 0 {
 		t.Fatalf("sells=%v position=%v", ex.sells(), book.position)
 	}
 }
@@ -690,5 +695,19 @@ func TestALostExitIsNotJudgedByTheBalance(t *testing.T) {
 func TestOneMissingLotEndsThePosition(t *testing.T) {
 	if !worthMissing(0.001, 0.001) || worthMissing(0.0009, 0.001) || worthMissing(0, 0) {
 		t.Fatal("wrong size taken for missing")
+	}
+}
+
+// The exit is on record before the exchange is asked for its size.
+func TestATriggeredExitIsStoredBeforeTheSale(t *testing.T) {
+	repo := &positionStoreRepo{}
+	ex := newExitExchange()
+	svc := storeService(repo, ex)
+	book := newGridBook(testGrid)
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	ex.placeErr = errors.New("rejected")
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if _, resumed := resumeGrid(t, repo, ex); resumed.exiting != model.ExitStopLoss {
+		t.Fatalf("resumed %+v", resumed)
 	}
 }

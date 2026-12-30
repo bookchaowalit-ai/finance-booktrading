@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -247,13 +248,17 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 	cancel()
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count
+		level := "warning"
+		if errors.Is(err, errExitUnsure) {
+			level = "error"
+		}
 		logger.Warn("Signal order reconciliation failed", "symbol", symbol, "clientOrderId", order.clientOrderID, "error", err)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
 			Activity:  "RECONCILING",
 			Symbol:    symbol,
 			Message:   fmt.Sprintf("Signal %s %s pending; no new order for %s until it is reconciled: %v", order.side, order.clientOrderID, symbol, err),
-			Level:     "warning",
+			Level:     level,
 		})
 		return "", false
 	}
