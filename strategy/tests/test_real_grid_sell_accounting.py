@@ -1229,3 +1229,36 @@ async def test_a_sell_waits_for_a_cancelled_buy_whose_fill_is_not_known(monkeypa
     await bot._sync_open_orders(cfg, state)
 
     assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0
+
+
+@pytest.mark.asyncio
+async def test_no_stop_for_a_lot_a_sell_may_have_closed(monkeypatch):
+    """The SELL left the open list and cannot be read: a stop could sell the
+    lot twice. Another lot still gets its stop, and so does this one once the
+    exchange says the SELL is open."""
+    state = _lots(p100=1.0, p200=1.0)
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._place_grid_order = AsyncMock(return_value=False)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    await bot._sync_open_orders(cfg, state)
+    await bot._check_stop_loss(cfg, state, 50.0)
+    assert [c.kwargs["quantity"] for c in bot._place_grid_order.call_args_list] == [1.0]
+    assert bot._lots_maybe_sold(state) == {100.0}
+
+    bot._verify_fill = AsyncMock(return_value="open")
+    await bot._sync_open_orders(cfg, state)
+    assert bot._lots_maybe_sold(state) == set()
+
+
+@pytest.mark.asyncio
+async def test_a_sell_waits_for_a_buy_whose_cancel_is_unresolved(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={12: 1.0})
+    bot._unresolved_cancels[("BTCTHB", "11")] = ("BUY", 90.0, None)
+    bot._verify_fill = AsyncMock(side_effect=lambda _symbol, oid: "unknown" if oid == "11" else "filled")
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0
