@@ -195,6 +195,13 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Keys the bot did not start with end its use of this exchange for good,
+	// even when the first ones come back: a price asked for in between must not
+	// count. The empty value matches no keys.
+	if used, pinned := m.botKeys[config.ExchangeProvider(provider)]; pinned && used != (botKey{apiKey, useTestnet}) {
+		m.botKeys[config.ExchangeProvider(provider)] = botKey{}
+	}
+
 	// Create or update API key configuration in memory
 	m.apiKeys[provider] = &config.ExchangeAPIKey{
 		APIKey:     apiKey,

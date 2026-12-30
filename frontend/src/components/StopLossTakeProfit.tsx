@@ -54,7 +54,6 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
     }).catch(() => {
       if (!current) return;
       setLoadFailed(true);
-      setLoadedSymbol(symbol);
       setConfig(DEFAULTS);
     });
     return () => { current = false; };
@@ -274,7 +273,7 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
         {loadFailed && (
           <p role="alert" className="flex items-start gap-2 text-xs text-red-700 dark:text-red-400">
             <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
-            The saved settings could not be loaded. What is shown here may not be what the bot uses.
+            The saved settings could not be loaded, so they cannot be changed here. Reload the page to try again.
           </p>
         )}
 

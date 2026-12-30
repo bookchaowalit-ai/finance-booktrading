@@ -66,10 +66,17 @@ describe('StopLossTakeProfit', () => {
     expect(calls('POST')).toHaveLength(0);
   });
 
-  it('says so when the saved rule cannot be loaded or a save fails', async () => {
-    backend({}, 403, 403);
+  it('cannot overwrite a saved rule it could not load', async () => {
+    backend({}, 403);
     render(<StopLossTakeProfit symbol="BTCTHB" />);
     expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /save risk management/i }).disabled).toBe(true);
+  });
+
+  it('says so when a save fails', async () => {
+    backend({ ...off, stopLossPercent: 4, enabled: true }, 200, 403);
+    render(<StopLossTakeProfit symbol="BTCTHB" />);
+    await screen.findByDisplayValue('4');
     fireEvent.click(screen.getByRole('button', { name: /save risk management/i }));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();

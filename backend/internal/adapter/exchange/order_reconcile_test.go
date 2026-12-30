@@ -304,6 +304,21 @@ func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
 	}
 	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: true}
 	if err := place("grid-net-3"); err != nil {
-		t.Fatalf("the first keys, saved again, must work: %v", err)
+		t.Fatalf("the first keys must work: %v", err)
+	}
+	save := func(testnet bool) {
+		t.Helper()
+		if err := m.ConfigureExchange("binance", "k", "s", testnet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(true)
+	if err := m.CheckBotKeys(config.ExchangeBinance); err != nil {
+		t.Fatalf("saving the same keys again must change nothing: %v", err)
+	}
+	save(false)
+	save(true)
+	if m.CheckBotKeys(config.ExchangeBinance) == nil {
+		t.Fatal("keys that were away must not come back into use without a restart")
 	}
 }
