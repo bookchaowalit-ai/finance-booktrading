@@ -28,22 +28,25 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    Go grid in `backend` trades with its own keys and does not read it. A kill
    lives in memory: a new container starts with real grid switched on again.
    The kill cancels **every** open order on its symbols, also ones you placed by
-   hand. Before planned work write down the orders you want to keep (or take the
-   Binance TH key out of `.env` for them, see rule 3) and place them again after.
+   hand. Before planned work write down the orders you want to keep, and place
+   them again after.
 2. **Every start uses the safe override**, so `strategy` always comes back
    unable to place real orders. Make it once, next to the compose file (it is
    not tracked):
    ```bash
-   printf 'services:\n  strategy:\n    environment:\n      BINANCE_TH_USE_TESTNET: "true"\n' > docker-compose.safe.yml
+   printf 'services:\n  strategy:\n    environment:\n      BINANCE_TH_USE_TESTNET: "true"\n      SIGNAL_ORDER_EXECUTION_ENABLED: "false"\n' > docker-compose.safe.yml
    PC="docker compose -f docker-compose.prod.yml -f docker-compose.safe.yml"
    ```
    `$PC` below means these two files. Add your own override files (for example
    for `POLY_DRY_RUN`) between them, never after the safe one.
+   The first line stops the grid, DCA and trend bots, the second stops orders sent
+   from strategy signals through the backend.
    Do not use `./deploy.sh production`: it starts without the safe override.
 3. **Safety mode stops new orders, not cancels.** `strategy` still reads the open
    orders of its symbols and cancels those older than 4 hours or too far from the
    price, also ones placed by hand, before or after a restart. An order you want to keep on those symbols
-   needs `strategy` stopped, or its Binance TH key taken out first.
+   needs `strategy` stopped. Taking the key out of `.env` is not enough: a running
+   container keeps it, and keys saved in the database come back after a restart.
 
 Going back to real money is a step of its own, only with the owner's approval and
 the gates in `docs/READINESS_CHECKLIST.md`.
@@ -396,14 +399,21 @@ All commands here are for production (`-f docker-compose.prod.yml`).
        -c "ALTER DATABASE restore_check RENAME TO \"$POSTGRES_DB\""' && echo "swap ok"
    ```
    Without `swap ok` the bad database is still in use: do **not** go on to step 4.
-   A TimescaleDB background worker can hold the connection. Stop the workers, then
-   run the swap again:
+   A TimescaleDB background worker can hold a connection to either database. Stop
+   the workers in both, then run the swap again:
    ```bash
-   docker exec bookfinance-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT _timescaledb_functions.stop_background_workers()"'
+   docker exec bookfinance-postgres sh -c 'for d in "$POSTGRES_DB" restore_check; do
+     psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$d" -c "SELECT _timescaledb_functions.stop_background_workers()"; done'
    ```
 4. Check out the last good commit or tag and start it with the safe override
    (rule 2 at the top). `true` is safe for old and new code; unset is not safe for
-   old code. Nothing starts when the flag is not there:
+   old code. Nothing starts when the flag is not there.
+   A release from before commit `41a38d1` (2026-09-09) sends signal orders with no
+   switch to stop it. This must print `ok`; if not, choose a newer release:
+   ```bash
+   git merge-base --is-ancestor 41a38d1 <previous-tag-or-commit> && echo ok
+   ```
+   Then:
    ```bash
    git fetch --tags && git checkout <previous-tag-or-commit> \
    && $PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
