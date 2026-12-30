@@ -353,3 +353,32 @@ func (to redirectTo) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.URL.Scheme, r.URL.Host = "http", strings.TrimPrefix(string(to), "http://")
 	return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
 }
+
+func TestARefusedFirstOrderDoesNotTieTheBotToItsKeys(t *testing.T) {
+	status := http.StatusBadRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		w.Write([]byte(`{"code":-2015,"msg":"Invalid API-key, IP, or permissions for action."}`))
+	}))
+	defer srv.Close()
+	m := &ExchangeManager{
+		apiKeys:         map[string]*config.ExchangeAPIKey{"binance": {APIKey: "read-only"}},
+		binanceExecutor: NewBinanceOrderExecutorWithBaseURL("k", "s", srv.URL),
+	}
+	place := func(id string) {
+		if _, err := m.PlaceOrderWithClientIDOn(context.Background(), config.ExchangeBinance, "BTCUSDT", "BUY", 1, 0, id); err == nil {
+			t.Fatal("expected an error")
+		}
+	}
+	place("grid-ref-1")
+	if len(m.botKeys) != 0 {
+		t.Fatal("a refused first order must not pin the keys")
+	}
+	status = http.StatusBadGateway // may have gone through
+	place("grid-ref-2")
+	status = http.StatusBadRequest
+	place("grid-ref-3")
+	if len(m.botKeys) != 1 {
+		t.Fatal("an order that may exist must pin the keys")
+	}
+}

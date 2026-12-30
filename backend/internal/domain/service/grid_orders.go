@@ -102,6 +102,8 @@ type gridPendingOrder struct {
 	provider string
 	// unknown is true while the exchange has never confirmed the order.
 	unknown bool
+	// missingSince is when lookups began to find nothing, zero while they do.
+	missingSince time.Time
 	// cancelRequestedAt is when the grid last asked to cancel the order.
 	cancelRequestedAt time.Time
 	// cancelNow asks for the cancel without waiting for gridOrderMaxAge.
@@ -131,6 +133,21 @@ func (o *gridPendingOrder) note(report gridOrderReport) {
 	if report.avgPrice > 0 && report.executedQty > 0 {
 		o.avgPrice, o.avgQty = report.avgPrice, report.executedQty
 	}
+}
+
+// gone reports whether a lookup that finds nothing may be believed. An order
+// the exchange never confirmed was never placed once gridUnknownGrace has
+// passed. One it did confirm was there: it can leave the open orders before its
+// fill shows in the history, so it must be missing for that long.
+func (o *gridPendingOrder) gone(now time.Time) bool {
+	if o.missingSince.IsZero() {
+		o.missingSince = now
+	}
+	since := o.submittedAt
+	if !o.unknown {
+		since = o.missingSince
+	}
+	return now.Sub(since) >= gridUnknownGrace
 }
 
 // fillPrice is what the fill really cost, or the submitted price when the
@@ -405,11 +422,15 @@ func (s *BotServiceImpl) applyGridReport(grid gridParams, book *gridBook, order 
 		return ""
 
 	case gridOrderNotFound:
-		if book.now().Sub(order.submittedAt) < gridUnknownGrace {
+		if !order.gone(book.now()) {
 			// The request may still be in flight; keep waiting.
 			return ""
 		}
 		book.pending = nil
+		if order.executedQty > 0 { // reported before it went missing
+			s.recordGridFill(grid, book, order, order.executedQty)
+			return order.side
+		}
 		logger.Warn("Grid order never reached the exchange", "symbol", grid.symbol, "clientOrderId", order.clientOrderID)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
@@ -421,7 +442,7 @@ func (s *BotServiceImpl) applyGridReport(grid gridParams, book *gridBook, order 
 		return ""
 
 	default: // gridOrderOpen
-		order.unknown = false
+		order.unknown, order.missingSince = false, time.Time{}
 		book.pending = order
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),

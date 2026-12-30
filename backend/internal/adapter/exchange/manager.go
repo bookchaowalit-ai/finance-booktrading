@@ -455,7 +455,7 @@ func (m *ExchangeManager) PlaceOrderWithClientID(ctx context.Context, symbol, si
 }
 
 // PlaceOrderWithClientIDOn is PlaceOrderWithClientID on the given provider.
-func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, side string, quantity, price float64, clientOrderID string) (*OrderReport, error) {
+func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, side string, quantity, price float64, clientOrderID string) (report *OrderReport, err error) {
 	if !ValidClientOrderID(clientOrderID) {
 		return nil, fmt.Errorf("invalid client order ID %q", clientOrderID)
 	}
@@ -463,11 +463,21 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	err := m.checkBotKeys(provider, true)
+	_, pinned := m.botKeys[provider]
+	err = m.checkBotKeys(provider, true)
 	m.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		// A first order that was refused leaves nothing to look after, so the
+		// keys (which may lack the right to trade) can still be replaced.
+		if !pinned && err != nil && !IsOrderStateUnknown(err) {
+			m.mu.Lock()
+			delete(m.botKeys, provider)
+			m.mu.Unlock()
+		}
+	}()
 
 	switch provider {
 	case config.ExchangeBinance:

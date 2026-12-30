@@ -285,6 +285,10 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 	book.exitRetryAt = book.now().Add(exitRetryDelay)
 	if quantity <= 0 {
 		s.reportNothingSellable(grid.symbol, book.exiting, book.position)
+		if exitClosed(book.position-book.fees, dust) {
+			book.reduce(book.position) // too small to ever sell
+			book.heldLevels = make(map[int]bool)
+		}
 		return "", true
 	}
 	return s.submitGridOrder(ctx, grid, book, &gridPendingOrder{
@@ -325,13 +329,33 @@ func (b *gridBook) reduce(quantity float64) {
 
 // --- auto -------------------------------------------------------------------
 
+// exitRuleKnown reports whether the saved rule of symbol was read in this run,
+// reading it now if not.
+func (s *BotServiceImpl) exitRuleKnown(ctx context.Context, orders *signalOrderBook, symbol string) bool {
+	if _, ok := orders.rules[symbol]; ok {
+		return true
+	}
+	saved, err := s.loadExitRule(ctx, symbol)
+	if err != nil {
+		logger.Warn("Stop-loss rule not read", "symbol", symbol, "error", err)
+		return false
+	}
+	orders.rules[symbol] = saved
+	return true
+}
+
 // autoExitRule is the exit rule for one auto position: the start parameters,
-// with every part the user saved in the card replacing its own.
+// with every part the user saved in the card replacing its own. Until the saved
+// rule was read once nothing triggers: a sale at another threshold than the
+// user's cannot be taken back.
 func (s *BotServiceImpl) autoExitRule(ctx context.Context, orders *signalOrderBook, symbol string, stopLoss, takeProfit float64) model.StopLossTakeProfit {
 	saved, err := s.loadExitRule(ctx, symbol)
 	if err != nil {
 		logger.Warn("Stop-loss rule not read, using the last one", "symbol", symbol, "error", err)
-		saved = orders.rules[symbol]
+		var known bool
+		if saved, known = orders.rules[symbol]; !known {
+			return model.StopLossTakeProfit{}
+		}
 	} else {
 		orders.rules[symbol] = saved
 	}
@@ -399,6 +423,12 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	orders.exitRetryAt[symbol] = orders.now().Add(exitRetryDelay)
 	if quantity <= 0 {
 		s.reportNothingSellable(symbol, reason, position)
+		if exitClosed(position-fees, dust) { // too small to ever sell
+			s.runningMu.Lock()
+			delete(s.positions, symbol)
+			s.runningMu.Unlock()
+			delete(orders.exitRetryAt, symbol)
+		}
 		return
 	}
 	s.submitSignalOrder(ctx, orders, symbol, &gridPendingOrder{

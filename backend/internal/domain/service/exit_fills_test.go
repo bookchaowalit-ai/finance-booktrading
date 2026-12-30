@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"trading-bot-system/backend/internal/domain/model"
 	"trading-bot-system/backend/internal/port/input"
@@ -145,5 +147,96 @@ func TestGridWithoutAPriceOnlyExits(t *testing.T) {
 	svc.gridStep(context.Background(), testGrid, book, 0, ex)
 	if s := ex.sells(); len(s) != 1 || s[0].price != 0 || len(ex.orders) != 1 || book.position != 0 {
 		t.Fatalf("orders = %+v", ex.orders)
+	}
+}
+
+// Bitkub can drop a filled order from the open orders before the fill is in
+// the history. One lookup that finds nothing must not lead to a second sale.
+func TestAnOrderThatWasOpenIsNotGivenUpOnOneMiss(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(stopAt(5))
+	ctx := context.Background()
+	book.record("BUY", 1, 1)
+	book.addCost(1, 130, "")
+	book.pending = &gridPendingOrder{clientOrderID: "s", side: "SELL", quantity: 1, price: 140, submittedAt: *now}
+	*now = now.Add(5 * time.Minute)
+	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
+	svc.gridStep(ctx, testGrid, book, 100, ex)
+	svc.gridStep(ctx, testGrid, book, 100, ex)
+	if len(ex.orders) != 0 || book.pending == nil {
+		t.Fatalf("sold again after one miss: %+v", ex.orders)
+	}
+	ex.status["s"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	svc.gridStep(ctx, testGrid, book, 100, ex)
+	svc.gridStep(ctx, testGrid, book, 100, ex)
+	if len(ex.orders) != 0 || book.position != 0 {
+		t.Fatalf("orders=%+v position=%v", ex.orders, book.position)
+	}
+}
+
+func TestAMissingOrderKeepsThePartItHadFilled(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	now := signalClock(orders)
+	ex := newExitExchange()
+	ctx := context.Background()
+	ex.leaveNew = true
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
+	order := orders.pending["BTCUSDT"]
+	ex.status[order.clientOrderID] = gridOrderReport{state: gridOrderOpen, executedQty: 0.4}
+	svc.reconcileSignalOrder(ctx, orders, "BTCUSDT", order, ex)
+	ex.status[order.clientOrderID] = gridOrderReport{state: gridOrderNotFound}
+	svc.reconcileSignalOrder(ctx, orders, "BTCUSDT", order, ex)
+	*now = now.Add(gridUnknownGrace)
+	if _, final := svc.reconcileSignalOrder(ctx, orders, "BTCUSDT", order, ex); !final {
+		t.Fatal("still pending")
+	}
+	if pos := svc.positions["BTCUSDT"]; pos == nil || pos.quantity != 0.4 {
+		t.Fatalf("position = %+v", pos)
+	}
+}
+
+func TestAutoWaitsForTheSavedRule(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	svc.runOwner = "owner"
+	rules := &ruleStore{rules: map[string]model.StopLossTakeProfit{"owner:BTCUSDT": stopAt(20)}, err: errors.New("timeout")}
+	svc.SetExitRules(rules)
+	orders := newSignalOrderBook()
+	signalClock(orders)
+	ex := newExitExchange()
+	ctx := context.Background()
+	if svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex) || len(ex.orders) != 0 {
+		t.Fatal("bought without knowing the rule")
+	}
+	if r := svc.autoExitRule(ctx, orders, "BTCUSDT", 0.05, 0.10); r.ExitReason(100, 100, 94) != "" {
+		t.Fatalf("the start parameters must not stand in for an unread rule: %+v", r)
+	}
+	rules.err = nil
+	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
+	rules.err = errors.New("timeout")
+	r := svc.autoExitRule(ctx, orders, "BTCUSDT", 0.05, 0.10)
+	if !svc.hasPosition("BTCUSDT") || r.ExitReason(100, 100, 94) != "" || r.ExitReason(100, 100, 79) == "" {
+		t.Fatalf("rule = %+v", r)
+	}
+}
+
+// A rest below the smallest lot cannot be sold: the exit ends.
+func TestAnExitOfDustEnds(t *testing.T) {
+	svc, _, book, ex, _ := exitGrid(stopAt(5))
+	ctx := context.Background()
+	book.record("BUY", 1, 0.001)
+	book.addCost(0.001, 130, "")
+	ex.noFree, ex.step = true, 0.01
+	svc.gridStep(ctx, testGrid, book, 100, ex)
+	if len(ex.orders) != 0 || book.position != 0 {
+		t.Fatalf("grid position = %v", book.position)
+	}
+
+	auto, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	signalClock(orders)
+	auto.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 0.001, 100, ex)
+	auto.autoExitStep(ctx, orders, "BTCUSDT", stopAt(5), 90, ex)
+	if auto.hasPosition("BTCUSDT") || len(ex.sells()) != 0 {
+		t.Fatal("auto keeps a position it can never sell")
 	}
 }

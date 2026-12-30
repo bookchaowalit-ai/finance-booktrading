@@ -109,6 +109,18 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 			})
 			return false
 		}
+		// Like the grid: nothing is bought while it is not known how the user
+		// wants it protected.
+		if auto && !s.exitRuleKnown(ctx, book, symbol) {
+			s.broadcaster.BroadcastBotActivity(&model.BotActivity{
+				Timestamp: time.Now(),
+				Activity:  "WAITING",
+				Symbol:    symbol,
+				Message:   "The stop-loss settings cannot be read; nothing is bought until they can",
+				Level:     "warning",
+			})
+			return false
+		}
 		provider = ""
 	}
 	if provider == "" {
@@ -239,10 +251,14 @@ func (s *BotServiceImpl) applySignalReport(ctx context.Context, book *signalOrde
 		return "", true
 
 	case gridOrderNotFound:
-		if book.now().Sub(order.submittedAt) < gridUnknownGrace {
+		if !order.gone(book.now()) {
 			return "", false
 		}
 		delete(book.pending, symbol)
+		if order.executedQty > 0 { // reported before it went missing
+			s.recordSignalFill(ctx, book, symbol, order, order.executedQty)
+			return "", true
+		}
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
 			Activity:  "ORDER_FAILED",
@@ -253,7 +269,7 @@ func (s *BotServiceImpl) applySignalReport(ctx context.Context, book *signalOrde
 		return "", true
 
 	default: // gridOrderOpen
-		order.unknown = false
+		order.unknown, order.missingSince = false, time.Time{}
 		book.pending[symbol] = order
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
