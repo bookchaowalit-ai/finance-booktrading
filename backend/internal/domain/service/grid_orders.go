@@ -292,7 +292,9 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 	owned, dust := -1.0, 0.0
 	if sizer, ok := ex.(exitSizer); ok && side == "SELL" {
 		var err error
-		if _, dust, owned, err = sizer.sellable(ctx, selected, quantity, false); err != nil {
+		_, dust, owned, err = sizer.sellable(ctx, selected, quantity, false)
+		// Bitkub never says it, and has no exit that could sell a second time.
+		if err != nil || owned < 0 && selected != string(config.ExchangeBitkub) {
 			logger.Warn("Grid SELL waits: balance not known", "symbol", symbol, "error", err)
 			return ""
 		}

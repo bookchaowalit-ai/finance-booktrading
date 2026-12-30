@@ -702,18 +702,21 @@ func TestALostGridSellIsNotSoldAgainByTheStop(t *testing.T) {
 
 // The grid reads the balance before an ordinary sell, and waits without it.
 func TestAGridSellKnowsTheBalanceBeforeIt(t *testing.T) {
-	for _, down := range []bool{false, true} {
+	for _, down := range []string{"", "rules", "balance"} {
 		svc, _, book, ex, _ := exitGrid(stopAt(5))
 		book.position, book.cost, book.provider = testGrid.quantity, 100*testGrid.quantity, ex.currentProvider()
 		ex.free, ex.gone, ex.placeErr = 5, true, exchange.ErrOrderStateUnknown
-		if down {
+		switch down {
+		case "rules":
 			ex.sizeErr = errors.New("down")
+		case "balance":
+			ex.gone = false // the rules are known, the balance is not
 		}
 		svc.gridStep(context.Background(), testGrid, book, testGrid.upperPrice-1, ex)
-		if down && len(ex.orders) != 0 {
+		if down != "" && len(ex.orders) != 0 {
 			t.Fatalf("sold without knowing the balance: %v", ex.orders)
 		}
-		if !down && (book.pending == nil || book.pending.ownedBefore != 5) {
+		if down == "" && (book.pending == nil || book.pending.ownedBefore != 5) {
 			t.Fatalf("orders=%v pending=%+v", ex.orders, book.pending)
 		}
 	}
