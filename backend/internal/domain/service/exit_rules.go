@@ -136,7 +136,7 @@ func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, pos
 	qty, smallest, owned, err := sizer.sellable(ctx, provider, position, market)
 	if err != nil {
 		logger.Warn("Exit size not known, trying the whole position", "symbol", symbol, "error", err)
-		return quantity, dust, 0
+		return math.Floor(quantity*1e8+1e-4) / 1e8, dust, 0 // no more decimals than any coin has
 	}
 	if owned >= 0 {
 		missing = math.Max(0, position-owned)
@@ -185,7 +185,7 @@ func proofOf(order *gridPendingOrder) buyProof {
 // of another account would sell its coins, and those of the test network would
 // judge by its prices.
 func (s *BotServiceImpl) confirmAccount(ctx context.Context, symbol, provider string, proof *buyProof, ex gridExchange) bool {
-	if sameKeys(ex, provider, *proof) {
+	if sameKeys(ex, provider, *proof) || noExitRules(provider) { // Bitkub finds no older buy
 		return true
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)

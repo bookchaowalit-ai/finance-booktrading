@@ -514,6 +514,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	if (side == "BUY" || m.selectedOnly) && m.live != nil && m.live.GetCurrentProvider() != provider {
 		return nil, fmt.Errorf("%s is not the selected exchange any more", provider) // not sent
 	}
+	NoteSent(symbol, clientOrderID, side, quantity)
 
 	switch provider {
 	case config.ExchangeBinance:

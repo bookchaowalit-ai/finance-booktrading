@@ -360,6 +360,7 @@ func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedSta
 		exchange.RestoreOrderRef(row.Symbol, st.ProofID, st.ProofRef)
 		if st.Pending != nil {
 			exchange.RestoreOrderRef(row.Symbol, st.Pending.ClientOrderID, st.Pending.Ref)
+			exchange.NoteSent(row.Symbol, st.Pending.ClientOrderID, st.Pending.Side, st.Pending.Quantity)
 		}
 		out[key] = st
 		s.savedStates[key] = row.State
@@ -404,7 +405,11 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 		if o := st.Pending; o != nil {
 			found := true
 			if o.CancelUnsure || unsure[o.ClientOrderID] {
-				if found, err = s.findable(ctx, key.symbol, st); err != nil {
+				if found, err = s.findable(ctx, key.symbol, st); err != nil && mode == model.BotModeAuto {
+					// Only this symbol waits: the run asks again on every
+					// tick, and the others need it to protect them.
+					found, err = true, nil
+				} else if err != nil {
 					return nil, nil, nil, fmt.Errorf("%w: %s %s: %v", input.ErrOrderUnread, key.symbol, o.ClientOrderID, err)
 				}
 			}

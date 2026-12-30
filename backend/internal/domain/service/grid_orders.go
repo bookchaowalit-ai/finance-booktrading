@@ -431,7 +431,12 @@ func (s *BotServiceImpl) cancelStaleGridOrder(ctx context.Context, grid gridPara
 	}
 	order.cancelRequestedAt = now
 	s.noteCancel(grid.symbol, order)
-	_ = s.saveGrid(grid.symbol, book, order) // the stop that asks for this cancel must survive a crash
+	if s.saveGrid(grid.symbol, book, order) != nil {
+		// The stop that asks for this cancel must survive a crash: tried again
+		// on the next tick.
+		order.cancelRequestedAt = time.Time{}
+		return
+	}
 	err := ex.cancel(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if err != nil {
 		logger.Warn("Grid stale order cancel failed", "symbol", grid.symbol, "clientOrderId", order.clientOrderID, "error", err)

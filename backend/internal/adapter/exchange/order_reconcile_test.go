@@ -3,6 +3,7 @@ package exchange
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -376,6 +377,44 @@ func TestSelectedOnlyHoldsForSells(t *testing.T) {
 	_, err := snap.PlaceOrderWithClientIDOn(context.Background(), config.ExchangeBinance, "BTCUSDT", "SELL", 1, 1, "sig-r-1-"+accountTag("one", false))
 	if err == nil || !strings.Contains(err.Error(), "not the selected exchange") {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+// Binance TH gave the cancelled order another ID before the bot saw its number.
+func TestARenamedOrderIsFoundInTheHistory(t *testing.T) {
+	now := time.Now()
+	entry := func(id int, side, qty, name string, at time.Time) string {
+		return fmt.Sprintf(`{"orderId":%d,"clientOrderId":"%s","status":"CANCELED","side":"%s","origQty":"%s","executedQty":"0.4","time":%d}`, id, name, side, qty, at.UnixMilli())
+	}
+	mine := entry(5, "SELL", "1.00000000", "abc", now)
+	for name, tc := range map[string]struct {
+		list []string
+		want string
+	}{
+		"mine":         {[]string{entry(1, "BUY", "1", "x", now), entry(2, "SELL", "2", "x", now), entry(3, "SELL", "1", "grid-other", now), entry(4, "SELL", "1", "x", now.Add(-4*time.Minute)), mine}, "0.4"},
+		"none":         {[]string{entry(2, "SELL", "2", "x", now)}, "not found"},
+		"two could be": {[]string{mine, entry(6, "SELL", "1", "y", now)}, "unknown"},
+	} {
+		a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/allOrders") {
+				w.WriteHeader(http.StatusBadRequest)
+				w.Write([]byte(`{"code":-2013}`))
+				return
+			}
+			w.Write([]byte("[" + strings.Join(tc.list, ",") + "]"))
+		})
+		symbol := "REN" + strings.ReplaceAll(name, " ", "")
+		NoteSent(symbol, "sig-n-1", "SELL", 1)
+		order, err := a.FindOrder(context.Background(), symbol, "sig-n-1", now)
+		got := "unknown"
+		if err == nil {
+			got = order.ExecutedQty
+		} else if errors.Is(err, ErrOrderNotFound) {
+			got = "not found"
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %s (%v), want %s", name, got, err, tc.want)
+		}
 	}
 }
 

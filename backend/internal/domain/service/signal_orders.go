@@ -344,7 +344,10 @@ func (s *BotServiceImpl) cancelStaleSignalOrder(ctx context.Context, book *signa
 	}
 	order.cancelRequestedAt = now
 	s.noteCancel(symbol, order)
-	_ = s.saveAuto(symbol, order) // the stop that asks for this cancel must survive a crash
+	if s.saveAuto(symbol, order) != nil {
+		order.cancelRequestedAt = time.Time{} // see cancelStaleGridOrder
+		return
+	}
 	activity, level, msg := "ORDER_CANCELING", "info", "cancel requested"
 	if err := ex.cancel(ctx, order.provider, order.clientOrderID, order.submittedAt); err != nil {
 		activity, level, msg = "RECONCILING", "warning", fmt.Sprintf("cancel failed, will retry: %v", err)

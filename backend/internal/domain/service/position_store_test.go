@@ -460,3 +460,38 @@ func TestAutoDoesNotWaitForTheSubscription(t *testing.T) {
 		t.Fatal("the loop hangs with the subscription")
 	}
 }
+
+// The stop cannot be stored: a crash after its cancel would forget it.
+func TestNoCancelWithoutItsStopStored(t *testing.T) {
+	repo := &positionStoreRepo{saveErr: errors.New("down")}
+	svc := storeService(repo, newExitExchange())
+	book := newGridBook(testGrid)
+	book.exiting = model.ExitStopLoss
+	order := &gridPendingOrder{clientOrderID: "b", side: "BUY", quantity: 1, price: 100, executedQty: 0.4, submittedAt: time.Now(), cancelNow: true, provider: "binance"}
+	ex := newExitExchange()
+	svc.cancelStaleGridOrder(context.Background(), testGrid, book, order, ex)
+	if len(ex.cancels) != 0 {
+		t.Fatal("cancelled without storing the stop")
+	}
+	repo.saveErr = nil
+	svc.cancelStaleGridOrder(context.Background(), testGrid, book, order, ex)
+	if len(ex.cancels) != 1 {
+		t.Fatal("not cancelled at once when the stop is stored")
+	}
+}
+
+// One order that cannot be read holds back its own symbol only.
+func TestAutoProtectsTheOthersWhileOneOrderCannotBeRead(t *testing.T) {
+	ex := newExitExchange()
+	ex.lookupErr = exchange.ErrReconcileUnsupported
+	svc := storeService(&positionStoreRepo{}, ex)
+	order := &gridPendingOrder{clientOrderID: "x", side: "SELL", quantity: 1, executedQty: 0.3, cancelUnsure: true, provider: "binance_th"}
+	states := map[stateKey]storedState{
+		{model.BotModeAuto, "SOLTHB"}:  {Quantity: 1, Cost: 100, Pending: storeOrder(order)},
+		{model.BotModeAuto, "BTCUSDT"}: {Quantity: 1, Cost: 100},
+	}
+	mine, _, follow, err := svc.splitStates(context.Background(), states, model.BotModeAuto, "", nil)
+	if err != nil || len(mine) != 2 || mine["SOLTHB"].Pending == nil || !follow["x"] {
+		t.Fatalf("mine=%+v follow=%v err=%v", mine, follow, err)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -118,6 +119,40 @@ func dropOldOrderIDs(now time.Time) {
 		}
 		return true
 	})
+}
+
+// sentOrders is what was asked for with each client order ID, to know an order
+// again that lost it: symbol|client order ID -> sentOrder.
+var sentOrders sync.Map
+
+type sentOrder struct {
+	side     string
+	quantity float64
+	seen     time.Time
+}
+
+// NoteSent remembers an order that is about to be sent, or was by an earlier process.
+func NoteSent(symbol, clientOrderID, side string, quantity float64) {
+	sentOrders.Store(orderIDKey(symbol, clientOrderID), sentOrder{side, quantity, time.Now()})
+	sentOrders.Range(func(key, value any) bool {
+		if time.Since(value.(sentOrder).seen) > orderIDMaxAge {
+			sentOrders.Delete(key)
+		}
+		return true
+	})
+}
+
+// renamedWindow is how far the exchange's time of an order may be from ours.
+const renamedWindow = time.Minute
+
+// mayBe reports whether a cancelled order without a bot's name can be the one
+// that was sent at since: Binance TH gives a cancelled order another ID.
+func (sent sentOrder) mayBe(order *Order, since time.Time) bool {
+	if order.Status != "CANCELED" || order.Side != sent.side || strings.HasPrefix(order.ClientOrderID, "grid-") || strings.HasPrefix(order.ClientOrderID, "sig-") {
+		return false
+	}
+	quantity, err := strconv.ParseFloat(order.OrigQty, 64)
+	return err == nil && math.Abs(quantity-sent.quantity) <= sent.quantity*1e-6 && time.UnixMilli(order.Time).Sub(since).Abs() <= renamedWindow
 }
 
 func orderIDKey(symbol, clientOrderID string) string { return symbol + "|" + clientOrderID }
@@ -275,6 +310,8 @@ func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiK
 	if since.IsZero() {
 		return nil, ErrOrderNotFound
 	}
+	sent, _ := sentOrders.Load(orderIDKey(symbol, clientOrderID))
+	var renamed []Order
 	from := fmt.Sprintf("startTime=%d", since.Add(-5*time.Minute).UnixMilli())
 	for page := 0; page < historyPages; page++ {
 		req, err := signedGet(ctx, baseURL, path, apiKey, fmt.Sprintf("symbol=%s&%s&limit=%d", symbol, from, historyPage), sign)
@@ -300,10 +337,20 @@ func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiK
 				rememberOrderID(baseURL, symbol, clientOrderID, &orders[i])
 				return &orders[i], nil
 			}
+			if sent, ok := sent.(sentOrder); ok && sent.mayBe(&orders[i], since) {
+				renamed = append(renamed, orders[i])
+			}
 			last = max(last, orders[i].OrderID)
 		}
 		if len(orders) < historyPage {
-			return nil, ErrOrderNotFound
+			switch len(renamed) {
+			case 0:
+				return nil, ErrOrderNotFound
+			case 1:
+				rememberOrderID(baseURL, symbol, clientOrderID, &renamed[0])
+				return &renamed[0], nil
+			}
+			return nil, errors.New("several cancelled orders could be this one") // proves nothing
 		}
 		from = fmt.Sprintf("orderId=%d", last+1)
 	}
