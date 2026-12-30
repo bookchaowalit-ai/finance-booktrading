@@ -336,10 +336,10 @@ func (b *BinanceTHAdapter) GetOrderByClientID(ctx context.Context, symbol, clien
 }
 
 // FindOrder searches the order history, see findInHistory.
-func (b *BinanceTHAdapter) FindOrder(ctx context.Context, symbol, clientOrderID string, since time.Time) (*Order, error) {
+func (b *BinanceTHAdapter) FindOrder(ctx context.Context, symbol, clientOrderID string, since time.Time, renamedToo bool) (*Order, error) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return findInHistory(ctx, b.httpClient, b.baseURL, "/api/v1/allOrders", b.apiKey, symbol, clientOrderID, since, b.generateSignature)
+	return findInHistory(ctx, b.httpClient, b.baseURL, "/api/v1/allOrders", b.apiKey, symbol, clientOrderID, since, renamedToo, b.generateSignature)
 }
 
 // CancelOrderByClientID cancels an open order by the client order ID it was

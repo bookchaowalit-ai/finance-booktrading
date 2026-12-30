@@ -38,6 +38,10 @@ var (
 // Binance "Order does not exist." error code.
 const binanceCodeOrderNotFound = -2013
 
+// Binance "Order was canceled or expired with no executed qty over 90 days ago
+// and has been archived." error code.
+const binanceCodeOrderArchived = -2026
+
 // clientOrderIDPattern is Binance's accepted newClientOrderId format.
 var clientOrderIDPattern = regexp.MustCompile(`^[.A-Z:/a-z0-9_-]{1,36}$`)
 
@@ -284,6 +288,9 @@ func classifyLookupResponse(resp *http.Response, doErr error) (*Order, error) {
 		if json.Unmarshal(body, &apiErr) == nil && apiErr.Code == binanceCodeOrderNotFound {
 			return nil, ErrOrderNotFound
 		}
+		if apiErr.Code == binanceCodeOrderArchived {
+			return &Order{Status: "CANCELED", ExecutedQty: "0"}, nil
+		}
 		return nil, fmt.Errorf("order lookup returned HTTP %d: %s", resp.StatusCode, string(body))
 	}
 	var order Order
@@ -306,7 +313,9 @@ const (
 // findInHistory searches the account's orders of a symbol since shortly before
 // an order was sent. The lookup by client order ID found nothing; only when the
 // history lacks the order too, ErrOrderNotFound says that it never arrived.
-func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID string, since time.Time, sign func(string) string) (*Order, error) {
+// renamedToo also takes a cancelled order that looks like it: never with keys
+// other than the order's, which would make them look like those of its account.
+func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID string, since time.Time, renamedToo bool, sign func(string) string) (*Order, error) {
 	if since.IsZero() {
 		return nil, ErrOrderNotFound
 	}
@@ -337,7 +346,7 @@ func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiK
 				rememberOrderID(baseURL, symbol, clientOrderID, &orders[i])
 				return &orders[i], nil
 			}
-			if sent, ok := sent.(sentOrder); ok && sent.mayBe(&orders[i], since) {
+			if sent, ok := sent.(sentOrder); ok && renamedToo && sent.mayBe(&orders[i], since) {
 				renamed = append(renamed, orders[i])
 			}
 			last = max(last, orders[i].OrderID)

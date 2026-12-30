@@ -157,21 +157,40 @@ func TestAnExitInFlightAtTheRestartIsNotSentAgain(t *testing.T) {
 	}
 }
 
-// A cancelled order the exchange no longer finds is not taken for one that
-// never existed; what was known of its fill stays held.
-func TestAnUnfindableCancelledOrderKeepsItsKnownFill(t *testing.T) {
-	repo := &positionStoreRepo{}
+// The exchange had the sell and does not find it now: more of it may have filled
+// than was stored, so the stop must not sell the rest by that.
+func TestAnUnfindableKnownOrderIsNotGuessed(t *testing.T) {
 	ex := newExitExchange()
-	svc := storeService(repo, ex)
-	book := newGridBook(testGrid)
-	order := &gridPendingOrder{clientOrderID: "x", side: "BUY", price: 110, quantity: 1, executedQty: 0.4, submittedAt: time.Now().Add(-time.Hour), cancelUnsure: true, provider: "binance_th"}
-	if err := svc.saveGrid(testGrid.symbol, book, order); err != nil {
-		t.Fatal(err)
-	}
 	ex.status["x"] = gridOrderReport{state: gridOrderNotFound}
-	_, resumed := resumeGrid(t, repo, ex)
-	if resumed.pending != nil || resumed.position != 0.4 || resumed.provider != "binance_th" {
-		t.Fatalf("resumed %+v", resumed)
+	svc := storeService(&positionStoreRepo{}, ex)
+	order := &gridPendingOrder{clientOrderID: "x", side: "SELL", quantity: 1, executedQty: 0.4, cancelUnsure: true, provider: "binance"}
+	states := map[stateKey]storedState{{model.BotModeGrid, testGrid.symbol}: {Quantity: 1, Cost: 100, Exiting: model.ExitStopLoss, Pending: storeOrder(order)}}
+	if _, _, _, err := svc.splitStates(context.Background(), states, model.BotModeGrid, testGrid.symbol, nil); !errors.Is(err, input.ErrOrderUnread) {
+		t.Fatalf("err = %v", err)
+	}
+	// Nor in the run, however long it is missing.
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting, book.pending = 1, 100, "binance", model.ExitStopLoss, order
+	for i := 0; i < 5; i++ {
+		now = now.Add(gridUnknownGrace)
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	}
+	if len(ex.sells()) != 0 || book.pending != order {
+		t.Fatalf("sells=%v pending=%v", ex.sells(), book.pending)
+	}
+}
+
+// Coins bought on Bitkub before a restart are not sold with the keys of an
+// account that does not have the buy.
+func TestResumedBitkubCoinsNeedTheirAccount(t *testing.T) {
+	ex := newExitExchange()
+	ex.keys, ex.lookupErr = "newnew", exchange.ErrOtherKeys
+	svc := storeService(&positionStoreRepo{}, ex)
+	proof := storedState{ProofID: "sig-r-1-oldold", ProofKeys: "oldold"}.proof()
+	if svc.confirmAccount(context.Background(), "BTCTHB", "bitkub", &proof, ex) {
+		t.Fatal("another account was taken for the one that holds the coins")
 	}
 }
 
@@ -287,14 +306,6 @@ func TestStartWaitsWhileACancelledOrderCannotBeRead(t *testing.T) {
 	params := &input.BotStartParams{Symbol: testGrid.symbol, Quantity: 1, GridLevels: testGrid.gridLevels, LowerPrice: testGrid.lowerPrice, UpperPrice: testGrid.upperPrice, CheckedOrders: []string{"x"}}
 	if err := restarted.Start(context.Background(), params); !errors.Is(err, input.ErrOrderUnread) || len(repo.rows) != 1 {
 		t.Fatalf("start = %v rows=%v", err, repo.rows)
-	}
-}
-
-// A stop that had triggered on a partly filled buy is not forgotten with it.
-func TestATriggeredStopOutlivesItsLostBuy(t *testing.T) {
-	st := storedState{Pending: storeOrder(&gridPendingOrder{side: "BUY", quantity: 1, executedQty: 0.4, price: 100, stopReason: model.ExitStopLoss, peak: 110})}
-	if got := st.withoutPending(); got.Quantity != 0.4 || got.Exiting != model.ExitStopLoss || got.Peak != 110 {
-		t.Fatalf("got %+v", got)
 	}
 }
 

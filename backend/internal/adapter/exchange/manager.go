@@ -616,13 +616,13 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	case provider == config.ExchangeBinance && executor != nil:
 		order, err = executor.GetOrderByClientID(ctx, symbol, clientOrderID)
 		if errors.Is(err, ErrOrderNotFound) {
-			order, err = executor.FindOrder(ctx, symbol, clientOrderID, since)
+			order, err = executor.FindOrder(ctx, symbol, clientOrderID, since, !otherKeys)
 		}
 		fee = executor.buyFee
 	case provider == config.ExchangeBinanceTH && thAdapter != nil:
 		order, err = thAdapter.GetOrderByClientID(ctx, symbol, clientOrderID)
 		if errors.Is(err, ErrOrderNotFound) {
-			order, err = thAdapter.FindOrder(ctx, symbol, clientOrderID, since)
+			order, err = thAdapter.FindOrder(ctx, symbol, clientOrderID, since, !otherKeys)
 		}
 		fee = thAdapter.buyFee
 	default:

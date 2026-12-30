@@ -184,6 +184,7 @@ func TestAMissingOrderKeepsThePartItHadFilled(t *testing.T) {
 	ex.leaveNew = true
 	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
 	order := orders.pending["BTCUSDT"]
+	order.provider = "bitkub" // it forgets old orders; elsewhere the order is waited for
 	ex.status[order.clientOrderID] = gridOrderReport{state: gridOrderOpen, executedQty: 0.4}
 	svc.reconcileSignalOrder(ctx, orders, "BTCUSDT", order, ex)
 	ex.status[order.clientOrderID] = gridOrderReport{state: gridOrderNotFound}

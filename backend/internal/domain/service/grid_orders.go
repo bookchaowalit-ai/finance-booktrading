@@ -139,6 +139,9 @@ func (o *gridPendingOrder) note(report gridOrderReport) {
 	}
 }
 
+// seen reports whether the exchange is known to have had the order.
+func (o *gridPendingOrder) seen() bool { return !o.unknown || o.executedQty > 0 }
+
 // gone reports whether a lookup that finds nothing may be believed. An order
 // the exchange never confirmed was never placed once gridUnknownGrace has
 // passed. One it did confirm was there: it can leave the open orders before its
@@ -324,6 +327,7 @@ func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, b
 		return ""
 	}
 	symbol, side, quantity, currentPrice, clientOrderID := grid.symbol, order.side, order.quantity, order.price, order.clientOrderID
+	order.unknown = true // until the exchange answers
 	err := s.noteSubmission(ctx, symbol, order)
 	if err == nil {
 		if err = s.saveGrid(symbol, book, order); err != nil {
@@ -356,7 +360,6 @@ func (s *BotServiceImpl) submitGridOrder(ctx context.Context, grid gridParams, b
 	if orderErr != nil {
 		if exchange.IsOrderStateUnknown(orderErr) {
 			// The exchange may have accepted it: never re-send blindly.
-			order.unknown = true
 			book.pending = order
 			logger.Warn("Grid order outcome unknown; reconciling before any retry", "symbol", symbol, "side", side, "clientOrderId", clientOrderID, "error", orderErr)
 			s.broadcaster.BroadcastBotActivity(&model.BotActivity{

@@ -405,7 +405,10 @@ func TestARenamedOrderIsFoundInTheHistory(t *testing.T) {
 		})
 		symbol := "REN" + strings.ReplaceAll(name, " ", "")
 		NoteSent(symbol, "sig-n-1", "SELL", 1)
-		order, err := a.FindOrder(context.Background(), symbol, "sig-n-1", now)
+		if _, err := a.FindOrder(context.Background(), symbol, "sig-n-1", now, false); !errors.Is(err, ErrOrderNotFound) {
+			t.Errorf("%s: other keys took an order that only looks like it: %v", name, err)
+		}
+		order, err := a.FindOrder(context.Background(), symbol, "sig-n-1", now, true)
 		got := "unknown"
 		if err == nil {
 			got = order.ExecutedQty

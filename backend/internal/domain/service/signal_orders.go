@@ -174,6 +174,7 @@ func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrde
 		s.runningMu.Unlock()
 	}
 	side, quantity, currentPrice := order.side, order.quantity, order.price
+	order.unknown = true // until the exchange answers
 	err := s.noteSubmission(ctx, symbol, order)
 	if err == nil {
 		if err = s.saveAuto(symbol, order); err != nil {
@@ -205,7 +206,6 @@ func (s *BotServiceImpl) submitSignalOrder(ctx context.Context, book *signalOrde
 	}()
 	if orderErr != nil {
 		if exchange.IsOrderStateUnknown(orderErr) {
-			order.unknown = true
 			book.pending[symbol] = order
 			logger.Warn("Signal order outcome unknown; reconciling before any retry", "symbol", symbol, "side", side, "clientOrderId", order.clientOrderID, "error", orderErr)
 			s.broadcaster.BroadcastBotActivity(&model.BotActivity{

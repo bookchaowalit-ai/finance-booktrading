@@ -174,10 +174,11 @@ type buyProof struct {
 	clientOrderID string
 	submittedAt   time.Time
 	account       string
+	resumed       bool // from before a restart
 }
 
 func proofOf(order *gridPendingOrder) buyProof {
-	return buyProof{order.clientOrderID, order.submittedAt, exchange.OrderAccount(order.clientOrderID)}
+	return buyProof{clientOrderID: order.clientOrderID, submittedAt: order.submittedAt, account: exchange.OrderAccount(order.clientOrderID)}
 }
 
 // confirmAccount reports whether the keys ex uses are of the account that holds
@@ -185,7 +186,7 @@ func proofOf(order *gridPendingOrder) buyProof {
 // of another account would sell its coins, and those of the test network would
 // judge by its prices.
 func (s *BotServiceImpl) confirmAccount(ctx context.Context, symbol, provider string, proof *buyProof, ex gridExchange) bool {
-	if sameKeys(ex, provider, *proof) || noExitRules(provider) { // Bitkub finds no older buy
+	if sameKeys(ex, provider, *proof) || noExitRules(provider) && !proof.resumed { // Bitkub finds no older buy
 		return true
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
@@ -227,10 +228,17 @@ func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *g
 func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof) (gridOrderReport, error) {
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
-		return gridOrderReport{state: gridOrderNotFound}, nil
+		report, err = gridOrderReport{state: gridOrderNotFound}, nil
+	}
+	if err == nil && report.state == gridOrderNotFound && order.seen() && !noExitRules(order.provider) {
+		return report, errNotFoundNow
 	}
 	return report, err
 }
+
+// errNotFoundNow: how much of the order filled is not known, and a guess could
+// sell coins of the owner. It is asked again, and stays open until then.
+var errNotFoundNow = errors.New("the exchange had this order and does not find it now")
 
 // exitClosed reports whether the rest of a position is too small to sell. A
 // rest of exactly dust can be sold, so float noise must not write it off.

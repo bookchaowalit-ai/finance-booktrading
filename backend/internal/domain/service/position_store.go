@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -113,7 +112,7 @@ func stopLatch(reason string) string {
 // resume puts what an earlier run held into a new book.
 func (b *gridBook) resume(st storedState, gridLevels int) {
 	b.position, b.cost, b.fees, b.peak, b.provider = st.Quantity, st.Cost, st.Fees, st.Peak, st.Provider
-	b.proof, b.boughtAt, b.exiting = buyProof{st.ProofID, st.ProofAt, st.ProofKeys}, st.BoughtAt, st.Exiting
+	b.proof, b.boughtAt, b.exiting = st.proof(), st.BoughtAt, st.Exiting
 	b.stoppedBy = st.StoppedBy
 	for _, level := range st.Levels {
 		b.heldLevels[min(level, gridLevels-1)] = true
@@ -127,38 +126,13 @@ func (pos *positionInfo) state() storedState {
 		Exiting: pos.exiting, SafetyCount: pos.safetyCount, EntryTime: pos.entryTime.UTC()}
 }
 
-func (st storedState) position() *positionInfo {
-	return &positionInfo{entryPrice: st.Cost / st.Quantity, quantity: st.Quantity, fees: st.Fees, peakPrice: st.Peak, provider: st.Provider,
-		proof: buyProof{st.ProofID, st.ProofAt, st.ProofKeys}, boughtAt: st.BoughtAt, exiting: st.Exiting, safetyCount: st.SafetyCount, entryTime: st.EntryTime}
+func (st storedState) proof() buyProof {
+	return buyProof{st.ProofID, st.ProofAt, st.ProofKeys, true}
 }
 
-// withoutPending books what is known of the open order's fill and lets go of it.
-func (st storedState) withoutPending() storedState {
-	o := st.Pending.pending()
-	st.Pending = nil
-	switch {
-	case o == nil || o.executedQty <= 0:
-	case o.side == "BUY":
-		st.Quantity += o.executedQty
-		st.Cost += o.executedQty * o.fillPrice()
-		st.Fees += o.baseFee
-		st.Provider, st.BoughtAt = o.provider, o.submittedAt
-		proof := proofOf(o)
-		st.ProofID, st.ProofAt, st.ProofKeys = proof.clientOrderID, proof.submittedAt, proof.account
-		st.Peak = math.Max(st.Peak, o.peak)
-		if !slices.Contains(st.Levels, o.level) {
-			st.Levels = append(slices.Clone(st.Levels), o.level) // the grid holds it: not bought again
-		}
-		if st.Exiting == "" {
-			st.Exiting = o.stopReason // triggered while the buy was open
-		}
-	case o.executedQty+positionEpsilon >= st.Quantity:
-		return storedState{StoppedBy: stopLatch(st.Exiting)}
-	default:
-		st.Cost *= 1 - o.executedQty/st.Quantity
-		st.Quantity -= o.executedQty
-	}
-	return st
+func (st storedState) position() *positionInfo {
+	return &positionInfo{entryPrice: st.Cost / st.Quantity, quantity: st.Quantity, fees: st.Fees, peakPrice: st.Peak, provider: st.Provider,
+		proof: st.proof(), boughtAt: st.BoughtAt, exiting: st.Exiting, safetyCount: st.SafetyCount, entryTime: st.EntryTime}
 }
 
 type stateKey struct {
@@ -391,8 +365,8 @@ func (s *BotServiceImpl) unsureOrders(ctx context.Context, states map[stateKey]s
 // goes on with and what it would not look after. Auto goes on with every symbol.
 // follow holds the IDs of the open orders it goes on with. An order a cancel was
 // asked for is only one of them while the exchange still finds it: Binance TH
-// gives a cancelled order another ID. If not, it stays an order that the user
-// has to check, and what is known of its fill is booked.
+// gives a cancelled order another ID. If not, and the exchange never confirmed it,
+// it stays an order that the user has to check.
 func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]storedState, mode model.BotMode, symbol string, unsure map[string]bool) (mine map[string]storedState, others []stateKey, follow map[string]bool, err error) {
 	mine, follow = map[string]storedState{}, map[string]bool{}
 	for key, st := range states {
@@ -416,7 +390,7 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 			if found {
 				follow[o.ClientOrderID] = true
 			} else {
-				st = st.withoutPending()
+				st.Pending = nil
 			}
 		}
 		if !st.empty() {
@@ -428,21 +402,25 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 }
 
 // findable reports whether the exchange has the order. An error means that this
-// cannot be told now, also because the keys are not the order's: what it filled
-// is then not known, and a guess could sell coins twice. The user puts the keys
-// back, or stops the bot to let go of the coins.
+// cannot be told now, also because the keys are not the order's, or because the
+// exchange had it and does not find it: what it filled is then not known, and a
+// guess could sell coins twice. The user puts the keys back, or stops the bot to
+// let go of the coins.
 func (s *BotServiceImpl) findable(ctx context.Context, symbol string, st storedState) (bool, error) {
-	o := st.Pending
+	o := st.Pending.pending()
 	ctx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
 	defer cancel()
 	ex := s.lookupFor(symbol)
-	report, err := ex.lookup(ctx, o.Provider, o.ClientOrderID, o.SubmittedAt)
-	if noExitRules(o.Provider) && errors.Is(err, exchange.ErrReconcileUnsupported) {
-		return false, nil // nothing is sold there by a rule
+	report, err := ex.lookup(ctx, o.provider, o.clientOrderID, o.submittedAt)
+	if noExitRules(o.provider) && (err == nil && o.seen() || errors.Is(err, exchange.ErrReconcileUnsupported)) {
+		return true, nil // Bitkub forgets old orders: the run gives it its time
 	}
-	proof := buyProof{st.ProofID, st.ProofAt, st.ProofKeys}
-	if errors.Is(err, exchange.ErrOtherKeys) && proof.clientOrderID != "" && s.confirmAccount(ctx, symbol, o.Provider, &proof, ex) {
-		return false, nil // new keys of the same account: they would find it
+	proof := st.proof()
+	if errors.Is(err, exchange.ErrOtherKeys) && proof.clientOrderID != "" && s.confirmAccount(ctx, symbol, o.provider, &proof, ex) {
+		report, err = gridOrderReport{state: gridOrderNotFound}, nil // new keys of the same account: they would find it
+	}
+	if err == nil && report.state == gridOrderNotFound && o.seen() {
+		err = errNotFoundNow
 	}
 	return err == nil && report.state != gridOrderNotFound, err
 }
