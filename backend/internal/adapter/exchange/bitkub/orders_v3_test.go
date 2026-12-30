@@ -136,7 +136,7 @@ func TestPlaceOrderV3SendsDocumentedBody(t *testing.T) {
 	if _, err := c.PlaceOrderV3(context.Background(), "btc_thb", "sell", 0.001, 0, "grid-a-2"); err != nil {
 		t.Fatal(err)
 	}
-	if f.paths[1] != "POST /api/v3/market/place-ask" || f.placed[1]["typ"] != "market" {
+	if f.paths[2] != "POST /api/v3/market/place-ask" || f.placed[1]["typ"] != "market" {
 		t.Fatalf("sell placed %v at %v", f.placed[1], f.paths)
 	}
 }

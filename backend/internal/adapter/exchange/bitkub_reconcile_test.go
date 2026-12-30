@@ -156,3 +156,57 @@ func TestBitkubAcceptedOrderIsReadByItsID(t *testing.T) {
 		t.Fatalf("cancel of a final order = %v, sent %d", err, cancels)
 	}
 }
+
+// A sell whose answer was lost and that is in neither list may still have gone
+// through: the coins it took say so. Only an untouched balance proves it absent.
+func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
+	free, balanceDown := "2", false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v3/market/place-ask":
+			w.WriteHeader(http.StatusBadGateway)
+		case strings.Contains(r.URL.Path, "balances"):
+			if balanceDown {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			w.Write([]byte(`{"code":"0","data":[{"symbol":"BTC","available":"` + free + `"}]}`))
+		default:
+			w.Write([]byte(`{"error":0,"result":[]}`))
+		}
+	}))
+	defer srv.Close()
+	c := bitkub.NewClient("k", "s", false)
+	c.BaseURL = srv.URL
+	m := &ExchangeManager{currentProvider: config.ExchangeBitkub, bitkubClient: c}
+	ctx, since := context.Background(), time.Now()
+	sell := func(id string) {
+		if _, err := m.PlaceOrderWithClientID(ctx, "THB_BTC", "SELL", 1, 0, id); !IsOrderStateUnknown(err) {
+			t.Fatalf("place = %v", err)
+		}
+	}
+	absent := func(id string) bool {
+		_, err := m.LookupOrderByClientIDSince(ctx, "THB_BTC", id, since)
+		if err == nil {
+			t.Fatal("found an order that is in neither list")
+		}
+		return errors.Is(err, ErrOrderNotFound)
+	}
+	sell("grid-lost-1")
+	if !absent("grid-lost-1") {
+		t.Fatal("the coins are all there: the order never arrived")
+	}
+	free = "1"
+	if absent("grid-lost-1") {
+		t.Fatal("the coins are gone: it must stay pending")
+	}
+	balanceDown = true
+	if absent("grid-lost-1") {
+		t.Fatal("no balance, no proof")
+	}
+	sell("grid-lost-2") // the balance before it is not known either
+	balanceDown = false
+	if absent("grid-lost-2") {
+		t.Fatal("nothing to compare with, no proof")
+	}
+}

@@ -382,3 +382,17 @@ func TestARefusedFirstOrderDoesNotTieTheBotToItsKeys(t *testing.T) {
 		t.Fatal("an order that may exist must pin the keys")
 	}
 }
+
+func TestSizingAnExitNeedsTheKeysOfTheBot(t *testing.T) {
+	m := &ExchangeManager{
+		apiKeys: map[string]*config.ExchangeAPIKey{"bitkub": {APIKey: "new"}},
+		botKeys: map[config.ExchangeProvider]botKey{config.ExchangeBitkub: {apiKey: "old"}},
+	}
+	if _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBitkub, "THB_BTC", 1, true); !errors.Is(err, errBotKeysChanged) {
+		t.Fatalf("err = %v", err)
+	}
+	m.ForgetBotKeys() // a new run
+	if _, err := m.botKeyState(config.ExchangeBitkub); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -3,6 +3,7 @@ package exchange
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -37,6 +38,26 @@ type sellRules struct {
 // be a multiple of the lot step. When the free balance cannot be read, all of
 // quantity counts as free.
 func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest float64, err error) {
+	// The rules of another network must not decide that the rest is dust.
+	before, err := m.botKeyState(provider)
+	if err != nil {
+		return 0, 0, err
+	}
+	sellable, smallest, err = m.sellableQuantity(ctx, provider, symbol, quantity, market)
+	if err != nil {
+		return 0, 0, err
+	}
+	after, err := m.botKeyState(provider)
+	if err != nil {
+		return 0, 0, err
+	}
+	if after != before {
+		return 0, 0, errors.New("the exchange keys changed while the exit was sized")
+	}
+	return sellable, smallest, nil
+}
+
+func (m *ExchangeManager) sellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest float64, err error) {
 	m.mu.RLock()
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter

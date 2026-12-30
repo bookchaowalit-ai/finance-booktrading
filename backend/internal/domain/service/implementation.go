@@ -530,6 +530,14 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 		return fmt.Errorf("failed to record traded symbol: %w", err)
 	}
 
+	// The positions of the run before are forgotten below, so new keys may be
+	// used, unless an order of it could still be out there.
+	if s.exchangeManager != nil {
+		if left, err := s.unresolvedOrderList(ctx); err == nil && len(left) == 0 {
+			s.exchangeManager.ForgetBotKeys()
+		}
+	}
+
 	runCtx, cancel := context.WithCancel(context.Background())
 	s.ctx, s.cancel = runCtx, cancel
 	s.isRunning = true

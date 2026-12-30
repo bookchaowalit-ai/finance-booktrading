@@ -125,13 +125,13 @@ type botKey struct {
 
 // errBotKeysChanged is never an unknown outcome and never "not found": nothing
 // was sent, and an open order stays open.
-var errBotKeysChanged = errors.New("the exchange keys changed while the bot was in use: it does nothing on this exchange until the keys it started with are saved again or the server is restarted; watch its open position by hand")
+var errBotKeysChanged = errors.New("the exchange keys changed while the bot was in use: it does nothing on this exchange until the keys it started with are saved again or the bot is stopped and started; watch its open position by hand")
 
 // checkBotKeys refuses bot orders, lookups and cancels on a provider whose keys
 // were replaced since the bot's first order there. New keys can be for testnet
 // instead of live, or for another account, and an exit would then sell coins
-// the bot never bought. Saving the first keys again, or a restart, which also
-// forgets the positions, clears it.
+// the bot never bought. Saving the first keys again clears it, and so does a
+// new run or a restart, which also forget the positions.
 // pin fixes the keys. The caller holds mu, for writing when pin is set.
 func (m *ExchangeManager) checkBotKeys(provider config.ExchangeProvider, pin bool) error {
 	key, ok := m.apiKeys[string(provider)]
@@ -172,6 +172,14 @@ func (m *ExchangeManager) GetBotTicker(ctx context.Context, provider config.Exch
 		return nil, errors.New("the exchange keys changed while the price was read")
 	}
 	return ticker, nil
+}
+
+// ForgetBotKeys lets the bot use the keys that are saved now. For a new run,
+// when nothing of the runs before it is left to look after.
+func (m *ExchangeManager) ForgetBotKeys() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.botKeys = nil
 }
 
 func (m *ExchangeManager) botKeyState(provider config.ExchangeProvider) (changes int, err error) {
