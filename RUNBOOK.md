@@ -41,7 +41,11 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    for `POLY_DRY_RUN`) between them, never after the safe one.
    The first line stops the grid, DCA and trend bots, the second stops orders sent
    from strategy signals through the backend.
-   Do not use `./deploy.sh production`: it starts without the safe override.
+   Do not use `./deploy.sh production`, nor the GitHub workflow with
+   `deploy_production=true` that Gate 4 of the checklist names: both recreate the
+   containers with no emergency stop, no backup and no safe override, and the
+   workflow then deletes unused images and volumes (`docker system prune -af
+   --volumes`). Deploy by hand as in §Start.
 3. **Safety mode stops new orders, not cancels.** `strategy` still reads the open
    orders of its symbols and cancels those older than 4 hours or too far from the
    price, also ones placed by hand, before or after a restart. An order you want to keep on those symbols
@@ -148,6 +152,7 @@ curl -s http://127.0.0.1:8080/api/health     # backend, expect 200
 # strategy answers 200 even without Redis: require both fields below
 curl -s http://127.0.0.1:8001/api/health     # expect "status":"healthy","redis_connected":true
 docker compose exec postgres pg_isready
+# REDIS_PASSWORD must be set in this shell (from the secrets store); without it: NOAUTH
 REDISCLI_AUTH="$REDIS_PASSWORD" docker compose exec -e REDISCLI_AUTH redis redis-cli ping   # expect PONG
 ```
 
@@ -368,7 +373,7 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    set -o pipefail -o noclobber
    V=$(cat db_<before-deploy>.timescaledb)   # the version the backup was made with
    gunzip -c db_<before-deploy>.sql.gz > restore_<before-deploy>.sql && echo "backup file ok" \
-   && docker exec bookfinance-postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check' \
+   && docker exec bookfinance-postgres sh -c 'createdb -T template0 -U "$POSTGRES_USER" restore_check' \
    && docker exec -e V="$V" bookfinance-postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -c "CREATE EXTENSION timescaledb VERSION '"'\$V'"';" -c "SELECT timescaledb_pre_restore();"' \
    && docker exec -i bookfinance-postgres \
      sh -c 'psql -1 -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" restore_check -f -' \
@@ -381,6 +386,8 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    runs before the restore and `timescaledb_post_restore()` after it, in the
    restore database (https://www.tigerdata.com/docs/deploy/self-hosted/backup-and-restore/logical-backup).
    Delete `restore_<before-deploy>.sql` afterwards (the `.gz` stays).
+   `-T template0` matters: the image puts TimescaleDB in the default template, and
+   `CREATE EXTENSION` would then fail.
    `createdb` must succeed: it fails if `restore_check` is left from an
    earlier try, and then nothing is restored. `restore_check` is only ever
    this temporary copy; drop the leftover inside the same container and run
