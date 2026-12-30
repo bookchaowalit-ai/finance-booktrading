@@ -56,7 +56,8 @@ what the next container will get from the compose files and `.env`:
 
 ```bash
 if C=$(docker compose -f <compose-file> config strategy); then
-  if echo "$C" | grep -Eiq '^ +BINANCE_TH_USE_TESTNET: *"? *false *"?$'; then
+  # Safe only when the flag is absent or exactly true; any other spelling counts as real money.
+  if echo "$C" | grep 'BINANCE_TH_USE_TESTNET:' | grep -Evq '^ +BINANCE_TH_USE_TESTNET: "?true"?$'; then
     echo "NEXT START: MAINNET, REAL MONEY"
   else
     echo "next start: safety mode"
@@ -172,8 +173,11 @@ container. Stopping a container does not cancel open orders.
    no command to list or cancel orders. Use the app or website of every
    exchange that has a key configured, not Binance TH alone: the Go bot can
    trade another exchange and symbols outside `REAL_SYMBOLS`. List the open
-   orders and fills of **all** symbols, cancel each open one the bots placed,
-   and record what you saw in `docs/EVIDENCE_LOG.md`. Do not restart real grid
+   orders and fills of **all** symbols, cancel each open one the bots placed.
+   An order sent just before the stop can still arrive: list them again after
+   2 and after 10 minutes, and go on only when both show no bot order. Check
+   every row of `bot_unresolved_orders` on the exchange as well. Record what
+   you saw in `docs/EVIDENCE_LOG.md`. Do not restart real grid
    until this is done.
 
 There is no Redis switch for a stop (`poly_paper:kill_override` is not read by
@@ -246,7 +250,8 @@ BEFORE=$($R LASTSAVE); $R BGSAVE
 for i in $(seq 1 120); do [ "$($R LASTSAVE)" != "$BEFORE" ] && break; sleep 1; done
 if [ "$($R LASTSAVE)" != "$BEFORE" ] \
    && $R INFO persistence | grep -q 'rdb_last_bgsave_status:ok'; then
-  docker cp bookfinance-redis:/data/dump.rdb redis_$D.rdb && echo "redis backup ok"
+  docker cp bookfinance-redis:/data/dump.rdb redis_$D.rdb \
+    && chmod 600 redis_$D.rdb && echo "redis backup ok"   # holds session tokens
 else
   echo "redis backup FAILED (no new snapshot in 120 s or save error)"
 fi
@@ -370,7 +375,9 @@ All commands here are for production (`-f docker-compose.prod.yml`).
 5. Right after the restart, run the §Configure check with
    `-f docker-compose.prod.yml -f <override-file>`. After a rollback only an
    explicit `true` is safe; "unset" is not. Then kill real grid again
-   and confirm `contained: true`. The real-grid on/off switch lives in memory and a new
+   and confirm `contained: true`. A release from before `0df5ec4` answers only
+   `status: killed`; that is not a confirmation, so do §Emergency stop steps 2
+   and 4 as well. The real-grid on/off switch lives in memory and a new
    `strategy` container starts with it on.
 6. Run the health checks and `monitor.py` above with
    `-f docker-compose.prod.yml -f <override-file>`; record the rollback in `docs/EVIDENCE_LOG.md`.
