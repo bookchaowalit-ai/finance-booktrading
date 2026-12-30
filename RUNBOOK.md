@@ -124,7 +124,8 @@ $PC exec strategy env | grep '^POLY_'
 docker compose up -d --build
 docker compose ps            # all services "running"; backend/strategy "healthy"
 
-# production host: §Emergency stop first, then §Backup, then
+# production host: §Emergency stop first, then §Backup, then the lines below.
+# On a new host with no containers yet there is nothing to stop or back up.
 git pull --ff-only origin main \
   && $PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
   && $PC up -d --build || echo "STOPPED: pull failed, flag not true, or start failed"
@@ -184,45 +185,32 @@ stops at 200 and starts again with the process).
 
 ## Emergency stop
 
-Kill **before** stopping any container. Stopping a container does not cancel
-open orders.
+The same three steps every time, whatever the answers say. Kill first: stopping a
+container does not cancel open orders.
 
-1. `POST /strategy-api/api/real-grid/kill` (admin). The kill endpoint lives in
-   `strategy`; it also stops the Go grid loop and cancels open orders.
-   Read the response. With `contained: true`, go to step 3. With anything
-   else do step 2 **at once**: the Go loop may still be placing orders. Only
-   then read `failed` / `uncertain` and follow `strategy/RUNBOOK.md` §Real grid
-   kill (retry after 60 s, check the exchange by hand).
-2. If strategy does not answer (container down, or the proxy times out), or
-   answers without `contained: true` (for example `go_bot_stopped: false`):
-   stop the Go loop on the backend. This does not cancel orders. First note
-   the exchange and symbol it traded (`/api/bot/status`), then stop it:
+1. Send the kill **once** and keep the answer. It stops both grid loops and
+   cancels the open orders it can see:
    ```bash
-   curl -s -m 10 http://127.0.0.1:8080/api/bot/status -H "Authorization: Bearer $AUTH_TOKEN"; echo
-   curl -s -m 10 -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8080/api/bot/stop -H "Authorization: Bearer $AUTH_TOKEN"
+   curl -s -m 30 -X POST http://127.0.0.1:8080/strategy-api/api/real-grid/kill -H "Authorization: Bearer $AUTH_TOKEN"; echo
    ```
-   Each call gives up after 10 seconds; send the stop even when the status
-   does not come. Only `200` (loop stopped) or `409` (no loop running) counts as stopped.
-   After any other answer the loop may still place orders: stop the container
-   (`docker compose stop backend`, on production `$PC stop backend`) before
-   step 4.
-3. Then stop the strategy service:
+2. **At once**, also when step 1 gave no answer or an error, stop both services
+   that can place orders. The kill does not stop signal orders, so do not wait
+   and do not retry it first:
    ```bash
-   docker compose stop strategy     # local
-   $PC stop strategy                # production
+   docker compose stop strategy backend                    # local
+   docker stop bookfinance-strategy bookfinance-backend    # production
+   docker ps --format '{{.Names}}'                         # neither may be listed
    ```
-4. Always look at the exchanges yourself, also after `contained: true`: the kill
-   sees only the account of the keys it has now, not one whose keys were replaced.
-   The repo has no command to list or cancel orders. Use the app or website of every
-   exchange that has a key configured, or had one since the last start of the
-   bots (a removed key leaves its orders open), not Binance TH alone: the Go bot can
-   trade another exchange and symbols outside `REAL_SYMBOLS`. List the open
-   orders and fills of **all** symbols, cancel each open one the bots placed.
-   An order sent just before the stop can still arrive: list them again after
-   2 and after 10 minutes, and go on only when both show no bot order. Check
-   every row of `bot_unresolved_orders` on the exchange as well. Record what
-   you saw in `docs/EVIDENCE_LOG.md`. Do not restart real grid
-   until this is done.
+3. Look at the exchanges yourself, also when step 1 said `contained: true`: the
+   kill sees only the keys it has now. The repo has no command to list or cancel
+   orders, so use the app or website of **every account whose key was ever used
+   here**, on every exchange, also keys that were replaced or removed long ago.
+   List the open orders and fills of **all** symbols and cancel each open one the
+   bots placed. An order sent just before the stop can still arrive: list them
+   again after 2 and after 10 minutes, and go on only when both show no bot
+   order. Check every row of `bot_unresolved_orders` on the exchange as well.
+   Record what you saw in `docs/EVIDENCE_LOG.md`. Start nothing before this is
+   done.
 
 There is no Redis switch for a stop (`poly_paper:kill_override` is not read by
 any code).
@@ -315,8 +303,7 @@ proves nothing. Go back to the checkout afterwards.
 
 All commands here are for production (`-f docker-compose.prod.yml`).
 
-1. Safety first: do all of §Emergency stop, step 4 (looking at the exchanges
-   yourself) also after `contained: true`: both loops stopped, no open bot order
+1. Safety first: do all three steps of §Emergency stop: both services stopped, no open bot order
    left on any exchange, and that written in `docs/EVIDENCE_LOG.md`. Leave the paper kill switch active.
    Older code reads an unset `BINANCE_TH_USE_TESTNET` as mainnet
    (before commit `0df5ec4` the default was `false`, see
@@ -437,7 +424,7 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    ```
    It must print exactly `true`. Anything else, or nothing: do all of §Emergency
    stop again. An answer to the kill without the field `contained` (older releases
-   answer only `status: killed`) confirms nothing: do its steps 2 to 4.
+   answer only `status: killed`) confirms nothing: do its steps 2 and 3 all the same.
 6. Run the health checks and `monitor.py` above with `$PC`; record the rollback in
    `docs/EVIDENCE_LOG.md`.
 
