@@ -1378,3 +1378,36 @@ async def test_a_stop_never_takes_the_price_of_a_tracked_sell(monkeypatch):
 
     prices = [c.args[3] for c in bot._place_grid_order.call_args_list]
     assert prices and 50.0 not in prices
+
+
+@pytest.mark.asyncio
+async def test_kill_after_a_restart_reads_tracked_orders_that_left_the_book(monkeypatch):
+    """The unread mark is only in memory: the tracked order alone must do."""
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"})
+    final = {11: None}
+    bot, _, _ = _bot(monkeypatch, state, final_executed=final)
+    assert (await bot.kill())["contained"] is False
+
+    final[11] = 1.0
+    await bot.kill()
+    assert state.lot_qty[90.0] == pytest.approx(1.0) and not state.active_buys
+
+
+@pytest.mark.asyncio
+async def test_a_stop_waits_when_every_lower_price_is_taken(monkeypatch):
+    state = _lots(p100=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._place_grid_order = AsyncMock(return_value=True)
+    await bot._check_stop_loss(cfg, state, 1.0)
+    price = bot._place_grid_order.call_args.args[3]
+    state.stop_loss_triggered.clear()
+    state.stop_loss_orders.clear()
+    bot._place_grid_order.reset_mock()
+
+    class Full(dict):
+        def __contains__(self, _):
+            return True
+
+    state.active_sells = Full({price: "12"})
+    await bot._check_stop_loss(cfg, state, 1.0)
+    bot._place_grid_order.assert_not_called()

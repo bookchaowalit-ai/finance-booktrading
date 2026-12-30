@@ -1323,18 +1323,6 @@ class RealGridBot:
                 live_rechecked = []
                 # Cancels from an earlier kill whose execution was unknown:
                 # they are off the book now, so only this re-check finds them.
-                # So are orders a sync found gone and could not read.
-                for state in self.states.values():
-                    self._pending_buys(state)
-                    self._pending_sells(state)
-                    unread_buys = self._unread_buys.get(state.symbol, {})
-                    for price, oid in state.active_buys.items():
-                        if oid in unread_buys:
-                            self._unresolved_cancels.setdefault((state.symbol, oid), ("BUY", price, None))
-                    for oid, (price, _) in self._unread_sells.get(state.symbol, {}).items():
-                        self._unresolved_cancels.setdefault(
-                            (state.symbol, oid), ("SELL", price, self._stop_lot_for(state, price))
-                        )
                 for (symbol, order_id) in list(self._unresolved_cancels):
                     # Claim it: a sync running outside the tick lock (restart)
                     # may have booked and removed it meanwhile.
@@ -1410,6 +1398,25 @@ class RealGridBot:
                         if executed is not None:
                             side, price = await self._resolve_side(client, symbol, str(order_id), side, price, executed)
                             executions.append((symbol, str(order_id), side, executed, price, None))
+
+                    # Orders the bot tracks that the exchange no longer lists
+                    # (filled or cancelled; a sync may not have read them, or
+                    # a restart lost that it could not): read each one, or the
+                    # drain would call the symbol contained without them.
+                    state = self.states.get(symbol)
+                    if state is None:
+                        continue
+                    seen = {str(order.get("orderId")) for order in orders}
+                    seen |= {e[1] for e in executions if e[0] == symbol}
+                    seen |= {oid for sym, oid in self._unresolved_cancels if sym == symbol}
+                    tracked = [("BUY", p, o) for p, o in state.active_buys.items()]
+                    tracked += [("SELL", p, o) for p, o in state.active_sells.items()]
+                    for side, price, order_id in tracked:
+                        if order_id in seen:
+                            continue
+                        executed = await self._kill_cancel_execution(client, result, symbol, order_id, side, price)
+                        if executed is not None:
+                            executions.append((symbol, order_id, side, executed, price, None))
 
                 def is_buy(item):
                     symbol, order_id, side = item[:3]
@@ -2964,6 +2971,9 @@ class RealGridBot:
                 while sell_price in state.active_sells and ticks > 1:
                     ticks -= 1
                     sell_price = float(f"{ticks * tick:.10g}")
+                if sell_price in state.active_sells:
+                    logger.warning("[RealGrid %s] STOP-LOSS for buy@%s waits: no free price", cfg.symbol, buy_price)
+                    continue
 
                 logger.warning(
                     "[RealGrid %s] STOP-LOSS triggered: bought@%s, now@%s (drop=%.1f%%, threshold=%.1f%%)",
