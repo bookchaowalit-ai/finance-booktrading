@@ -28,9 +28,9 @@ type ExchangeManager struct {
 	apiKeys          map[string]*config.ExchangeAPIKey
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
-	// botKeys is the API key per provider with which the bot placed its first
+	// botKeys is the API key and network per provider with which the bot placed its first
 	// order there. Guarded by mu.
-	botKeys map[config.ExchangeProvider]string
+	botKeys map[config.ExchangeProvider]botKey
 }
 
 // Balance represents exchange balance
@@ -116,6 +116,11 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	return manager
 }
 
+type botKey struct {
+	apiKey  string
+	testnet bool
+}
+
 // errBotKeysChanged is never an unknown outcome and never "not found": nothing
 // was sent, and an open order stays open.
 var errBotKeysChanged = errors.New("the exchange keys changed while the bot was in use: it does nothing on this exchange until the server is restarted; check its open position by hand")
@@ -130,15 +135,16 @@ func (m *ExchangeManager) checkBotKeys(provider config.ExchangeProvider, pin boo
 	if !ok || key == nil {
 		return nil // no client either
 	}
+	now := botKey{key.APIKey, key.UseTestnet}
 	used, pinned := m.botKeys[provider]
-	if pinned && used != key.APIKey {
+	if pinned && used != now {
 		return errBotKeysChanged
 	}
 	if pin && !pinned {
 		if m.botKeys == nil {
-			m.botKeys = map[config.ExchangeProvider]string{}
+			m.botKeys = map[config.ExchangeProvider]botKey{}
 		}
-		m.botKeys[provider] = key.APIKey
+		m.botKeys[provider] = now
 	}
 	return nil
 }

@@ -298,6 +298,10 @@ func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
 	if err := place("grid-net-4"); !errors.Is(err, errBotKeysChanged) {
 		t.Fatalf("another account of the same network: %v", err)
 	}
+	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: false}
+	if m.CheckBotKeys(config.ExchangeBinance) == nil {
+		t.Fatal("the same key on the other network must be refused")
+	}
 	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: true}
 	if err := place("grid-net-3"); err != nil {
 		t.Fatalf("the first keys, saved again, must work: %v", err)
