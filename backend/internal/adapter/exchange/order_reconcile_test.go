@@ -255,9 +255,9 @@ func TestPartialFillIsFoundAfterACancel(t *testing.T) {
 	}
 }
 
-// New keys for the other network must not carry a testnet position to the
-// live account: no order, lookup or cancel until a restart.
-func TestBotOrdersStayOnTheNetworkTheyStartedOn(t *testing.T) {
+// New keys, for live instead of testnet or for another account, must not carry
+// a position along: no order, lookup, cancel or price until a restart.
+func TestBotStaysOnTheKeysItStartedWith(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -279,7 +279,7 @@ func TestBotOrdersStayOnTheNetworkTheyStartedOn(t *testing.T) {
 	}
 	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "live", UseTestnet: false}
 	before := calls
-	if err := place("grid-net-2"); !errors.Is(err, errOtherNetwork) || IsOrderStateUnknown(err) {
+	if err := place("grid-net-2"); !errors.Is(err, errBotKeysChanged) || IsOrderStateUnknown(err) {
 		t.Fatalf("place = %v", err)
 	}
 	if _, err := m.LookupOrderByClientID(ctx, "BTCUSDT", "grid-net-1"); err == nil || errors.Is(err, ErrOrderNotFound) {
@@ -291,8 +291,15 @@ func TestBotOrdersStayOnTheNetworkTheyStartedOn(t *testing.T) {
 	if calls != before {
 		t.Fatal("the live account was contacted")
 	}
+	if m.CheckBotKeys(config.ExchangeBinance) == nil {
+		t.Fatal("a price of other keys must not be used")
+	}
 	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k2", UseTestnet: true}
+	if err := place("grid-net-4"); !errors.Is(err, errBotKeysChanged) {
+		t.Fatalf("another account of the same network: %v", err)
+	}
+	m.apiKeys["binance"] = &config.ExchangeAPIKey{APIKey: "k", UseTestnet: true}
 	if err := place("grid-net-3"); err != nil {
-		t.Fatalf("new keys of the same network must work: %v", err)
+		t.Fatalf("the first keys, saved again, must work: %v", err)
 	}
 }

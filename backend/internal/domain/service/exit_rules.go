@@ -189,6 +189,9 @@ func fetchPriceOn(ctx context.Context, manager *exchange.ExchangeManager, client
 	if manager == nil || provider == "" {
 		return fetchPrice(ctx, manager, client, symbol)
 	}
+	if err := manager.CheckBotKeys(config.ExchangeProvider(provider)); err != nil {
+		return 0, err
+	}
 	ticker, err := manager.GetTickerOn(ctx, config.ExchangeProvider(provider), symbol)
 	if err != nil {
 		return 0, err

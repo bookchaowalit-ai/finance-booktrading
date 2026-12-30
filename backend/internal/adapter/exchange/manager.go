@@ -2,6 +2,7 @@ package exchange
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -27,9 +28,9 @@ type ExchangeManager struct {
 	apiKeys          map[string]*config.ExchangeAPIKey
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
-	// networks is testnet (true) or live per provider, fixed by the first
-	// order the bot places there. Guarded by mu.
-	networks map[config.ExchangeProvider]bool
+	// botKeys is the API key per provider with which the bot placed its first
+	// order there. Guarded by mu.
+	botKeys map[config.ExchangeProvider]string
 }
 
 // Balance represents exchange balance
@@ -115,27 +116,39 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	return manager
 }
 
-// checkNetwork refuses bot orders, lookups and cancels on a provider whose
-// keys moved between testnet and live since the bot's first order there: a
-// testnet position must never be sold on the live account. A restart, which
-// also forgets the positions, clears it. pin fixes the network. The caller
-// holds mu, for writing when pin is set.
-func (m *ExchangeManager) checkNetwork(provider config.ExchangeProvider, pin bool) error {
+// errBotKeysChanged is never an unknown outcome and never "not found": nothing
+// was sent, and an open order stays open.
+var errBotKeysChanged = errors.New("the exchange keys changed while the bot was in use: it does nothing on this exchange until the server is restarted; check its open position by hand")
+
+// checkBotKeys refuses bot orders, lookups and cancels on a provider whose keys
+// were replaced since the bot's first order there. New keys can be for testnet
+// instead of live, or for another account, and an exit would then sell coins
+// the bot never bought. A restart, which also forgets the positions, clears it.
+// pin fixes the keys. The caller holds mu, for writing when pin is set.
+func (m *ExchangeManager) checkBotKeys(provider config.ExchangeProvider, pin bool) error {
 	key, ok := m.apiKeys[string(provider)]
 	if !ok || key == nil {
 		return nil // no client either
 	}
-	testnet, pinned := m.networks[provider]
-	if pinned && testnet != key.UseTestnet {
-		return errOtherNetwork
+	used, pinned := m.botKeys[provider]
+	if pinned && used != key.APIKey {
+		return errBotKeysChanged
 	}
 	if pin && !pinned {
-		if m.networks == nil {
-			m.networks = map[config.ExchangeProvider]bool{}
+		if m.botKeys == nil {
+			m.botKeys = map[config.ExchangeProvider]string{}
 		}
-		m.networks[provider] = key.UseTestnet
+		m.botKeys[provider] = key.APIKey
 	}
 	return nil
+}
+
+// CheckBotKeys reports whether the bot may act on provider: a price from other
+// keys (testnet) must not trigger an exit either.
+func (m *ExchangeManager) CheckBotKeys(provider config.ExchangeProvider) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.checkBotKeys(provider, false)
 }
 
 // GetCurrentProvider returns the current exchange provider
@@ -418,7 +431,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	err := m.checkNetwork(provider, true)
+	err := m.checkBotKeys(provider, true)
 	m.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -501,7 +514,7 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	err := m.checkNetwork(provider, false)
+	err := m.checkBotKeys(provider, false)
 	m.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -547,7 +560,7 @@ func (m *ExchangeManager) CancelOrderByClientIDOn(ctx context.Context, provider 
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
-	err := m.checkNetwork(provider, false)
+	err := m.checkBotKeys(provider, false)
 	m.mu.RUnlock()
 	if err != nil {
 		return err

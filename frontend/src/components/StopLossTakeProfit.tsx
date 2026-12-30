@@ -30,6 +30,9 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
   const { success, error } = useToast();
   const [isSaving, setIsSaving] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The symbol whose settings are shown: saving before they load would
+  // write the defaults, or another symbol's rule, over the saved one.
+  const [loadedSymbol, setLoadedSymbol] = useState<string | null>(null);
   const [config, setConfig] = useState(DEFAULTS);
 
   // Load the saved rule whenever the symbol changes
@@ -39,6 +42,7 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
     api.getSLTP(symbol).then((saved) => {
       if (!current) return;
       setLoadFailed(false);
+      setLoadedSymbol(symbol);
       setConfig({
         enableStopLoss: saved.enabled && saved.stopLossPercent > 0,
         stopLossPercent: saved.stopLossPercent || DEFAULTS.stopLossPercent,
@@ -50,6 +54,7 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
     }).catch(() => {
       if (!current) return;
       setLoadFailed(true);
+      setLoadedSymbol(symbol);
       setConfig(DEFAULTS);
     });
     return () => { current = false; };
@@ -274,7 +279,7 @@ export default function StopLossTakeProfit({ symbol, botMode }: StopLossTakeProf
         )}
 
         {/* Save Button */}
-        <Button fullWidth onClick={handleSave} size="sm" disabled={isSaving}>
+        <Button fullWidth onClick={handleSave} size="sm" disabled={isSaving || loadedSymbol !== symbol}>
           {isSaving ? 'Saving...' : 'Save Risk Management'}
         </Button>
       </div>

@@ -45,6 +45,18 @@ describe('StopLossTakeProfit', () => {
     expect(JSON.parse(calls('POST')[0][1].body)).toMatchObject({ trailingStop: true, trailingStopPercent: 3, enabled: true });
   });
 
+  it('cannot save before the saved rule is on screen', async () => {
+    backend({ ...off, stopLossPercent: 4, enabled: true });
+    const { rerender } = render(<StopLossTakeProfit symbol="BTCTHB" />);
+    const save = () => screen.getByRole<HTMLButtonElement>('button', { name: /save risk management/i });
+    expect(save().disabled).toBe(true);
+    await screen.findByDisplayValue('4');
+    expect(save().disabled).toBe(false);
+    rerender(<StopLossTakeProfit symbol="ETHTHB" />);
+    expect(save().disabled).toBe(true);
+    await waitFor(() => expect(save().disabled).toBe(false));
+  });
+
   it('does not save an empty stop-loss as "off"', async () => {
     backend({ ...off, stopLossPercent: 4, enabled: true });
     render(<StopLossTakeProfit symbol="BTCTHB" />);
