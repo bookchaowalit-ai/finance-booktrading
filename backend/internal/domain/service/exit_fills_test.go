@@ -126,7 +126,7 @@ func TestAutoSellSignalAfterThePositionIsGoneSellsNothing(t *testing.T) {
 	ex := newExitExchange()
 	ctx := context.Background()
 	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
-	ex.leaveNew, ex.step = true, 0.01
+	ex.leaveNew, ex.step, ex.free, ex.gone = true, 0.01, 1, true
 	svc.signalTradeStep(ctx, orders, "BTCUSDT", "SELL", 1, 99, ex)
 	ex.leaveNew = false
 	ex.status[ex.sells()[0].id] = gridOrderReport{state: gridOrderDone, executedQty: 0.995}
@@ -742,4 +742,29 @@ func TestACancelDuringTheRunIsRemembered(t *testing.T) {
 func sellWithBalance(book *gridBook, ex *exitExchange) *gridPendingOrder {
 	return &gridPendingOrder{clientOrderID: book.nextClientOrderID(), side: "SELL", quantity: 1, price: 110,
 		submittedAt: book.now(), provider: ex.currentProvider(), ownedBefore: ex.free, dust: ex.step}
+}
+
+// An Auto sell waits like the grid's while the balance cannot be read.
+func TestAnAutoSellWaitsForTheBalance(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		svc, _ := newSignalTestService(model.BotModeAuto)
+		svc.positions["BTCUSDT"] = &positionInfo{entryPrice: 100, quantity: 1, provider: "binance"}
+		ex := newExitExchange()
+		ex.free, ex.gone, ex.step = 1, known, 0.001
+		svc.signalTradeStep(context.Background(), newSignalOrderBook(), "BTCUSDT", "SELL", 1, 110, ex)
+		if sold := len(ex.sells()) == 1; sold != known {
+			t.Fatalf("known=%v sells=%v", known, ex.sells())
+		}
+	}
+}
+
+// A buy that is confirmed while Stop cancels the run is told to the user.
+func TestABuyConfirmedDuringStopIsReported(t *testing.T) {
+	svc, rb := newSignalTestService(model.BotModeAuto)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	svc.recordSignalFill(ctx, newSignalOrderBook(), "BTCUSDT", &gridPendingOrder{side: "BUY", price: 100}, 1)
+	if activities(rb, "STOPPED") != 1 {
+		t.Fatal("the coins of the last buy were not reported")
+	}
 }

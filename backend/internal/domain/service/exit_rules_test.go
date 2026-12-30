@@ -468,7 +468,7 @@ func TestAutoStopLossCancelsAnOpenSellOfASignal(t *testing.T) {
 	ex := newExitExchange()
 	ctx := context.Background()
 	svc.signalTradeStep(ctx, orders, "BTCUSDT", "BUY", 1, 100, ex)
-	ex.leaveNew = true
+	ex.leaveNew, ex.free, ex.gone = true, 1, true
 	svc.signalTradeStep(ctx, orders, "BTCUSDT", "SELL", 1, 99, ex) // a limit the market left behind
 	ex.leaveNew = false
 	id := ex.sells()[0].id

@@ -1043,9 +1043,8 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool) (fills, stillOpen
 		}
 		if report.state == gridOrderOpen {
 			var final bool
-			open := &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt, unknown: true, cancelUnsure: true}
+			open := &gridPendingOrder{clientOrderID: o.clientOrderID, provider: o.provider, submittedAt: o.submittedAt, unknown: true, cancelUnsure: o.cancelUnsure}
 			if report, final = s.cancelAndLookup(ctx, o.symbol, open); !final {
-				s.settleSubmission(o.symbol, open, true)
 				s.parkUnknownOrders(o.symbol, open)
 				stillOpen = append(stillOpen, fmt.Sprintf("%s %s on %s", o.symbol, o.clientOrderID, o.provider))
 				continue

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"trading-bot-system/backend/internal/adapter/exchange"
+	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/domain/model"
 	"trading-bot-system/backend/internal/logger"
 )
@@ -139,6 +140,12 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 				delete(s.positions, symbol)
 				s.runningMu.Unlock()
 			}
+			return false
+		}
+		// Without the balance before it, a sell whose answer is lost cannot be
+		// judged, and a stop could sell the same coins again. This one can wait.
+		if _, sized := ex.(exitSizer); sized && currentPrice > 0 && owned < 0 && provider != string(config.ExchangeBitkub) {
+			logger.Warn("Signal SELL waits: balance not known", "symbol", symbol)
 			return false
 		}
 	}
@@ -359,8 +366,13 @@ func (s *BotServiceImpl) recordSignalFill(ctx context.Context, book *signalOrder
 		Message:   fmt.Sprintf("[%s] %s %.4f @ %.2f", strings.ToUpper(tradeType), side, qty, price),
 	})
 
+	stoppedBuy := 0.0
+	defer func() { s.reportUnwatched(symbol, stoppedBuy) }() // after the unlock
 	s.runningMu.Lock()
 	defer s.runningMu.Unlock()
+	if s.botMode == model.BotModeAuto && ctx.Err() != nil && side == "BUY" {
+		stoppedBuy = qty // Stop has read the positions already
+	}
 	if s.botMode == model.BotModeAuto && ctx.Err() == nil {
 		pos := s.positions[symbol]
 		switch {
