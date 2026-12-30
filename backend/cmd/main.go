@@ -99,16 +99,10 @@ func main() {
 	binanceKey := cfg.Exchange.APIKeys[string(config.ExchangeBinance)]
 	binanceTHKey := cfg.Exchange.APIKeys[string(config.ExchangeBinanceTH)]
 	var binanceStream *exchange.BinanceAdapter
-	var binanceExecutor *exchange.BinanceOrderExecutor
 
 	if binanceKey != nil && binanceKey.Enabled {
 		// Use Binance Global credentials
 		binanceStream = exchange.NewBinanceAdapter(
-			binanceKey.APIKey,
-			binanceKey.APISecret,
-			binanceKey.UseTestnet,
-		)
-		binanceExecutor = exchange.NewBinanceOrderExecutor(
 			binanceKey.APIKey,
 			binanceKey.APISecret,
 			binanceKey.UseTestnet,
@@ -121,16 +115,10 @@ func main() {
 			binanceTHKey.APISecret,
 			false,
 		)
-		binanceExecutor = exchange.NewBinanceOrderExecutorWithBaseURL(
-			binanceTHKey.APIKey,
-			binanceTHKey.APISecret,
-			"https://api.binance.th",
-		)
 		logger.Info("Using Binance TH credentials for order execution (fallback)")
 	} else {
 		// No credentials available
 		binanceStream = exchange.NewBinanceAdapter("", "", true)
-		binanceExecutor = exchange.NewBinanceOrderExecutor("", "", true)
 		logger.Warn("No exchange credentials configured — order execution will fail")
 	}
 
@@ -147,7 +135,7 @@ func main() {
 	orderService := service.NewOrderService(
 		orderRepo,
 		tradeHistoryRepo,
-		binanceExecutor,
+		exchange.NewCurrentKeysExecutor(exchangeManager),
 		wsBroadcaster,
 	)
 

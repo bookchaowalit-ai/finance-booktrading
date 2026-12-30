@@ -20,7 +20,7 @@ flowchart TD
     RD[("redis_data")] -->|"documented only: BGSAVE + docker cp dump.rdb"| BK
     BK -->|"find -mtime +7 -delete"| DEL["7-day retention"]
     BK -.->|"no off-host copy found"| OFF["Off-site storage: none"]
-    DEP["Deploy job"] -->|"docker system prune -af --volumes"| RISK["Removes unused volumes"]
+    DEP["Deploy job"] -->|"needs a database backup from the last 2 hours"| RISK["Refuses without one"]
     VER["Vercel"] -->|"previous production deployments kept"| RB["Frontend rollback by promote"]
 ```
 

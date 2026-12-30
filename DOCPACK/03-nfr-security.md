@@ -67,7 +67,7 @@ Grafana dashboard และ alert rule จริง **[ต้องยืนย�
 - `PRODUCTION.md` §Step 6 ให้ script `pg_dump` + copy Redis `dump.rdb` เก็บ 7 วัน — เป็นขั้นตอนที่ต้องตั้งเอง ไม่มีหลักฐานว่าตั้งแล้ว **[ต้องยืนยัน]**
 - RPO/RTO ยังไม่กำหนด **[ต้องยืนยัน]**; ข้อเสนอ **[สมมติฐาน]** RPO 24 ชม. / RTO 4 ชม. สำหรับระบบผู้ใช้คนเดียว
 - Migration ส่วนใหญ่มีไฟล์ `.down.sql`; ไฟล์ `013`, `014`, `018`, `019`, `020` ไม่มี down — ถือเป็น one-way
-- ข้อควรระวัง: job deploy รัน `docker system prune -af --volumes` หลัง `up` ซึ่งลบ volume ที่ไม่ได้ผูกกับ container ที่รันอยู่ **[ต้องยืนยัน]** ว่าไม่กระทบ `postgres_data`
+- job deploy ไม่ลบ image หรือ volume แล้ว และไม่ยอมเริ่มถ้ายังไม่หยุดบอทหรือไม่มีไฟล์สำรองใน 2 ชั่วโมงล่าสุด (`scripts/deploy-production.sh`)
 
 ## การอนุมัติ
 

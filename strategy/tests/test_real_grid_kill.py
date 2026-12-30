@@ -20,14 +20,15 @@ def _bot(monkeypatch, stop_status=200, open_orders=None, final_executed=None, go
     """Bot with a fake backend; returns (bot, posted urls).
 
     ``final_executed`` maps orderId -> executedQty that order-status reports
-    after the cancel (default 0 for every listed order; None = lookup fails).
+    after the cancel (default 0 for every listed or tracked order; None =
+    lookup fails).
     """
     open_orders = open_orders if open_orders is not None else {
         "BTCTHB": [{"orderId": 11}, {"orderId": 12}],
         "ETHTHB": [{"orderId": 21}],
     }
     if final_executed is None:
-        final_executed = {o["orderId"]: 0 for orders in open_orders.values() for o in orders}
+        final_executed = {o["orderId"]: 0 for orders in open_orders.values() for o in orders} | {11: 0, 12: 0, 21: 0}
     configs = [RealGridConfig(symbol=s) for s in ("BTCTHB", "ETHTHB")]
     bot = RealGridBot(configs=configs)
     bot.states = {
@@ -401,7 +402,7 @@ async def test_partial_ordinary_sell_shrinks_its_lot(monkeypatch):
     bot, _ = _bot(
         monkeypatch,
         open_orders={"BTCTHB": [{"orderId": 12, "side": "SELL", "executedQty": "0.3"}], "ETHTHB": []},
-        final_executed={12: 0.3},
+        final_executed={11: 0, 12: 0.3, 21: 0},  # the tracked BUYs left the book without a fill
     )
     state = bot.states["BTCTHB"]
     state.filled_buy_prices = {2_000_000.0: 0}

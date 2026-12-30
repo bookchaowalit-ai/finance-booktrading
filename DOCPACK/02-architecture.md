@@ -123,7 +123,7 @@ flowchart TB
 ```
 
 - Production compose ผูกพอร์ตภายในกับ loopback เท่านั้น เปิดสู่ภายนอกเฉพาะ Caddy 80/443 (`docker-compose.prod.yml`)
-- Job `deploy` ทำ `git pull` + `docker compose up -d --build` ผ่าน SSH เมื่อสั่ง `workflow_dispatch` พร้อม `deploy_production=true` เท่านั้น
+- Job `deploy` รัน `./deploy.sh production` ผ่าน SSH เมื่อสั่ง `workflow_dispatch` พร้อม `deploy_production=true` เท่านั้น
 - โฮสต์ production จริงยังไม่มี (Gate 4 "Need domain/secrets/prod env") **[ต้องยืนยัน]**
 
 ## 7. ADR สำคัญ

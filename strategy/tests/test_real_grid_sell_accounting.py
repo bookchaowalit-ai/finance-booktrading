@@ -697,8 +697,9 @@ async def test_sync_defers_sell_retry_while_a_buy_is_unresolved(monkeypatch):
     """Both cancels unresolved: the sync must not book the SELL before the
     BUY's lot exists (0.3 bought, 0.2 sold leaves 0.1)."""
     state = RealGridState(symbol="BTCTHB", current_order_size=1.0)
+    final = {98: 0.2, 99: None}
     bot, cfg, _ = _bot(
-        monkeypatch, state, final_executed={98: 0.2, 99: 0.3},
+        monkeypatch, state, final_executed=final,
         order_info={98: {"side": "SELL", "price": "110"}, 99: {"side": "BUY", "price": "100"}},
     )
     bot._unresolved_cancels[("BTCTHB", "98")] = ("SELL", 110.0, None)
@@ -707,7 +708,11 @@ async def test_sync_defers_sell_retry_while_a_buy_is_unresolved(monkeypatch):
     await bot._sync_open_orders(cfg, state)
     assert ("BTCTHB", "98") in bot._unresolved_cancels  # deferred
 
-    await bot.kill()
+    final[99] = 0.3  # the BUY can be read: it is booked first, then the SELL
+    await bot._sync_open_orders(cfg, state)
+    assert state.lot_qty[100.0] == pytest.approx(0.1)
+
+    await bot.kill()  # neither is booked again
     assert state.lot_qty[100.0] == pytest.approx(0.1)
 
 
@@ -1161,3 +1166,309 @@ async def test_uncertain_submission_survives_a_restart(monkeypatch):
 
     result = await restarted.kill()
     assert result["contained"] is False and result["uncertain"]
+
+
+@pytest.mark.asyncio
+async def test_an_order_whose_status_cannot_be_read_is_never_booked_as_filled(monkeypatch):
+    """Both orders left the open list and the status query fails: nothing is
+    booked until the exchange answers, then each is booked once."""
+    state = _lots(p100=1.0)
+    state.active_buys = {90.0: "11"}
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={11: 1.0, 12: 1.0})
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert state.active_buys == {90.0: "11"} and state.active_sells == {110.0: "12"}
+    assert 90.0 not in state.lot_qty and state.lot_qty[100.0] == pytest.approx(1.0)
+    assert state.cumulative_pnl == 0
+    bot._risk.record_trade_result.assert_not_called()
+
+    bot._verify_fill = AsyncMock(return_value="filled")
+    await bot._sync_open_orders(cfg, state)
+
+    assert "11" not in state.active_buys.values() and "12" not in state.active_sells.values()
+    assert state.lot_qty[90.0] == pytest.approx(1.0) and state.cumulative_pnl > 0
+
+
+@pytest.mark.asyncio
+async def test_a_sell_waits_for_a_buy_whose_status_cannot_be_read(monkeypatch):
+    """The SELL may close the lot of that BUY: booked first, the lot would
+    come back as open once the BUY can be read."""
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={11: 1.0, 12: 1.0})
+    bot._verify_fill = AsyncMock(side_effect=lambda _symbol, oid: "unknown" if oid == "11" else "filled")
+
+    await bot._sync_open_orders(cfg, state)
+    assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0
+
+    bot._verify_fill = AsyncMock(return_value="filled")
+    await bot._sync_open_orders(cfg, state)
+    assert state.active_buys == {} and state.active_sells == {}
+    assert not state.lot_qty.get(90.0) and state.cumulative_pnl > 0
+
+
+@pytest.mark.asyncio
+async def test_a_stop_is_not_replaced_when_its_cancel_is_not_confirmed(monkeypatch):
+    state = _lots(p100=1.0)
+    state.stop_loss_triggered = {100.0: True}
+    state.stop_loss_orders = {100.0: 96.0}
+    state.active_sells = {96.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._cancel_order = AsyncMock(return_value=False)
+    bot._place_grid_order = AsyncMock(return_value=True)
+
+    await bot._check_stop_loss(cfg, state, 80.0)
+
+    bot._place_grid_order.assert_not_called()
+    assert state.active_sells == {96.0: "12"} and state.stop_loss_orders == {100.0: 96.0}
+
+
+@pytest.mark.asyncio
+async def test_a_sell_waits_for_a_cancelled_buy_whose_fill_is_not_known(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={11: None, 12: 1.0})
+    bot._verify_fill = AsyncMock(side_effect=lambda _symbol, oid: "cancelled" if oid == "11" else "filled")
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0
+
+
+@pytest.mark.asyncio
+async def test_no_stop_for_a_lot_a_sell_may_have_closed(monkeypatch):
+    """The SELL left the open list and cannot be read: a stop could sell the
+    lot twice. Another lot still gets its stop, and so does this one once the
+    exchange says the SELL is open."""
+    state = _lots(p100=1.0, p200=1.0)
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._place_grid_order = AsyncMock(return_value=False)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    await bot._sync_open_orders(cfg, state)
+    # Its size is not known: it may have sold every lot. A SELL of two lots
+    # holds both, one of one lot only its own. No new BUY meanwhile.
+    assert bot._lots_maybe_sold(state) == {100.0, 200.0}
+    bot._sell_sizes[("BTCTHB", "12")] = 2.0
+    assert bot._lots_maybe_sold(state) == {100.0, 200.0}
+    bot._sell_sizes[("BTCTHB", "12")] = 1.0
+    assert not bot._buy_slot_free(cfg, state)
+    await bot._check_stop_loss(cfg, state, 50.0)
+    assert [c.kwargs["quantity"] for c in bot._place_grid_order.call_args_list] == [1.0]
+    assert bot._lots_maybe_sold(state) == {100.0}
+
+    bot._verify_fill = AsyncMock(return_value="open")
+    await bot._sync_open_orders(cfg, state)
+    assert bot._lots_maybe_sold(state) == set()
+
+
+@pytest.mark.asyncio
+async def test_a_sell_waits_for_a_buy_whose_cancel_is_unresolved(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed={12: 1.0})
+    bot._unresolved_cancels[("BTCTHB", "11")] = ("BUY", 90.0, None)
+    bot._verify_fill = AsyncMock(side_effect=lambda _symbol, oid: "unknown" if oid == "11" else "filled")
+
+    await bot._sync_open_orders(cfg, state)
+
+    assert state.active_sells == {110.0: "12"} and state.cumulative_pnl == 0
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_sell_of_unknown_fill_holds_its_lot_and_new_buys(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._last_sync_ok["BTCTHB"] = 1.0
+    assert bot._buy_slot_free(cfg, state)
+
+    bot._unresolved_cancels[("BTCTHB", "12")] = ("SELL", 96.0, 100.0)
+    bot._sell_sizes[("BTCTHB", "12")] = 1.0
+
+    assert bot._lots_maybe_sold(state) == {100.0}
+    assert not bot._buy_slot_free(cfg, state)
+
+
+@pytest.mark.asyncio
+async def test_an_older_listing_does_not_clear_an_unread_buy(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"})
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+    await bot._sync_open_orders(cfg, state)
+    assert bot._pending_buys(state)
+
+    del state.active_buys[90.0]  # booked meanwhile
+    assert not bot._pending_buys(state)
+
+
+@pytest.mark.asyncio
+async def test_several_unread_sells_hold_every_lot_and_a_cancelled_buy_holds_sells(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0, p300=1.0)
+    state.active_sells = {210.0: "21", 220.0: "22"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._last_sync_ok["BTCTHB"] = 1.0
+    bot._sell_sizes = {("BTCTHB", "21"): 1.0, ("BTCTHB", "22"): 1.0, ("ETHTHB", "21"): 0.1}
+    bot._unread_sells["BTCTHB"] = {"21": (210.0, 1.0), "22": (220.0, 1.0)}
+    assert bot._lots_maybe_sold(state) == {100.0, 200.0, 300.0}
+    del state.active_sells[220.0]  # booked
+    assert bot._lots_maybe_sold(state) == {200.0}
+
+    del state.active_sells[210.0]
+    assert bot._buy_slot_free(cfg, state) and not bot._pending_buys(state)
+    bot._unresolved_cancels[("BTCTHB", "11")] = ("BUY", 90.0, None)
+    assert bot._pending_buys(state) and not bot._buy_slot_free(cfg, state)
+
+
+@pytest.mark.asyncio
+async def test_sync_books_a_cancelled_buy_the_bot_never_tracked(monkeypatch):
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._unresolved_cancels[("BTCTHB", "11")] = ("BUY", 90.0, None)
+    bot._order_status = AsyncMock(return_value=None)
+    await bot._sync_open_orders(cfg, state)
+    assert bot._pending_buys(state) and 90.0 not in state.lot_qty
+
+    bot._order_status = AsyncMock(return_value={"status": "CANCELED", "executedQty": "0.4"})
+    await bot._sync_open_orders(cfg, state)
+    assert not bot._pending_buys(state) and state.lot_qty[90.0] == pytest.approx(0.4)
+
+
+@pytest.mark.asyncio
+async def test_a_late_open_answer_does_not_clear_a_newer_unread_mark(monkeypatch):
+    state = _lots(p100=1.0)
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+
+    async def late(_symbol, _oid):
+        bot._unread_sells["BTCTHB"]["12"] = (110.0, time.time() + 1)  # another sync noted it meanwhile
+        return "open"
+
+    bot._verify_fill = late
+    await bot._sync_open_orders(cfg, state)
+    assert bot._lots_maybe_sold(state) == {100.0}
+
+
+@pytest.mark.asyncio
+async def test_kill_is_not_contained_while_a_buy_cannot_be_read(monkeypatch):
+    """The BUY left the open list unread and a SELL sold from it: the kill
+    says so, books nothing out of order, and the next one books both."""
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"}, active_sells={110.0: "12"})
+    final = {11: None, 12: 0.4}
+    bot, cfg, _ = _bot(monkeypatch, state, final_executed=final)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+    await bot._sync_open_orders(cfg, state)
+
+    assert (await bot.kill())["contained"] is False
+    assert state.cumulative_pnl == 0 and 90.0 not in state.lot_qty
+
+    final[11] = 1.0
+    await bot.kill()
+    assert state.lot_qty[90.0] == pytest.approx(0.6) and state.cumulative_pnl > 0
+
+
+@pytest.mark.asyncio
+async def test_a_stop_never_takes_the_price_of_a_tracked_sell(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0)
+    state.active_sells = {50.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._place_grid_order = AsyncMock(return_value=True)
+
+    await bot._check_stop_loss(cfg, state, 50.0)
+
+    prices = [c.args[3] for c in bot._place_grid_order.call_args_list]
+    assert prices and 50.0 not in prices
+
+
+@pytest.mark.asyncio
+async def test_kill_after_a_restart_reads_tracked_orders_that_left_the_book(monkeypatch):
+    """The unread mark is only in memory: the tracked order alone must do."""
+    state = RealGridState(symbol="BTCTHB", current_order_size=1.0, active_buys={90.0: "11"})
+    final = {11: None}
+    bot, _, _ = _bot(monkeypatch, state, final_executed=final)
+    assert (await bot.kill())["contained"] is False
+
+    final[11] = 1.0
+    await bot.kill()
+    assert state.lot_qty[90.0] == pytest.approx(1.0) and not state.active_buys
+
+
+@pytest.mark.asyncio
+async def test_a_stop_waits_when_every_lower_price_is_taken(monkeypatch):
+    state = _lots(p100=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._place_grid_order = AsyncMock(return_value=True)
+    await bot._check_stop_loss(cfg, state, 1.0)
+    price = bot._place_grid_order.call_args.args[3]
+    state.stop_loss_triggered.clear()
+    state.stop_loss_orders.clear()
+    bot._place_grid_order.reset_mock()
+
+    class Full(dict):
+        def __contains__(self, _):
+            return True
+
+    state.active_sells = Full({price: "12"})
+    await bot._check_stop_loss(cfg, state, 1.0)
+    bot._place_grid_order.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, gone", [
+    ({"status": "CANCELED", "executedQty": "0"}, True),
+    ({"status": "CANCELED", "executedQty": "0.2"}, False),
+    ({"status": "FILLED"}, False),
+    ({"status": "CANCELED"}, False),
+])
+async def test_a_sell_that_sold_nothing_does_not_wait_for_an_unread_buy(monkeypatch, status, gone):
+    state = _lots(p100=1.0)
+    state.active_buys = {90.0: "11"}
+    state.active_sells = {110.0: "12"}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    async def read(_client, _symbol, oid):
+        return status if oid == "12" else None
+
+    bot._order_status = read
+    await bot._sync_open_orders(cfg, state)
+    assert bot._pending_buys(state) and state.cumulative_pnl == 0
+    assert (110.0 not in state.active_sells) is gone
+    assert (bot._lots_maybe_sold(state) == set()) is gone
+
+
+@pytest.mark.asyncio
+async def test_a_stop_does_not_reuse_the_price_of_an_unresolved_cancel(monkeypatch):
+    state = _lots(p100=1.0, p200=1.0)
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._unresolved_cancels[("BTCTHB", "12")] = ("SELL", 50.0, 200.0)
+    bot._sell_sizes[("BTCTHB", "12")] = 1.0
+    bot._place_grid_order = AsyncMock(return_value=True)
+
+    await bot._check_stop_loss(cfg, state, 50.0)
+
+    prices = [c.args[3] for c in bot._place_grid_order.call_args_list]
+    assert prices and 50.0 not in prices
+
+
+@pytest.mark.asyncio
+async def test_an_unfilled_stop_re_arms_even_when_a_tick_drops_its_price(monkeypatch):
+    state = _lots(p100=1.0)
+    state.active_buys = {90.0: "11"}
+    state.active_sells = {95.0: "12"}
+    state.stop_loss_orders = {100.0: 95.0}
+    state.stop_loss_triggered = {100.0: True}
+    bot, cfg, _ = _bot(monkeypatch, state)
+    bot._verify_fill = AsyncMock(return_value="unknown")
+
+    async def read(_client, _symbol, oid):
+        return {"status": "CANCELED", "executedQty": "0"} if oid == "12" else None
+
+    async def tick(*_a, **_k):
+        if 95.0 not in state.active_sells:
+            state.stop_loss_orders.pop(100.0, None)
+
+    bot._order_status = read
+    bot._journal.record_exit = AsyncMock(side_effect=tick)
+    await bot._sync_open_orders(cfg, state)
+    assert 95.0 not in state.active_sells and not state.stop_loss_triggered.get(100.0)

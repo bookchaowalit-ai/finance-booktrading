@@ -41,11 +41,12 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    for `POLY_DRY_RUN`) between them, never after the safe one.
    The first line stops the grid, DCA and trend bots, the second stops orders sent
    from strategy signals through the backend.
-   Do not use `./deploy.sh production`, nor the GitHub workflow with
-   `deploy_production=true` that Gate 4 of the checklist names: both recreate the
-   containers with no emergency stop, no backup and no safe override, and the
-   workflow then deletes unused images and volumes (`docker system prune -af
-   --volumes`). Deploy by hand as in §Start.
+   `./deploy.sh production`, and the GitHub workflow with `deploy_production=true`
+   that calls it, only do the last step of §Start. They refuse while `strategy` or
+   `backend` runs, without a database backup from the last 2 hours, and without the
+   safe override. They cannot see whether you looked at the exchanges: do that first.
+   A checkout from before this script has the old one, which checks nothing: run
+   `git pull --ff-only origin main` before the first use.
 3. **Safety mode stops new orders, not cancels.** `strategy` still reads the open
    orders of its symbols and cancels those older than 4 hours or too far from the
    price, also ones placed by hand, before or after a restart. An order you want to keep on those symbols
@@ -125,8 +126,9 @@ docker compose up -d --build
 docker compose ps            # all services "running"; backend/strategy "healthy"
 
 # production host: §Emergency stop first, then §Backup, then the lines below.
-# On a new host with no containers yet there is nothing to stop or back up. A first
-# start from an empty database has not been tried: check that all tables exist.
+# (`./deploy.sh production` runs the same lines and checks the first two steps).
+# On a new host with no containers yet there is nothing to stop or back up: the
+# backend creates the tables of an empty database when it starts.
 git pull --ff-only origin main \
   && $PC config strategy | grep -Eq '^ +BINANCE_TH_USE_TESTNET: "?true"?$' \
   && $PC up -d --build || echo "STOPPED: pull failed, flag not true, or start failed"

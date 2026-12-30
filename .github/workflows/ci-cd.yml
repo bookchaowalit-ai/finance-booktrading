@@ -211,7 +211,6 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
             cd /opt/bookfinance
-            git pull origin main
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --build
-            docker system prune -af --volumes
+            # Not deploy.sh: a checkout from before this script has an old one without checks.
+            [ -x scripts/deploy-production.sh ] || { echo "STOPPED: update the checkout by hand first (RUNBOOK.md)"; exit 1; }
+            ./scripts/deploy-production.sh
