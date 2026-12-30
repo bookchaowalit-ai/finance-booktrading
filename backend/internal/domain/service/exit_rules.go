@@ -241,8 +241,15 @@ func (s *BotServiceImpl) reconcileAutoOrders(ctx context.Context, orders *signal
 
 // watchAutoPartialFill latches an exit on the filled part of an open buy.
 func (s *BotServiceImpl) watchAutoPartialFill(symbol string, order *gridPendingOrder, rule model.StopLossTakeProfit, price float64) {
-	entry := order.fillPrice()
-	order.peak = math.Max(math.Max(order.peak, entry), price)
+	// Together with what is held already: the exit sells all of it.
+	quantity, entry, peak := order.executedQty, order.fillPrice(), order.peak
+	s.runningMu.RLock()
+	if pos := s.positions[symbol]; pos != nil && pos.quantity > positionEpsilon {
+		entry = (entry*quantity + pos.entryPrice*pos.quantity) / (quantity + pos.quantity)
+		peak = math.Max(peak, pos.peakPrice)
+	}
+	s.runningMu.RUnlock()
+	order.peak = math.Max(math.Max(peak, entry), price)
 	if reason := rule.ExitReason(entry, order.peak, price); reason != "" {
 		order.stopReason = reason
 		s.reportExit(symbol, reason, entry, price)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 	"trading-bot-system/backend/internal/adapter/database"
@@ -470,6 +471,18 @@ func (m *ExchangeManager) PlaceOrderWithClientID(ctx context.Context, symbol, si
 func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, side string, quantity, price float64, clientOrderID string) (report *OrderReport, err error) {
 	if !ValidClientOrderID(clientOrderID) {
 		return nil, fmt.Errorf("invalid client order ID %q", clientOrderID)
+	}
+	if provider == config.ExchangeBitkub && strings.EqualFold(side, "SELL") {
+		// Before the client for the order is taken below, so that keys removed
+		// during this read are not used any more.
+		m.mu.RLock()
+		client := m.bitkubClient
+		m.mu.RUnlock()
+		if client != nil {
+			if err := client.NoteSell(ctx, symbol, clientOrderID, quantity); err != nil {
+				return nil, err
+			}
+		}
 	}
 	m.mu.Lock()
 	executor := m.binanceExecutor

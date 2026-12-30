@@ -214,7 +214,13 @@ func TestBitkubLostSellIsNotCalledAbsentWhenTheCoinsAreGone(t *testing.T) {
 	if !absent("grid-lost-2") {
 		t.Fatal("a stop-loss must not wait for ever")
 	}
-	if !absent("grid-lost-1") { // coins gone, but no trace of a sell all that time
+	// Just the coins of the sell are gone: it was sold, so nothing is sent again.
+	r, err := m.LookupOrderByClientIDSince(ctx, "THB_BTC", "grid-lost-1", since)
+	if err != nil || r.Status != "FILLED" || r.ExecutedQty != 1 {
+		t.Fatalf("report = %+v, %v", r, err)
+	}
+	free = "1.5" // another amount left the wallet
+	if !absent("grid-lost-1") {
 		t.Fatal("a withdrawal must not block the stop-loss")
 	}
 }
@@ -270,5 +276,26 @@ func TestBitkubCancelsTheOrderThatIsOpenNow(t *testing.T) {
 	}
 	if err := m.CancelOrderByClientID(ctx, "THB_BTC", "grid-re-1", since); err != nil || !strings.Contains(canceled, `"701"`) {
 		t.Fatalf("canceled %s, %v", canceled, err)
+	}
+}
+
+// Keys removed while the balance is read before a sell are not used for it.
+func TestBitkubSellIsNotSentWithRemovedKeys(t *testing.T) {
+	m := &ExchangeManager{currentProvider: config.ExchangeBitkub}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "place-") {
+			t.Error("order sent with removed keys")
+		}
+		m.mu.Lock()
+		m.bitkubClient = nil
+		m.mu.Unlock()
+		w.Write([]byte(`{"code":"0","data":[{"symbol":"BTC","available":"2"}]}`))
+	}))
+	defer srv.Close()
+	c := bitkub.NewClient("k", "s", false)
+	c.BaseURL = srv.URL
+	m.bitkubClient = c
+	if _, err := m.PlaceOrderWithClientID(context.Background(), "THB_BTC", "SELL", 1, 0, "grid-rm-1"); err == nil || IsOrderStateUnknown(err) {
+		t.Fatalf("err = %v, want a definite failure", err)
 	}
 }

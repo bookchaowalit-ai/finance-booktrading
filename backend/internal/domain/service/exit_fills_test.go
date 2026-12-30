@@ -307,3 +307,18 @@ func TestGridTrailingStopHoldsWhileAnotherBuyFills(t *testing.T) {
 		t.Fatalf("exiting=%q rule=%+v", book.exiting, book.rule)
 	}
 }
+
+// The stop on an open second buy looks at the whole position, which it sells.
+func TestAutoPartialSecondBuyIsJudgedWithThePosition(t *testing.T) {
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	svc.positions = map[string]*positionInfo{"BTCUSDT": {entryPrice: 100, quantity: 0.4, peakPrice: 120}}
+	order := &gridPendingOrder{side: "BUY", quantity: 0.4, price: 120, executedQty: 0.1, avgPrice: 120, avgQty: 0.1}
+	svc.watchAutoPartialFill("BTCUSDT", order, stopAt(5), 112) // bought at 104 on average
+	if order.stopReason != "" {
+		t.Fatalf("stop on a profitable position: %s", order.stopReason)
+	}
+	svc.watchAutoPartialFill("BTCUSDT", order, stopAt(5), 98)
+	if order.stopReason != model.ExitStopLoss {
+		t.Fatalf("reason = %q", order.stopReason)
+	}
+}
