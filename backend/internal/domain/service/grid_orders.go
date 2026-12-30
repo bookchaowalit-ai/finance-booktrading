@@ -117,9 +117,6 @@ type gridPendingOrder struct {
 	// smallest quantity the exchange sells: a rest below it is written off.
 	exit bool
 	dust float64
-	// ownedBefore is what the account held of the coin just before this sell,
-	// 0 or less when not known.
-	ownedBefore float64
 	// executedQty and avgPrice are the latest the exchange reported.
 	executedQty float64
 	avgPrice    float64
@@ -288,19 +285,6 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		return ""
 	}
 
-	// What the account holds before a sell tells later whether it was sold, should
-	// the answer get lost. This sell can wait until the exchange says it.
-	owned, dust := -1.0, 0.0
-	if sizer, ok := ex.(exitSizer); ok && side == "SELL" {
-		var err error
-		_, dust, owned, err = sizer.sellable(ctx, selected, quantity, false)
-		// Bitkub never says it, and has no exit that could sell a second time.
-		if err != nil || owned < 0 && selected != string(config.ExchangeBitkub) {
-			logger.Warn("Grid SELL waits: balance not known", "symbol", symbol, "error", err)
-			return ""
-		}
-	}
-
 	clientOrderID := book.nextClientOrderID()
 	logger.Info("Grid "+side+" signal", "symbol", symbol, "price", currentPrice, "qty", quantity, "level", level, "clientOrderId", clientOrderID)
 
@@ -313,9 +297,7 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 		submittedAt:   book.now(),
 		// Pinned before the record: the record names the exchange the
 		// order goes to, even if the process dies mid-placement.
-		provider:    selected,
-		dust:        dust,
-		ownedBefore: owned,
+		provider: selected,
 	}, ex)
 }
 
@@ -409,7 +391,7 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 	if ctx.Err() != nil {
 		return ""
 	}
-	report, err := lookupOrder(ctx, ex, grid.symbol, order, book.heldProof(), book.now())
+	report, err := lookupOrder(ctx, ex, grid.symbol, order, book.heldProof())
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count
 		level, msg := "warning", "lookup failed, will retry"
@@ -449,6 +431,7 @@ func (s *BotServiceImpl) cancelStaleGridOrder(ctx context.Context, grid gridPara
 	}
 	order.cancelRequestedAt = now
 	s.noteCancel(grid.symbol, order)
+	_ = s.saveGrid(grid.symbol, book, order) // the stop that asks for this cancel must survive a crash
 	err := ex.cancel(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if err != nil {
 		logger.Warn("Grid stale order cancel failed", "symbol", grid.symbol, "clientOrderId", order.clientOrderID, "error", err)

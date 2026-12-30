@@ -544,33 +544,11 @@ func TestALostExitIsSentAgainWithNewKeys(t *testing.T) {
 	book.pending = order
 	ex := newExitExchange()
 	ex.keys, ex.lookupErr = "newnew", exchange.ErrOtherKeys
-	order.ownedBefore, ex.free, ex.gone = 1, 1, true
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	now = now.Add(gridUnknownGrace)
 	svc.gridStep(context.Background(), testGrid, book, 80, ex)
 	if book.pending != nil {
 		t.Fatal("the lost exit blocks for good")
-	}
-}
-
-// The exchange does not find the sell, but its coins left the account.
-func TestALostExitThatSoldIsNotSentAgain(t *testing.T) {
-	svc, _ := newSignalTestService(model.BotModeGrid)
-	book := newGridBook(testGrid)
-	now := time.Now()
-	book.now = func() time.Time { return now }
-	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
-	ex := newExitExchange()
-	ex.free, ex.gone, ex.placeErr = 5, true, exchange.ErrOrderStateUnknown // 4 more coins of the owner
-	svc.gridStep(context.Background(), testGrid, book, 80, ex)
-	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
-	ex.free = 4
-	for i := 0; i < 5; i++ {
-		now = now.Add(gridUnknownGrace)
-		svc.gridStep(context.Background(), testGrid, book, 80, ex)
-	}
-	if len(ex.sells()) != 1 || book.position != 0 {
-		t.Fatalf("sells=%v position=%v", ex.sells(), book.position)
 	}
 }
 
@@ -583,27 +561,6 @@ func TestNoStopByThePriceOfOtherKeys(t *testing.T) {
 	svc.checkAutoPositions(context.Background(), newSignalOrderBook(), input.SignalConfig{StopLossPct: 0.1}, map[string]positionInfo{"BTCUSDT": pos}, svc.exchangeManager.Snapshot(), nil)
 	if svc.positions["BTCUSDT"].exiting != "" || svc.positions["BTCUSDT"].proof.account != "oldold" {
 		t.Fatal("judged with keys that are not proven")
-	}
-}
-
-// Cancelled after a part was sold, and not found any more: only the rest is sold.
-func TestALostSellThatSoldAPart(t *testing.T) {
-	svc, _ := newSignalTestService(model.BotModeGrid)
-	book := newGridBook(testGrid)
-	now := time.Now()
-	book.now = func() time.Time { return now }
-	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
-	ex := newExitExchange()
-	ex.free, ex.gone, ex.step, ex.placeErr = 5, true, 0.001, exchange.ErrOrderStateUnknown
-	svc.gridStep(context.Background(), testGrid, book, 80, ex)
-	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
-	ex.free = 4.6
-	for i := 0; i < 5; i++ {
-		now = now.Add(gridUnknownGrace)
-		svc.gridStep(context.Background(), testGrid, book, 80, ex)
-	}
-	if s := ex.sells(); len(s) != 2 || s[1].quantity < 0.599 || s[1].quantity > 0.601 {
-		t.Fatalf("sells=%v", s)
 	}
 }
 
@@ -682,47 +639,6 @@ func TestAKnownOrderIsNotForgottenOnAMiss(t *testing.T) {
 	}
 }
 
-// An ordinary sell whose answer was lost sold: the stop does not sell it again.
-func TestALostGridSellIsNotSoldAgainByTheStop(t *testing.T) {
-	svc, _, book, ex, now := exitGrid(stopAt(5))
-	book.position, book.cost, book.provider = 1, 100, ex.currentProvider()
-	ex.free, ex.gone, ex.step, ex.placeErr = 5, true, 0.001, exchange.ErrOrderStateUnknown
-	grid := testGrid
-	grid.quantity = 1
-	svc.submitGridOrder(context.Background(), grid, book, sellWithBalance(book, ex), ex)
-	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
-	ex.free = 4
-	for i := 0; i < 5; i++ {
-		*now = now.Add(gridUnknownGrace)
-		svc.gridStep(context.Background(), grid, book, 50, ex)
-	}
-	if len(ex.sells()) != 1 || book.position != 0 {
-		t.Fatalf("sells=%v position=%v", ex.sells(), book.position)
-	}
-}
-
-// The grid reads the balance before an ordinary sell, and waits without it.
-func TestAGridSellKnowsTheBalanceBeforeIt(t *testing.T) {
-	for _, down := range []string{"", "rules", "balance"} {
-		svc, _, book, ex, _ := exitGrid(stopAt(5))
-		book.position, book.cost, book.provider = testGrid.quantity, 100*testGrid.quantity, ex.currentProvider()
-		ex.free, ex.gone, ex.placeErr = 5, true, exchange.ErrOrderStateUnknown
-		switch down {
-		case "rules":
-			ex.sizeErr = errors.New("down")
-		case "balance":
-			ex.gone = false // the rules are known, the balance is not
-		}
-		svc.gridStep(context.Background(), testGrid, book, testGrid.upperPrice-1, ex)
-		if down != "" && len(ex.orders) != 0 {
-			t.Fatalf("sold without knowing the balance: %v", ex.orders)
-		}
-		if down == "" && (book.pending == nil || book.pending.ownedBefore != 5) {
-			t.Fatalf("orders=%v pending=%+v", ex.orders, book.pending)
-		}
-	}
-}
-
 // A cancel during the run is on record before it is sent.
 func TestACancelDuringTheRunIsRemembered(t *testing.T) {
 	repo := &unresolvedStoreRepo{}
@@ -740,25 +656,6 @@ func TestACancelDuringTheRunIsRemembered(t *testing.T) {
 	}
 }
 
-func sellWithBalance(book *gridBook, ex *exitExchange) *gridPendingOrder {
-	return &gridPendingOrder{clientOrderID: book.nextClientOrderID(), side: "SELL", quantity: 1, price: 110,
-		submittedAt: book.now(), provider: ex.currentProvider(), ownedBefore: ex.free, dust: ex.step}
-}
-
-// An Auto sell waits like the grid's while the balance cannot be read.
-func TestAnAutoSellWaitsForTheBalance(t *testing.T) {
-	for _, known := range []bool{false, true} {
-		svc, _ := newSignalTestService(model.BotModeAuto)
-		svc.positions["BTCUSDT"] = &positionInfo{entryPrice: 100, quantity: 1, provider: "binance"}
-		ex := newExitExchange()
-		ex.free, ex.gone, ex.step = 1, known, 0.001
-		svc.signalTradeStep(context.Background(), newSignalOrderBook(), "BTCUSDT", "SELL", 1, 110, ex)
-		if sold := len(ex.sells()) == 1; sold != known {
-			t.Fatalf("known=%v sells=%v", known, ex.sells())
-		}
-	}
-}
-
 // A buy that is confirmed while Stop cancels the run is told to the user.
 func TestABuyConfirmedDuringStopIsReported(t *testing.T) {
 	svc, rb := newSignalTestService(model.BotModeAuto)
@@ -767,5 +664,30 @@ func TestABuyConfirmedDuringStopIsReported(t *testing.T) {
 	svc.recordSignalFill(ctx, newSignalOrderBook(), "BTCUSDT", &gridPendingOrder{side: "BUY", price: 100}, 1)
 	if activities(rb, "STOPPED") != 1 {
 		t.Fatal("the coins of the last buy were not reported")
+	}
+}
+
+// Another bot sold the same coin on the account meanwhile. That says nothing of
+// this sell, which the exchange never got: it is sent again.
+func TestALostExitIsNotJudgedByTheBalance(t *testing.T) {
+	svc, _, book, ex, now := exitGrid(stopAt(5))
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	ex.free, ex.gone, ex.placeErr = 5, true, exchange.ErrOrderStateUnknown
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	ex.status[ex.orders[0].id] = gridOrderReport{state: gridOrderNotFound}
+	ex.free, ex.placeErr = 4, nil
+	for i := 0; i < 3 && len(ex.sells()) < 2; i++ {
+		*now = now.Add(gridUnknownGrace)
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	}
+	if len(ex.sells()) != 2 || book.position != 0 {
+		t.Fatalf("sells=%v position=%v", ex.sells(), book.position)
+	}
+}
+
+// All of a position of one smallest lot left the account.
+func TestOneMissingLotEndsThePosition(t *testing.T) {
+	if !worthMissing(0.001, 0.001) || worthMissing(0.0009, 0.001) || worthMissing(0, 0) {
+		t.Fatal("wrong size taken for missing")
 	}
 }

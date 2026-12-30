@@ -133,6 +133,23 @@ func OrderRef(symbol, clientOrderID string) string {
 	return strconv.FormatInt(known.(knownOrderID).id, 10) + "@" + known.(knownOrderID).baseURL
 }
 
+// nameOrder gives an order back the client order ID it was placed with, when
+// that is known: Binance TH gives a cancelled one another, and the strategy
+// tells the bots' orders by it.
+func nameOrder(baseURL, symbol string, order *Order) {
+	if order == nil {
+		return
+	}
+	exchangeOrderIDs.Range(func(key, value any) bool {
+		clientOrderID, ok := strings.CutPrefix(key.(string), symbol+"|")
+		if known := value.(knownOrderID); !ok || known.id != order.OrderID || known.baseURL != baseURL {
+			return true
+		}
+		order.ClientOrderID = clientOrderID
+		return false
+	})
+}
+
 // RestoreOrderRef takes back what OrderRef returned.
 func RestoreOrderRef(symbol, clientOrderID, ref string) {
 	number, baseURL, ok := strings.Cut(ref, "@")
@@ -244,19 +261,18 @@ func classifyLookupResponse(resp *http.Response, doErr error) (*Order, error) {
 	return &order, nil
 }
 
-// historyMaxAge is how far back an order is searched for in the history;
-// Binance TH keeps ten days by default. historyPage is its largest page.
+// historyPage is the largest page of the order history, historyPages how many
+// are searched before the search is given up.
 const (
-	historyMaxAge = 7 * 24 * time.Hour
-	historyPage   = 1000
-	historyPages  = 10
+	historyPage  = 1000
+	historyPages = 10
 )
 
 // findInHistory searches the account's orders of a symbol since shortly before
 // an order was sent. The lookup by client order ID found nothing; only when the
 // history lacks the order too, ErrOrderNotFound says that it never arrived.
 func findInHistory(ctx context.Context, client *http.Client, baseURL, path, apiKey, symbol, clientOrderID string, since time.Time, sign func(string) string) (*Order, error) {
-	if since.IsZero() || time.Since(since) > historyMaxAge {
+	if since.IsZero() {
 		return nil, ErrOrderNotFound
 	}
 	from := fmt.Sprintf("startTime=%d", since.Add(-5*time.Minute).UnixMilli())

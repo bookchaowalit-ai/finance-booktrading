@@ -622,3 +622,25 @@ async def test_kill_reports_a_go_fill_only_when_the_order_has_ended():
     second = {"unreconciled": [], "partial_fills": []}
     await bot._report_go_fill(None, second, "BTCTHB", "11", "BUY")
     assert second["partial_fills"][0]["executedQty"] == 0.5 and not bot._go_cancels
+
+
+@pytest.mark.asyncio
+async def test_unreported_go_cancels_survive_a_restart():
+    class Store:
+        saved = None
+
+        async def set(self, key, value):
+            self.saved = (key, value)
+
+        async def get(self, key):
+            return self.saved[1] if self.saved and self.saved[0] == key else None
+
+    store = Store()
+    bot = RealGridBot()
+    bot.set_redis(store)
+    bot._go_cancels[("BTCTHB", "11")] = "BUY"
+    await bot._save_go_cancels()
+    restarted = RealGridBot()
+    restarted.set_redis(store)
+    await restarted._load_go_cancels()
+    assert restarted._go_cancels == {("BTCTHB", "11"): "BUY"}

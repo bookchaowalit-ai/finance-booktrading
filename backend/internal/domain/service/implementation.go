@@ -1422,14 +1422,22 @@ func (s *BotServiceImpl) parkSignalOrders(orders *signalOrderBook) {
 func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalConfig, pending map[string]*gridPendingOrder) {
 	// Without signals the loop still protects what is held, and subscribes again
 	// on the ticker. A nil channel is never ready.
+	// Subscribing can hang, so the loop does not wait for it.
 	var signalChan <-chan *output.OrderSignal
+	subscribed, subscribing := make(chan (<-chan *output.OrderSignal), 1), false
 	subscribe := func() {
-		ch, err := s.orderSignalSub.SubscribeOrderSignals(ctx)
-		if err != nil {
-			logger.Error("Failed to subscribe to order signals for auto mode", "error", err)
+		if subscribing {
 			return
 		}
-		signalChan = ch
+		subscribing = true
+		go func() {
+			ch, err := s.orderSignalSub.SubscribeOrderSignals(ctx)
+			if err != nil {
+				logger.Error("Failed to subscribe to order signals for auto mode", "error", err)
+				ch = nil
+			}
+			subscribed <- ch
+		}()
 	}
 	subscribe()
 	orders := newSignalOrderBook()
@@ -1454,6 +1462,8 @@ func (s *BotServiceImpl) autoTradingLoop(ctx context.Context, cfg input.SignalCo
 		case <-ctx.Done():
 			logger.Info("Auto bot stopped (context cancelled)")
 			return
+		case signalChan = <-subscribed:
+			subscribing = false
 		case signal, ok := <-signalChan:
 			if !ok {
 				signalChan = nil

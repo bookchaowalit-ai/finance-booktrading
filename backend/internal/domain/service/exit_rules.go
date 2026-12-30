@@ -125,24 +125,29 @@ func (e *liveGridExchange) sellable(ctx context.Context, provider string, quanti
 // reached the account, and the size below which a rest cannot be sold. When
 // the exchange cannot tell, all of it is tried: a refused order is retried, an
 // exit that was never sent protects nothing. missing is how much of the
-// position is not on the account any more: sold or moved by someone else; owned
-// is what the account holds of the coin, -1 when not known.
-func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees float64, market bool) (quantity, dust, missing, owned float64) {
+// position is not on the account any more: sold or moved by someone else.
+func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees float64, market bool) (quantity, dust, missing float64) {
 	position -= fees
 	quantity, dust = position, position*1e-9 // float noise
 	sizer, ok := ex.(exitSizer)
 	if !ok {
-		return quantity, dust, 0, -1
+		return quantity, dust, 0
 	}
 	qty, smallest, owned, err := sizer.sellable(ctx, provider, position, market)
 	if err != nil {
 		logger.Warn("Exit size not known, trying the whole position", "symbol", symbol, "error", err)
-		return quantity, dust, 0, -1
+		return quantity, dust, 0
 	}
 	if owned >= 0 {
 		missing = math.Max(0, position-owned)
 	}
-	return qty, math.Max(dust, smallest), missing, owned
+	return qty, math.Max(dust, smallest), missing
+}
+
+// worthMissing reports whether missing is at least the smallest sellable size:
+// less can be a fee.
+func worthMissing(missing, dust float64) bool {
+	return missing > positionEpsilon && missing >= dust*(1-1e-6)
 }
 
 // balanceLag is how long after a buy the balance may not show it yet.
@@ -216,38 +221,15 @@ func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *g
 
 // lookupOrder is ex.lookup for an order of a position. A miss counts as one with
 // other keys too once those are proven to be of the same account (proof, nil
-// without a position). And a sell whose coins left the account was sold, however
-// long the exchange does not find it: sent again, it would sell other coins. A
-// miss means that the order history lacks the order too (see
-// exchange.findInHistory): that is the exchange's own record of every order, also
-// of one that filled in part. So without a balance from before the sell it is
-// believed; waiting for one instead would leave a triggered stop unsent.
-func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof, now time.Time) (gridOrderReport, error) {
+// without a position). A miss means that the order history lacks the order too
+// (see exchange.findInHistory). The account balance is not asked: the owner and
+// the strategy trade the same coins there, so it says nothing of one order.
+func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof) (gridOrderReport, error) {
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
-		report, err = gridOrderReport{state: gridOrderNotFound}, nil
+		return gridOrderReport{state: gridOrderNotFound}, nil
 	}
-	if err != nil || report.state != gridOrderNotFound || order.side != "SELL" || !order.gone(now) {
-		return report, err
-	}
-	sizer, ok := ex.(exitSizer)
-	if !ok || order.ownedBefore <= 0 {
-		return report, nil
-	}
-	_, _, owned, err := sizer.sellable(ctx, order.provider, order.quantity, order.exit)
-	if err == nil && owned < 0 {
-		err = errors.New("balance not known")
-	}
-	if err != nil {
-		return report, fmt.Errorf("sell not found, and whether its coins are still there is not known: %w", err)
-	}
-	// It may have been cancelled after a part was sold.
-	sold := math.Min(order.ownedBefore-owned, order.quantity)
-	if sold > math.Max(order.dust/2, positionEpsilon) {
-		logger.Warn("Sell not found on the exchange, but coins are gone: taken as sold", "symbol", symbol, "clientOrderId", order.clientOrderID, "quantity", sold)
-		return gridOrderReport{state: gridOrderDone, executedQty: sold}, nil
-	}
-	return report, nil
+	return report, err
 }
 
 // exitClosed reports whether the rest of a position is too small to sell. A
@@ -476,9 +458,9 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust, missing, owned := exitSize(ctx, ex, provider, grid.symbol, book.position, book.fees, true)
+	quantity, dust, missing := exitSize(ctx, ex, provider, grid.symbol, book.position, book.fees, true)
 	book.exitRetryAt = book.now().Add(exitRetryDelay)
-	if missing > dust && sameKeys(ex, provider, book.proof) && book.now().Sub(book.boughtAt) >= balanceLag {
+	if worthMissing(missing, dust) && sameKeys(ex, provider, book.proof) && book.now().Sub(book.boughtAt) >= balanceLag {
 		s.reportMissing(grid.symbol, missing)
 		book.reduce(missing)
 	}
@@ -499,7 +481,6 @@ func (s *BotServiceImpl) gridExitStep(ctx context.Context, grid gridParams, book
 		provider:      provider,
 		exit:          true,
 		dust:          dust,
-		ownedBefore:   owned,
 	}, ex), true
 }
 
@@ -588,7 +569,7 @@ func (s *BotServiceImpl) dropMissing(ex gridExchange, orders *signalOrderBook, s
 	s.runningMu.RLock()
 	pos := s.positions[symbol]
 	s.runningMu.RUnlock()
-	if pos == nil || missing <= dust || !sameKeys(ex, pos.provider, pos.proof) || orders.now().Sub(pos.boughtAt) < balanceLag {
+	if pos == nil || !worthMissing(missing, dust) || !sameKeys(ex, pos.provider, pos.proof) || orders.now().Sub(pos.boughtAt) < balanceLag {
 		return 0
 	}
 	s.reportMissing(symbol, missing)
@@ -647,7 +628,7 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	if provider == "" {
 		provider = ex.currentProvider()
 	}
-	quantity, dust, missing, owned := exitSize(ctx, ex, provider, symbol, position, fees, true)
+	quantity, dust, missing := exitSize(ctx, ex, provider, symbol, position, fees, true)
 	orders.exitRetryAt[symbol] = orders.now().Add(exitRetryDelay)
 	position -= s.dropMissing(ex, orders, symbol, missing, dust)
 	if quantity <= 0 {
@@ -669,6 +650,5 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 		provider:      provider,
 		exit:          true,
 		dust:          dust,
-		ownedBefore:   owned,
 	}, ex)
 }

@@ -87,8 +87,9 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 
 // fit returns the largest quantity up to quantity that the rules allow.
 func (r sellRules) fit(quantity float64) float64 {
-	if r.maxQty > 0 {
-		quantity = math.Min(quantity, r.maxQty)
+	if r.maxQty > 0 && quantity > r.maxQty {
+		// In halves near the end, so that the last one is not too small to sell.
+		quantity = math.Min(math.Max(quantity/2, r.step), r.maxQty)
 	}
 	sellable := floorToStep(quantity, r.step)
 	if sellable < r.minQty {

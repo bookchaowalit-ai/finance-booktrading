@@ -379,6 +379,18 @@ func TestSelectedOnlyHoldsForSells(t *testing.T) {
 	}
 }
 
+// A cancelled order keeps the ID the bot gave it, for the strategy to tell.
+func TestARenamedOrderKeepsItsName(t *testing.T) {
+	rememberOrderID("https://a", "NAME", "grid-n-1", &Order{OrderID: 77})
+	order := &Order{OrderID: 77, ClientOrderID: "other"}
+	if nameOrder("https://b", "NAME", order); order.ClientOrderID != "other" {
+		t.Fatal("named after an order of another network")
+	}
+	if nameOrder("https://a", "NAME", order); order.ClientOrderID != "grid-n-1" {
+		t.Fatal(order.ClientOrderID)
+	}
+}
+
 func TestOldOrderIDsAreDropped(t *testing.T) {
 	rememberOrderID("u", "OLD", "id-1", &Order{OrderID: 7})
 	dropOldOrderIDs(time.Now().Add(time.Hour))

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"trading-bot-system/backend/internal/adapter/exchange"
-	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/domain/model"
 	"trading-bot-system/backend/internal/logger"
 )
@@ -128,10 +127,10 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 	if provider == "" {
 		provider = selected
 	}
-	dust, owned := 0.0, -1.0
+	dust := 0.0
 	if side == "SELL" && position > 0 {
 		var missing float64
-		quantity, dust, missing, owned = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
+		quantity, dust, missing = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
 		position -= s.dropMissing(ex, book, symbol, missing, dust)
 		if quantity <= 0 {
 			s.reportNothingSellable(symbol, "SELL signal", position)
@@ -140,12 +139,6 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 				delete(s.positions, symbol)
 				s.runningMu.Unlock()
 			}
-			return false
-		}
-		// Without the balance before it, a sell whose answer is lost cannot be
-		// judged, and a stop could sell the same coins again. This one can wait.
-		if _, sized := ex.(exitSizer); sized && currentPrice > 0 && owned < 0 && provider != string(config.ExchangeBitkub) {
-			logger.Warn("Signal SELL waits: balance not known", "symbol", symbol)
 			return false
 		}
 	}
@@ -158,7 +151,6 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 		submittedAt:   book.now(),
 		provider:      provider,
 		dust:          dust,
-		ownedBefore:   owned,
 	}, ex)
 }
 
@@ -251,7 +243,7 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 		proof = &known
 	}
 	s.runningMu.RUnlock()
-	report, err := lookupOrder(lookupCtx, ex, symbol, order, proof, book.now())
+	report, err := lookupOrder(lookupCtx, ex, symbol, order, proof)
 	cancel()
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count
@@ -352,6 +344,7 @@ func (s *BotServiceImpl) cancelStaleSignalOrder(ctx context.Context, book *signa
 	}
 	order.cancelRequestedAt = now
 	s.noteCancel(symbol, order)
+	_ = s.saveAuto(symbol, order) // the stop that asks for this cancel must survive a crash
 	activity, level, msg := "ORDER_CANCELING", "info", "cancel requested"
 	if err := ex.cancel(ctx, order.provider, order.clientOrderID, order.submittedAt); err != nil {
 		activity, level, msg = "RECONCILING", "warning", fmt.Sprintf("cancel failed, will retry: %v", err)

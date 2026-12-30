@@ -515,6 +515,24 @@ class RealGridBot:
             return False
         return True
 
+    async def _save_go_cancels(self):
+        """Go bot orders whose fill a containment still has to report survive a restart."""
+        if self._redis:
+            try:
+                await self._redis.set(
+                    "real_grid:go_cancels", json.dumps([[s, o, side] for (s, o), side in self._go_cancels.items()])
+                )
+            except Exception as e:
+                logger.warning("Failed to save the Go cancels to Redis: %s", e)
+
+    async def _load_go_cancels(self):
+        if self._redis:
+            try:
+                for symbol, order_id, side in json.loads(await self._redis.get("real_grid:go_cancels") or "[]"):
+                    self._go_cancels.setdefault((symbol, order_id), side)
+            except Exception as e:
+                logger.warning("Failed to load the Go cancels from Redis: %s", e)
+
     async def _load_state(self, symbol: str) -> bool:
         """Restore grid state from Redis. Returns True if restored."""
         if not self._redis:
@@ -617,6 +635,7 @@ class RealGridBot:
 
         logger.info("Real Grid Bot v2 started with %d symbol(s)", len(self.configs))
 
+        await self._load_go_cancels()
         for cfg in self.configs:
             self.states[cfg.symbol] = RealGridState(
                 symbol=cfg.symbol,
@@ -1428,6 +1447,7 @@ class RealGridBot:
                         if of_go_bot:
                             self._untrack_go_order(symbol, str(order_id))
                             self._go_cancels[(symbol, str(order_id))] = order.get("side", "")
+                            await self._save_go_cancels()
                         if not await self._cancel_order(symbol, str(order_id), client=client, close_journal=False):
                             result["failed"].append({"symbol": symbol, "orderId": order_id})
                             if of_go_bot:
@@ -1480,8 +1500,11 @@ class RealGridBot:
                         if executed is not None:
                             executions.append((symbol, order_id, side, executed, price, None))
 
-                for (symbol, order_id), side in list(self._go_cancels.items()):
+                go_cancels = list(self._go_cancels.items())
+                for (symbol, order_id), side in go_cancels:
                     await self._report_go_fill(client, result, symbol, order_id, side)
+                if go_cancels:
+                    await self._save_go_cancels()
 
                 def is_buy(item):
                     symbol, order_id, side = item[:3]

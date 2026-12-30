@@ -130,6 +130,16 @@ func accountTag(apiKey string, testnet bool) string {
 	return hex.EncodeToString(sum[:3])
 }
 
+// savedKey is the key, secret and network saved for provider now.
+func (m *ExchangeManager) savedKey(provider config.ExchangeProvider) config.ExchangeAPIKey {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if key := m.apiKeys[string(provider)]; key != nil {
+		return *key
+	}
+	return config.ExchangeAPIKey{}
+}
+
 // Snapshot is a manager with the exchange, keys and clients of this moment. A
 // bot does one round of work with one, so that a change of keys or exchange
 // cannot come between the price, the balance, the lookup and the order.
@@ -497,7 +507,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		defer m.live.sending.RUnlock()
 	}
 	// Keys removed or replaced since the snapshot are not used for a new order.
-	if otherKeys || m.live != nil && m.live.AccountTag(string(provider)) != m.AccountTag(string(provider)) {
+	if otherKeys || m.live != nil && m.live.savedKey(provider) != m.savedKey(provider) {
 		return nil, ErrOtherKeys // not sent
 	}
 	// Nor is an exchange that is not selected any more used for a new entry.
@@ -868,7 +878,9 @@ func (m *ExchangeManager) GetOrderStatusOn(ctx context.Context, provider config.
 		if adapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
 		}
-		return adapter.GetOrderStatus(ctx, symbol, orderID)
+		order, err := adapter.GetOrderStatus(ctx, symbol, orderID)
+		nameOrder(adapter.baseURL, symbol, order)
+		return order, err
 	default:
 		return nil, fmt.Errorf("order status not supported for exchange: %s", provider)
 	}

@@ -35,7 +35,6 @@ type storedOrder struct {
 	CancelUnsure  bool      `json:"cancel_unsure,omitempty"`
 	Exit          bool      `json:"exit,omitempty"`
 	Dust          float64   `json:"dust,omitempty"`
-	OwnedBefore   float64   `json:"owned_before"`
 	ExecutedQty   float64   `json:"executed_qty,omitempty"`
 	AvgPrice      float64   `json:"avg_price,omitempty"`
 	AvgQty        float64   `json:"avg_qty,omitempty"`
@@ -76,7 +75,7 @@ func storeOrder(o *gridPendingOrder) *storedOrder {
 		return nil
 	}
 	return &storedOrder{o.clientOrderID, o.side, o.level, o.quantity, o.price, o.submittedAt.UTC(), o.provider, o.unknown,
-		o.cancelUnsure, o.exit, o.dust, o.ownedBefore, o.executedQty, o.avgPrice, o.avgQty, o.baseFee, o.stopReason, o.peak, ""}
+		o.cancelUnsure, o.exit, o.dust, o.executedQty, o.avgPrice, o.avgQty, o.baseFee, o.stopReason, o.peak, ""}
 }
 
 func (o *storedOrder) pending() *gridPendingOrder {
@@ -85,7 +84,7 @@ func (o *storedOrder) pending() *gridPendingOrder {
 	}
 	return &gridPendingOrder{clientOrderID: o.ClientOrderID, side: o.Side, level: o.Level, quantity: o.Quantity, price: o.Price,
 		submittedAt: o.SubmittedAt, provider: o.Provider, unknown: o.Unknown, cancelUnsure: o.CancelUnsure, exit: o.Exit, dust: o.Dust,
-		ownedBefore: o.OwnedBefore, executedQty: o.ExecutedQty, avgPrice: o.AvgPrice, avgQty: o.AvgQty, baseFee: o.BaseFee,
+		executedQty: o.ExecutedQty, avgPrice: o.AvgPrice, avgQty: o.AvgQty, baseFee: o.BaseFee,
 		stopReason: o.StopReason, peak: o.Peak}
 }
 
@@ -147,6 +146,9 @@ func (st storedState) withoutPending() storedState {
 		proof := proofOf(o)
 		st.ProofID, st.ProofAt, st.ProofKeys = proof.clientOrderID, proof.submittedAt, proof.account
 		st.Peak = math.Max(st.Peak, o.peak)
+		if !slices.Contains(st.Levels, o.level) {
+			st.Levels = append(slices.Clone(st.Levels), o.level) // the grid holds it: not bought again
+		}
 		if st.Exiting == "" {
 			st.Exiting = o.stopReason // triggered while the buy was open
 		}
@@ -402,7 +404,7 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 		if o := st.Pending; o != nil {
 			found := true
 			if o.CancelUnsure || unsure[o.ClientOrderID] {
-				if found, err = s.findable(ctx, key.symbol, o); err != nil {
+				if found, err = s.findable(ctx, key.symbol, st); err != nil {
 					return nil, nil, nil, fmt.Errorf("%w: %s %s: %v", input.ErrOrderUnread, key.symbol, o.ClientOrderID, err)
 				}
 			}
@@ -424,13 +426,18 @@ func (s *BotServiceImpl) splitStates(ctx context.Context, states map[stateKey]st
 // cannot be told now, also because the keys are not the order's: what it filled
 // is then not known, and a guess could sell coins twice. The user puts the keys
 // back, or stops the bot to let go of the coins.
-func (s *BotServiceImpl) findable(ctx context.Context, symbol string, o *storedOrder) (bool, error) {
+func (s *BotServiceImpl) findable(ctx context.Context, symbol string, st storedState) (bool, error) {
+	o := st.Pending
 	ctx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
 	defer cancel()
 	ex := s.lookupFor(symbol)
 	report, err := ex.lookup(ctx, o.Provider, o.ClientOrderID, o.SubmittedAt)
-	if errors.Is(err, exchange.ErrReconcileUnsupported) {
-		return false, nil
+	if noExitRules(o.Provider) && errors.Is(err, exchange.ErrReconcileUnsupported) {
+		return false, nil // nothing is sold there by a rule
+	}
+	proof := buyProof{st.ProofID, st.ProofAt, st.ProofKeys}
+	if errors.Is(err, exchange.ErrOtherKeys) && proof.clientOrderID != "" && s.confirmAccount(ctx, symbol, o.Provider, &proof, ex) {
+		return false, nil // new keys of the same account: they would find it
 	}
 	return err == nil && report.state != gridOrderNotFound, err
 }

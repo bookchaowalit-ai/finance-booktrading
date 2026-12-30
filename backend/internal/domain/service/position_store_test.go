@@ -403,3 +403,60 @@ func TestResumedCoinsKeepTheirRule(t *testing.T) {
 		t.Fatal("the rule of another user outlives the coins")
 	}
 }
+
+// The stop that cancels a buy is stored before the cancel goes out.
+func TestAStopIsStoredBeforeItsCancel(t *testing.T) {
+	repo := &positionStoreRepo{}
+	svc := storeService(repo, newExitExchange())
+	book := newGridBook(testGrid)
+	book.exiting = model.ExitStopLoss
+	order := &gridPendingOrder{clientOrderID: "b", side: "BUY", quantity: 1, price: 100, executedQty: 0.4, submittedAt: time.Now(), cancelNow: true, provider: "binance"}
+	book.pending = order
+	stored := ""
+	ex := &cancelHook{exitExchange: newExitExchange(), before: func() { stored = string(repo.rows[stateKey{model.BotModeGrid, testGrid.symbol}]) }}
+	svc.cancelStaleGridOrder(context.Background(), testGrid, book, order, ex)
+	if !strings.Contains(stored, model.ExitStopLoss) {
+		t.Fatalf("stored before the cancel: %q", stored)
+	}
+}
+
+type cancelHook struct {
+	*exitExchange
+	before func()
+}
+
+func (c *cancelHook) cancel(ctx context.Context, provider, id string, since time.Time) error {
+	c.before()
+	return c.exitExchange.cancel(ctx, provider, id, since)
+}
+
+// No keys of the exchange at all: the fill of the cancelled order is not known.
+func TestStartWaitsWithoutTheKeysOfTheExchange(t *testing.T) {
+	ex := newExitExchange()
+	ex.lookupErr = exchange.ErrReconcileUnsupported
+	svc := storeService(&positionStoreRepo{}, ex)
+	order := &gridPendingOrder{clientOrderID: "x", side: "SELL", quantity: 1, executedQty: 0.3, cancelUnsure: true, provider: "binance_th"}
+	states := map[stateKey]storedState{{model.BotModeGrid, testGrid.symbol}: {Quantity: 1, Cost: 100, Pending: storeOrder(order)}}
+	if _, _, _, err := svc.splitStates(context.Background(), states, model.BotModeGrid, testGrid.symbol, nil); !errors.Is(err, input.ErrOrderUnread) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+type hangingSubscriber struct{ MockRedisPublisher }
+
+func (*hangingSubscriber) SubscribeOrderSignals(ctx context.Context) (<-chan *output.OrderSignal, error) {
+	select {} // a server that never answers
+}
+
+func TestAutoDoesNotWaitForTheSubscription(t *testing.T) {
+	svc := NewBotService(&positionStoreRepo{}, &hangingSubscriber{}, &MockWebSocketBroadcaster{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { svc.autoTradingLoop(ctx, input.SignalConfig{}, nil); close(done) }()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the loop hangs with the subscription")
+	}
+}
