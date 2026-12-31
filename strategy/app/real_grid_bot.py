@@ -460,6 +460,8 @@ class RealGridBot:
         if not state:
             return True
         self._prune_order_meta(symbol, state)
+        if symbol in self._state_unread:
+            return False  # it would overwrite the saved lots
         try:
             data = {
                 "active_buys": {str(k): v for k, v in state.active_buys.items()},
@@ -537,6 +539,10 @@ class RealGridBot:
             except Exception as e:
                 logger.warning("Failed to load the Go cancels from Redis: %s", e)
 
+    # Symbols whose saved lots could not be read yet. They are not traded and not
+    # saved, or the saved lots would be lost.
+    _state_unread: frozenset = frozenset()
+
     async def _load_state(self, symbol: str) -> bool:
         """Restore grid state from Redis. Returns True if restored."""
         if not self._redis:
@@ -544,6 +550,7 @@ class RealGridBot:
         try:
             raw = await self._redis.get(f"real_grid:{symbol}:state")
             if not raw:
+                self._state_unread -= {symbol}
                 return False
             data = json.loads(raw)
             state = self.states[symbol]
@@ -607,9 +614,11 @@ class RealGridBot:
                 symbol, len(state.active_buys), len(state.active_sells), state.daily_pnl,
                 state.cumulative_pnl, state.current_order_size,
             )
+            self._state_unread -= {symbol}
             return True
         except Exception as e:
-            logger.warning("Failed to load state from Redis for %s: %s", symbol, e)
+            self._state_unread |= {symbol}
+            logger.warning("Failed to load state from Redis for %s, not trading it until this works: %s", symbol, e)
             return False
 
     async def start(self):
@@ -656,6 +665,9 @@ class RealGridBot:
 
         while self._running:
             try:
+                for symbol in self._state_unread:
+                    async with self._tick_lock:
+                        await self._load_state(symbol)
                 if not self._enabled:
                     await asyncio.sleep(30)
                     continue
@@ -664,6 +676,8 @@ class RealGridBot:
                     for cfg in self.configs:
                         if not self._enabled:
                             break  # killed mid-round: free the lock for containment
+                        if cfg.symbol in self._state_unread:
+                            continue
                         await self._tick(cfg)
                 await asyncio.sleep(self.configs[0].poll_interval_sec)
             except asyncio.CancelledError:
@@ -699,6 +713,8 @@ class RealGridBot:
             busy.append("grid is on")
         if not self._redis:
             busy.append("the grid's saved lots cannot be read, restart it with Redis running")
+        unread = self._state_unread | ({cfg.symbol for cfg in self.configs} - set(self.states))
+        busy += [f"grid {symbol}: saved lots not read yet, try again" for symbol in sorted(unread)]
         if getattr(self, "_resyncing", False) or self._containment_running() or getattr(self, "_inflight_orders", 0) or self._tick_lock.locked():
             busy.append("grid is stopping")
         if not busy:
@@ -1376,6 +1392,9 @@ class RealGridBot:
                 listed = resp.json()
                 if listed.get("own_account") is not True:
                     return False
+                if listed.get("keys_unread"):
+                    logger.error("Kill: the stored main keys were not read, %s may have more open orders", symbol)
+                    result["failed"].append({"symbol": symbol, "orderId": None, "reason": "main_account"})
                 accounts.add(listed.get("account"))
                 if len(accounts) > 1:
                     logger.error("Kill: the main account changed during containment")

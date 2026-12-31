@@ -407,10 +407,11 @@ class DCABot:
             return False
         return True
 
-    async def _load_states(self):
+    async def _load_states(self) -> bool:
         """Load states from Redis."""
         if not self._redis:
-            return
+            return False
+        read = True
         for cfg in self.configs:
             try:
                 data = await self._redis.hgetall(f"dca_bot:{cfg.symbol}:state")
@@ -433,6 +434,8 @@ class DCABot:
                                 cfg.symbol, state.total_trades, state.total_bought_base, state.total_spent_thb)
             except Exception as e:
                 logger.warning("Failed to load DCA state for %s: %s", cfg.symbol, e)
+                read = False
+        return read
 
     def get_status(self) -> Dict:
         """Get status of all DCA bots."""

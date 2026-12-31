@@ -689,6 +689,17 @@ async def test_an_unread_main_account_does_not_stop_the_other_cancels(monkeypatc
 
 
 @pytest.mark.asyncio
+async def test_main_orders_listed_with_unsure_keys_are_cancelled_but_not_contained(monkeypatch):
+    bot, posted = _bot(monkeypatch)
+    order = {"orderId": 77, "side": "SELL", "price": "2100000", "status": "NEW", "origQty": "1"}
+    _with_main_account(bot, lambda symbol: _response(200, {"own_account": True, "keys_unread": True, "orders": [order] if symbol == "BTCTHB" else []}))
+    result = await bot.kill()
+    assert 77 in [b["orderId"] for u, b in posted if u.endswith("/api/trade/cancel-order")]
+    assert result["contained"] is False
+    assert any(f.get("reason") == "main_account" for f in result["failed"])
+
+
+@pytest.mark.asyncio
 async def test_an_account_split_during_the_kill_is_not_contained(monkeypatch):
     bot, _ = _bot(monkeypatch)
     _with_main_account(bot, lambda symbol: _response(200, {"own_account": False, "orders": []}))

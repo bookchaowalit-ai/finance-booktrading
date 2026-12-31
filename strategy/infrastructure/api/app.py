@@ -1484,10 +1484,17 @@ def register_routes(app: FastAPI):
 
         body = await request.json()
         orders_closed, coins_sold = body.get("orders_closed") is True, body.get("coins_sold") is True
-        use = await get_real_grid_bot().account_change(orders_closed, coins_sold)
+        grid = get_real_grid_bot()
+        use = await grid.account_change(orders_closed, coins_sold)
         for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
             if bot._running:
                 use["busy"].append(f"{name} is on")
+            else:
+                # Not started here: what an earlier run saved was never read.
+                bot._redis = bot._redis or grid._redis
+                if not await bot._load_states():
+                    use["busy"].append(f"{name}: saved coins not read")
+                    continue
             for symbol, state in bot.states.items():
                 held = state.position_base if name == "trend" else state.total_bought_base - state.total_sold_base
                 if held > 1e-9 and coins_sold and not use["busy"]:

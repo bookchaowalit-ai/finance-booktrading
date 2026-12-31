@@ -63,6 +63,58 @@ func TestStoredStrategyKeysAreLoadedApart(t *testing.T) {
 	}
 }
 
+// Equal balances after a restart cannot prove it again.
+func TestTheProofOfTwoAccountsOutlivesARestart(t *testing.T) {
+	m := managerWith("main-key")
+	m.strategy.loaded = false
+	m.strategy.load([]database.ExchangeAPIKey{
+		{Provider: strategyRow + string(th), APIKey: "strategy-key"},
+		{Provider: proofRow + string(th), APIKey: accountTag("strategy-key", false) + ":" + accountTag("main-key", false) + ",older1"},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	account, own, err := m.StrategyAccount(ctx, th)
+	if err != nil || !own {
+		t.Fatalf("own=%v err=%v", own, err)
+	}
+	if got := m.SeparateAccounts(ctx, th, account); len(got) != 2 || !slices.Contains(got, accountTag("main-key", false)) {
+		t.Fatalf("got %v", got)
+	}
+	// Other strategy keys: nothing is proven for them.
+	m.strategy.keys.use(string(th), &config.ExchangeAPIKey{APIKey: "next-key", APISecret: "dummy", Enabled: true})
+	account, _, _ = m.StrategyAccount(ctx, th)
+	if got := m.SeparateAccounts(ctx, th, account); len(got) != 0 {
+		t.Fatalf("proof of other keys used: %v", got)
+	}
+}
+
+func TestOneDepositAddressIsOneAccount(t *testing.T) {
+	on := func(thb, address string) *ExchangeManager {
+		return &ExchangeManager{currentProvider: th, binanceTHAdapter: newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/api/v1/accountV2":
+				_, _ = w.Write([]byte(`{"balances":[{"asset":"THB","free":"` + thb + `","locked":"0"}]}`))
+			case address == "":
+				w.WriteHeader(http.StatusBadRequest)
+			default:
+				_, _ = w.Write([]byte(`{"address":"` + address + `","coin":"BTC"}`))
+			}
+		})}
+	}
+	for name, c := range map[string]struct {
+		one, two *ExchangeManager
+		want     error
+	}{
+		"late balances of one account": {on("100", "addr1"), on("70", "addr1"), errSameAccount},
+		"two accounts":                 {on("100", "addr1"), on("70", "addr2"), nil},
+		"no address to read":           {on("100", "addr1"), on("70", ""), nil},
+	} {
+		if err := separate(context.Background(), c.one, c.two); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func still(context.Context) error { return nil }
 
 func TestStrategyKeysAreSavedOnlyWhenProvenSeparate(t *testing.T) {

@@ -1,6 +1,7 @@
 """The strategy bots do not sell coins the Go bot holds (no network)."""
 
 import asyncio
+import importlib
 import math
 from unittest.mock import AsyncMock, MagicMock
 
@@ -135,6 +136,36 @@ def test_what_was_settled_must_be_saved_before_the_account_changes():
     for _ in range(2):  # asked again without the owner's word: still not saved
         assert asyncio.run(bot.account_change(orders_closed=True, coins_sold=True))["busy"]
         assert asyncio.run(bot.account_change())["busy"]
+
+
+def test_lots_that_could_not_be_read_are_neither_overwritten_nor_taken_for_none():
+    bot, state = _still_grid()
+    bot._last_kill_contained = True
+    bot._redis.get = AsyncMock(side_effect=ConnectionError("down"))
+    assert asyncio.run(bot._load_state("BTCTHB")) is False
+    assert asyncio.run(bot.account_change(orders_closed=True))["busy"]
+    assert asyncio.run(bot._save_state("BTCTHB")) is False
+    bot._redis.set.assert_not_called()
+    bot._redis.get = AsyncMock(return_value='{"filled_buy_prices": {"100.0": 0}, "lot_qty": {"100.0": 0.5}}')
+    assert asyncio.run(bot._load_state("BTCTHB")) is True
+    assert asyncio.run(bot.account_change(orders_closed=True)) == {"busy": [], "orders": [], "holding": ["grid BTCTHB"]}
+
+
+def test_a_grid_that_has_not_started_does_not_answer_for_its_lots():
+    bot, _ = _still_grid()
+    bot.states.clear()
+    assert asyncio.run(bot.account_change(orders_closed=True))["busy"]
+
+
+@pytest.mark.parametrize("module, name", [("app.dca_bot", "DCABot"), ("app.trend_bot", "TrendFollowingBot")])
+def test_bots_that_are_off_tell_whether_their_saved_coins_were_read(module, name):
+    bot = getattr(importlib.import_module(module), name)()
+    bot.configs = [MagicMock(symbol="BTCTHB")]
+    assert asyncio.run(bot._load_states()) is False
+    bot._redis = MagicMock(hgetall=AsyncMock(return_value={}))
+    assert asyncio.run(bot._load_states()) is True
+    bot._redis.hgetall.side_effect = ConnectionError("down")
+    assert asyncio.run(bot._load_states()) is False
 
 
 def test_the_account_stays_when_the_saved_lots_were_not_read():

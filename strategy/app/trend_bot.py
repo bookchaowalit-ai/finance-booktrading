@@ -482,9 +482,10 @@ class TrendFollowingBot:
             return False
         return True
 
-    async def _load_states(self):
+    async def _load_states(self) -> bool:
         if not self._redis:
-            return
+            return False
+        read = True
         for cfg in self.configs:
             try:
                 data = await self._redis.hgetall(f"trend_bot:{cfg.symbol}:state")
@@ -506,6 +507,8 @@ class TrendFollowingBot:
                                 cfg.symbol, state.total_trades, state.position_base, state.realized_pnl_thb)
             except Exception as e:
                 logger.warning("Failed to load trend state for %s: %s", cfg.symbol, e)
+                read = False
+        return read
 
     def get_status(self) -> Dict:
         result = {}

@@ -483,6 +483,7 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	account, own, err := h.manager.StrategyAccount(ctx, provider)
 	cancel()
+	keysUnread := main && err != nil
 	if main {
 		if err == nil && !own {
 			// One account for all bots: the list without a name has them all.
@@ -507,6 +508,8 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 		"orders":      orders,
 		"own_account": own,
 		"account":     accountName(provider, account),
+		// The stored main keys may be others than those just used: not all is listed.
+		"keys_unread": keysUnread,
 	})
 }
 

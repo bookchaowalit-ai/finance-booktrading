@@ -361,6 +361,9 @@ func (m *ExchangeManager) GetStoredAPIKeyInfos(ctx context.Context) ([]StoredAPI
 	}
 	result := make([]StoredAPIKeyInfo, 0, len(keys))
 	for _, k := range keys {
+		if strings.HasPrefix(k.Provider, proofRow) {
+			continue // no keys
+		}
 		provider, own := strings.CutPrefix(k.Provider, strategyRow)
 		account := ""
 		if own {

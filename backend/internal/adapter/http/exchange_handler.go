@@ -172,6 +172,11 @@ func (h *ExchangeHandler) StrategyAccount(w http.ResponseWriter, r *http.Request
 	if err == nil && (req.Provider != string(config.ExchangeBinanceTH) || (r.Method == http.MethodDelete && !own)) {
 		err = errors.New("nothing changed: the strategy bots have no account of their own on this exchange")
 	}
+	// What the bots remember is about the exchange in use: the owner's word on
+	// another one must not make them forget it.
+	if err == nil && h.manager.GetCurrentProvider() != config.ExchangeProvider(req.Provider) {
+		err = errors.New("nothing changed: select this exchange first, then change the strategy bots' account on it")
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return

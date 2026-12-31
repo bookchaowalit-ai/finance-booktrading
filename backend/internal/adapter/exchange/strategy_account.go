@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"trading-bot-system/backend/internal/adapter/database"
 	"trading-bot-system/backend/internal/config"
+	"trading-bot-system/backend/internal/logger"
 )
 
 // The strategy bots (grid, DCA, trend) can trade with keys of their own, so that
@@ -19,6 +21,11 @@ import (
 // keys are stored under strategyRow + provider. Without them the strategy bots
 // use the main keys.
 const strategyRow = "strategy:"
+
+// proofRow + provider keeps, among the stored keys, which main keys were seen to
+// be of another account than the strategy keys: "strategy tag:main tag,main tag".
+// Tags only, no keys. It starts with strategyRow, so it is never taken for main keys.
+const proofRow = strategyRow + "proof:"
 
 // proofRetry is how long an account that could not be told from the main one
 // is left before the balances are compared again.
@@ -61,7 +68,14 @@ func (s *strategyAccount) load(keys []database.ExchangeAPIKey) {
 		return
 	}
 	for _, key := range keys {
-		if provider, ok := strings.CutPrefix(key.Provider, strategyRow); ok {
+		if provider, ok := strings.CutPrefix(key.Provider, proofRow); ok {
+			strategy, mains, _ := strings.Cut(key.APIKey, ":")
+			for _, main := range strings.Split(mains, ",") {
+				if strategy != "" && main != "" {
+					s.proven[accountPair{config.ExchangeProvider(provider), main, strategy}] = true
+				}
+			}
+		} else if provider, ok := strings.CutPrefix(key.Provider, strategyRow); ok {
 			s.keys.use(provider, &config.ExchangeAPIKey{APIKey: key.APIKey, APISecret: key.APISecret, UseTestnet: key.UseTestnet, Enabled: true})
 		}
 	}
@@ -199,18 +213,44 @@ func (m *ExchangeManager) SeparateAccounts(ctx context.Context, provider config.
 		s.tried[pair] = time.Now()
 	}
 	s.mu.Unlock()
-	different := compare && differentAccounts(ctx, main.GetBalances, strategy.GetBalances) == nil
+	if compare && separate(ctx, main, strategy) == nil {
+		s.prove(pair)
+	}
+	return append(mainKeys, s.provenFor(provider, pair.strategy)...)
+}
+
+// provenFor lists the main keys, by tag, proven to be of another account than strategy.
+func (s *strategyAccount) provenFor(provider config.ExchangeProvider, strategy string) (mainKeys []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if different {
-		s.proven[pair] = true
-	}
 	for p := range s.proven {
-		if p.provider == provider && p.strategy == pair.strategy {
+		if p.provider == provider && p.strategy == strategy {
 			mainKeys = append(mainKeys, p.main)
 		}
 	}
+	slices.Sort(mainKeys)
 	return mainKeys
+}
+
+// separate is nil when a and b, both on Binance TH, are different accounts. The
+// balances have to show it; one deposit address for both proves the opposite,
+// also when a late answer made the balances differ.
+func separate(ctx context.Context, a, b *ExchangeManager) error {
+	if err := differentAccounts(ctx, a.GetBalances, b.GetBalances); err != nil {
+		return err
+	}
+	one, two := a.binanceTH(), b.binanceTH()
+	if one == nil || two == nil {
+		return nil
+	}
+	first, err := one.DepositAddress(ctx, "BTC")
+	if err != nil || first == "" {
+		return nil // a sub-account may have none: the balances decide
+	}
+	if second, err := two.DepositAddress(ctx, "BTC"); err == nil && second == first {
+		return errSameAccount
+	}
+	return nil
 }
 
 // sameAmounts compares totals; adding free and locked up can differ in the last digit.
@@ -289,7 +329,7 @@ func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider
 	if main.savedKey(name).APIKey == apiKey {
 		return errSameAccount
 	}
-	if err := differentAccounts(ctx, main.GetBalances, trialAccount(name, apiKey, apiSecret, false).GetBalances); err != nil {
+	if err := separate(ctx, main, trialAccount(name, apiKey, apiSecret, false)); err != nil {
 		return err
 	}
 	if err := ready(ctx); err != nil {
@@ -305,8 +345,18 @@ func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider
 // prove keeps that the two keys were seen to be of different accounts.
 func (s *strategyAccount) prove(pair accountPair) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.proven[pair] = true
+	s.mu.Unlock()
+	if s.keys.dbRepo == nil {
+		return
+	}
+	// A restart must not lose it: equal balances could not prove it again.
+	ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+	defer cancel()
+	row := pair.strategy + ":" + strings.Join(s.provenFor(pair.provider, pair.strategy), ",")
+	if err := s.keys.dbRepo.SaveAPIKey(ctx, proofRow+string(pair.provider), row, "-", false); err != nil {
+		logger.Warn("The proof of two accounts is not stored; after a restart the balances are compared again", "error", err)
+	}
 }
 
 // CheckMainKeys refuses main keys that are not shown to be of another account
@@ -319,7 +369,7 @@ func (m *ExchangeManager) CheckMainKeys(ctx context.Context, provider, apiKey, a
 	}
 	err = errSameAccount
 	if strategy.savedKey(name).APIKey != apiKey {
-		err = differentAccounts(ctx, strategy.GetBalances, trialAccount(name, apiKey, apiSecret, useTestnet).GetBalances)
+		err = separate(ctx, strategy, trialAccount(name, apiKey, apiSecret, useTestnet))
 	}
 	if err != nil {
 		return fmt.Errorf("the strategy bots have an account of their own; use other keys here, or delete theirs first: %w", err)

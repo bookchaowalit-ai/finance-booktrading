@@ -257,8 +257,30 @@ func TestTheMainAccountIsListedApartOnlyWhenThereAreTwo(t *testing.T) {
 	}
 }
 
+// The owner's word about one exchange must not reach bots that trade on another.
+func TestStrategyKeysOfAnExchangeNotInUseStay(t *testing.T) {
+	m := ownAccountHandler(t).manager
+	if err := m.ConfigureExchange("bitkub", "main-key", "dummy", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetCurrentProvider(config.ExchangeBitkub); err != nil {
+		t.Fatal(err)
+	}
+	h := NewExchangeHandler(m)
+	asked := false
+	h.SetStrategyUse(func(context.Context, OwnerChecked) (StrategyUse, error) { asked = true; return StrategyUse{}, nil })
+	rec := httptest.NewRecorder()
+	h.StrategyAccount(rec, httptest.NewRequest(http.MethodDelete, "/api/exchange/strategy-account", strings.NewReader(`{"provider":"binance_th","orders_closed":true,"coins_sold":true}`)))
+	if _, own, _ := m.StrategyAccount(context.Background(), config.ExchangeBinanceTH); rec.Code != http.StatusBadRequest || asked || !own {
+		t.Fatalf("got %d, bots told: %v, own keys kept: %v", rec.Code, asked, own)
+	}
+}
+
 func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	m := ownAccountHandler(t).manager
+	if err := m.SetCurrentProvider(config.ExchangeBinanceTH); err != nil {
+		t.Fatal(err)
+	}
 	h := NewExchangeHandler(m)
 	del := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
