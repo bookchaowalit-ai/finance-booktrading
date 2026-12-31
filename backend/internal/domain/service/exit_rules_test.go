@@ -56,6 +56,9 @@ func (e *exitExchange) sellable(ctx context.Context, provider string, quantity f
 		owned = e.free
 	}
 	if e.sizeErr != nil {
+		if e.gone && e.free == 0 {
+			return 0, 0, 1, e.sizeErr // read: all of it is locked
+		}
 		return 0, 0, -1, e.sizeErr
 	}
 	if e.noFree {

@@ -161,9 +161,12 @@ func TestSellableQuantityWithoutExchangeInfoLeavesLockedCoins(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		w.Write([]byte(`{"balances":[{"asset":"LOCKED","free":"0.6","locked":"0.4"},{"asset":"THB","free":"900","locked":"0"}]}`))
+		w.Write([]byte(`{"balances":[{"asset":"LOCKED","free":"0.6","locked":"0.4"},{"asset":"ALLLOCKED","free":"0","locked":"1"},{"asset":"THB","free":"900","locked":"0"}]}`))
 	})
 	m := &ExchangeManager{binanceTHAdapter: a}
+	if qty, _, owned, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "ALLLOCKEDTHB", 1, true); err == nil || qty != 0 || owned != 1 {
+		t.Fatalf("all locked: qty=%v owned=%v err=%v", qty, owned, err)
+	}
 	if qty, _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "LOCKEDTHB", 1, true); err == nil || qty != 0.6 {
 		t.Fatalf("qty=%v err=%v", qty, err)
 	}

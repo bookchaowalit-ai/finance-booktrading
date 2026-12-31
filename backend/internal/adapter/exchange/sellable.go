@@ -41,7 +41,8 @@ type sellRules struct {
 // be a multiple of the lot step. When the free balance cannot be read, all of
 // quantity counts as free.
 //
-// With an error, sellable is a guess to try (see guessSize).
+// With an error, sellable is a guess to try (see guessSize), and owned is only
+// known (not -1) to say that nothing is free now.
 func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest, owned float64, err error) {
 	m.mu.RLock()
 	executor := m.binanceExecutor
@@ -58,7 +59,8 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 			return 0, 0, -1, fmt.Errorf("Binance order executor not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, executor.httpClient, executor.baseURL+executor.apiRoot()+"/exchangeInfo", symbol, market); err != nil {
-			return guessSize(symbol, freeAtMost(quantity, symbol, func() ([]Balance, error) { return m.getBinanceBalances(ctx) })), 0, -1, err
+			free, known := freeAtMost(quantity, symbol, func() ([]Balance, error) { return m.getBinanceBalances(ctx) })
+			return guessSize(symbol, free), 0, known, err
 		}
 		balances, err = m.getBinanceBalances(ctx)
 	case config.ExchangeBinanceTH:
@@ -66,7 +68,8 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 			return 0, 0, -1, fmt.Errorf("Binance TH adapter not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, thAdapter.httpClient, thAdapter.baseURL+"/api/v1/exchangeInfo", symbol, market); err != nil {
-			return guessSize(symbol, freeAtMost(quantity, symbol, func() ([]Balance, error) { return thAdapter.GetBalances(ctx) })), 0, -1, err
+			free, known := freeAtMost(quantity, symbol, func() ([]Balance, error) { return thAdapter.GetBalances(ctx) })
+			return guessSize(symbol, free), 0, known, err
 		}
 		balances, err = thAdapter.GetBalances(ctx)
 	case config.ExchangeBitkub:
@@ -97,8 +100,8 @@ var quoteCoins = []string{"FDUSD", "USDT", "USDC", "BUSD", "THB", "BTC", "ETH", 
 
 // freeAtMost is quantity, or what is free of the symbol's coin when that is less:
 // without lot rules the coin is known by the symbol only. A part that is locked
-// must not keep the rest from being sold.
-func freeAtMost(quantity float64, symbol string, read func() ([]Balance, error)) float64 {
+// must not keep the rest from being sold. owned is -1, or known when nothing is free.
+func freeAtMost(quantity float64, symbol string, read func() ([]Balance, error)) (free, owned float64) {
 	base := ""
 	for _, quote := range quoteCoins {
 		if coin, ok := strings.CutSuffix(symbol, quote); ok && coin != "" {
@@ -108,15 +111,18 @@ func freeAtMost(quantity float64, symbol string, read func() ([]Balance, error))
 	}
 	balances, err := read()
 	if base == "" || err != nil {
-		return quantity
+		return quantity, -1
 	}
-	free := 0.0
 	for _, b := range balances {
 		if strings.EqualFold(b.Currency, base) {
 			free += b.Free
+			owned += b.Free + b.Locked
 		}
 	}
-	return math.Min(quantity, free)
+	if free > 0 {
+		return math.Min(quantity, free), -1
+	}
+	return 0, owned
 }
 
 // fit returns the largest quantity up to quantity that the rules allow.
