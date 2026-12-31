@@ -517,7 +517,7 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 // request is about the strategy bots' account.
 const mainAccount = "main"
 
-// byOrderID does an action on one order by its ID: on the main account when that
+// byOrderID reads one order by its ID: on the main account when that
 // is named, else with the strategy bots' keys and, when they have their own and
 // it fails, with the main keys. An exchange knows an ID on one account only.
 func (h *TradeHandler) byOrderID(ctx context.Context, provider config.ExchangeProvider, name string, do func(*exchange.ExchangeManager) error) error {
@@ -598,9 +598,16 @@ func (h *TradeHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := h.byOrderID(r.Context(), provider, req.Account, func(account *exchange.ExchangeManager) error {
-		return account.CancelOrderOn(r.Context(), provider, req.Symbol, req.OrderID)
-	}); err != nil {
+	// Only on the account that is named: the main bot's order is not cancelled
+	// because the strategy bots' account does not know it.
+	account := h.manager
+	if req.Account != mainAccount {
+		account, _, err = h.manager.StrategyAccount(r.Context(), provider)
+	}
+	if err == nil {
+		err = account.CancelOrderOn(r.Context(), provider, req.Symbol, req.OrderID)
+	}
+	if err != nil {
 		logger.Error("Failed to cancel order", "error", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return

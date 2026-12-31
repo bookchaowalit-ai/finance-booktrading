@@ -709,6 +709,8 @@ class RealGridBot:
         would trade them on the other account.
         """
         busy, orders, holding = [], [], []
+        # First of all: nothing may start it between these checks and the change.
+        until, self._moving_until = self._moving_until, time.monotonic() + self.MOVE_SEC
         if self._enabled:
             busy.append("grid is on")
         if not self._redis:
@@ -741,8 +743,8 @@ class RealGridBot:
                 orders.append(f"grid {symbol}: open orders")
             if state.filled_buy_prices or state.buy_fill_prices:
                 holding.append(f"grid {symbol}")
-        if not busy and not orders:
-            self._moving_until = time.monotonic() + self.MOVE_SEC
+        # What stands in the way leaves the account as it is.
+        self._moving_until = until if busy or orders else time.monotonic() + self.MOVE_SEC
         return {"busy": busy, "orders": orders, "holding": holding}
 
     # The backend changes the account right after a clean answer. Until that is
@@ -777,7 +779,10 @@ class RealGridBot:
         """Forget what the owner settled at the exchange."""
         logger.warning("Real grid: settled by the owner: orders_closed=%s coins_sold=%s", orders_closed, coins_sold)
         if orders_closed:
-            self._uncertain_submissions = []
+            # One sent just now may still arrive after the owner looked.
+            self._uncertain_submissions = [
+                u for u in self._uncertain_submissions if time.time() - u.get("at", 0) < self.UNCERTAIN_GRACE_SEC
+            ]
             self._unresolved_cancels.clear()
             self._uncertain_buy_cancels.clear()
             self._last_kill_contained = True

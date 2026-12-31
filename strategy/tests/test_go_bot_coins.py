@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import json
 import math
+import time
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx
@@ -191,6 +192,29 @@ def test_the_grid_stays_off_while_its_account_is_changed(monkeypatch):
     assert bot.enable() is False and asyncio.run(bot.force_restart()) is False
     bot._moving_until = 0.0
     assert bot.enable() is True
+
+
+def test_the_grid_cannot_be_started_while_the_question_is_answered(monkeypatch):
+    bot, _ = _still_grid()
+    monkeypatch.setattr("app.real_grid_bot.get_risk_manager", lambda: MagicMock(state=MagicMock(halted=False)))
+    started = []
+
+    async def keys(pattern):
+        started.append(bot.enable())
+        return []
+
+    bot._redis.keys = keys
+    assert asyncio.run(bot.account_change(orders_closed=True)) == {"busy": [], "orders": [], "holding": []}
+    assert started == [False] and bot._enabled is False
+
+
+def test_an_order_sent_just_now_is_not_settled_by_a_look_at_the_exchange():
+    bot, _ = _still_grid()
+    bot._uncertain_submissions = [{"symbol": "BTCTHB", "side": "BUY", "price": 1.0, "at": time.time()}]
+    assert asyncio.run(bot.account_change(orders_closed=True))["orders"] == ["grid BTCTHB: order of unknown outcome"]
+    assert not bot._account_moving(), "nothing changes, so the grid may go on"
+    bot._uncertain_submissions[0]["at"] -= bot.UNCERTAIN_GRACE_SEC + 1
+    assert asyncio.run(bot.account_change(orders_closed=True))["orders"] == []
 
 
 def test_a_grid_that_has_not_started_does_not_answer_for_its_lots():
