@@ -700,6 +700,21 @@ async def test_main_orders_listed_with_unsure_keys_are_cancelled_but_not_contain
 
 
 @pytest.mark.asyncio
+async def test_kill_cancels_on_the_main_account_what_was_listed_while_it_was_shared(monkeypatch):
+    bot, _ = _bot(monkeypatch)
+    tried = []
+
+    async def cancel(symbol, order_id, *args, account=None, **kwargs):
+        tried.append((order_id, account))
+        return account == "main"
+
+    bot._cancel_order = cancel
+    await bot.kill()
+    ids = {order_id for order_id, account in tried if account is None}
+    assert ids and ids <= {order_id for order_id, account in tried if account == "main"}
+
+
+@pytest.mark.asyncio
 async def test_an_account_split_during_the_kill_is_not_contained(monkeypatch):
     bot, _ = _bot(monkeypatch)
     _with_main_account(bot, lambda symbol: _response(200, {"own_account": False, "orders": []}))

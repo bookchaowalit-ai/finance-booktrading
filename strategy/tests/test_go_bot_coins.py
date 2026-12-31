@@ -208,6 +208,20 @@ def test_the_grid_cannot_be_started_while_the_question_is_answered(monkeypatch):
     assert started == [False] and bot._enabled is False
 
 
+def test_a_refused_question_does_not_lift_the_guard_of_an_approved_one():
+    bot, _ = _still_grid()
+
+    async def keys(pattern):
+        bot._redis.keys = AsyncMock(return_value=[])
+        assert (await bot.account_change(orders_closed=True))["orders"] == []  # asked and approved meanwhile
+        bot._last_kill_contained = False
+        return []
+
+    bot._redis.keys = keys
+    assert asyncio.run(bot.account_change())["orders"]
+    assert bot._account_moving()
+
+
 def test_an_order_sent_just_now_is_not_settled_by_a_look_at_the_exchange():
     bot, _ = _still_grid()
     bot._uncertain_submissions = [{"symbol": "BTCTHB", "side": "BUY", "price": 1.0, "at": time.time()}]

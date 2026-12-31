@@ -710,7 +710,8 @@ class RealGridBot:
         """
         busy, orders, holding = [], [], []
         # First of all: nothing may start it between these checks and the change.
-        until, self._moving_until = self._moving_until, time.monotonic() + self.MOVE_SEC
+        before, mine = self._moving_until, time.monotonic() + self.MOVE_SEC
+        self._moving_until = mine
         if self._enabled:
             busy.append("grid is on")
         if not self._redis:
@@ -744,7 +745,11 @@ class RealGridBot:
             if state.filled_buy_prices or state.buy_fill_prices:
                 holding.append(f"grid {symbol}")
         # What stands in the way leaves the account as it is.
-        self._moving_until = until if busy or orders else time.monotonic() + self.MOVE_SEC
+        # Not when another question was asked meanwhile: that one may be approved.
+        if not (busy or orders):
+            self._moving_until = time.monotonic() + self.MOVE_SEC
+        elif self._moving_until == mine:
+            self._moving_until = before
         return {"busy": busy, "orders": orders, "holding": holding}
 
     # The backend changes the account right after a clean answer. Until that is
@@ -1613,7 +1618,14 @@ class RealGridBot:
                             self._untrack_go_order(symbol, str(order_id))
                             self._go_cancels[(symbol, str(order_id))] = order.get("side", "")
                             await self._save_go_cancels()
-                        if not await self._cancel_order(symbol, str(order_id), client=client, close_journal=False):
+                        cancelled = await self._cancel_order(symbol, str(order_id), client=client, close_journal=False)
+                        if not cancelled and not own_account:
+                            # Listed while all bots shared the main account: these bots
+                            # may have got their own since, and the order is still there.
+                            cancelled = await self._cancel_order(
+                                symbol, str(order_id), client=client, close_journal=False, account="main"
+                            )
+                        if not cancelled:
                             result["failed"].append({"symbol": symbol, "orderId": order_id})
                             if of_go_bot:
                                 self._untrack_go_order(symbol, str(order_id))
