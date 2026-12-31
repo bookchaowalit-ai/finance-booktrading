@@ -79,7 +79,7 @@ func (s *BotServiceImpl) findLost(ctx context.Context, symbol string, order *gri
 		return false
 	}
 	quantity := order.executedQty
-	if report.state == gridOrderFilled && quantity <= 0 {
+	if report.state == gridOrderFilled && report.executedQty <= 0 {
 		quantity = order.quantity
 	}
 	if quantity > 0 && !joins {

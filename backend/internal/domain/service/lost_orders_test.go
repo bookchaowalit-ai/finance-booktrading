@@ -225,3 +225,15 @@ func TestALostBuyDoesNotJoinAPositionOfAnotherAccount(t *testing.T) {
 		t.Fatalf("%+v", pos)
 	}
 }
+
+// "Filled" without a quantity is all of it, whatever an earlier look saw.
+func TestALostBuyThatFilledAfterAPartIsBookedWhole(t *testing.T) {
+	_, book, ex, tick := lostGrid(t)
+	ex.status["b"] = gridOrderReport{state: gridOrderOpen, executedQty: 0.2}
+	tick()
+	ex.status["b"] = gridOrderReport{state: gridOrderFilled}
+	tick()
+	if math.Abs(book.position-1) > 0.01 {
+		t.Fatalf("position=%v", book.position)
+	}
+}

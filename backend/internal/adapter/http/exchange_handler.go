@@ -51,10 +51,13 @@ func (h *ExchangeHandler) mayLeaveMainKeys(ctx context.Context, provider config.
 	if h.manager.OrderMayAppear(provider) { // nor can the owner see it yet
 		return errors.New("nothing changed: an order sent a moment ago with the keys in use may have got no answer and may still open. Try again in a minute")
 	}
-	unread := errors.New("the symbols that were traded are not known")
+	// None on record says little: an order can be older than the records.
+	unread := errors.New("no traded symbol is on record")
 	var symbols []string
 	if h.traded != nil {
-		symbols, unread = h.traded(ctx, string(provider))
+		if listed, err := h.traded(ctx, string(provider)); err != nil || len(listed) > 0 {
+			symbols, unread = listed, err
+		}
 	}
 	for _, symbol := range symbols {
 		open, err := h.manager.OpenOrderCount(ctx, provider, symbol)

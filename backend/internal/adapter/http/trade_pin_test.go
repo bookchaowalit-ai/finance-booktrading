@@ -396,7 +396,8 @@ func TestMainKeysStayWhileOrdersMayBeOpen(t *testing.T) {
 		body    string
 		want    bool
 	}{
-		"nothing traded":       {nil, nil, save, true},
+		"none on record":       {nil, nil, save, false},
+		"none, owner looked":   {nil, nil, closed, true},
 		"orders not readable":  {[]string{"BTCTHB"}, nil, save, false}, // Bitkub lists none
 		"symbols not readable": {nil, errors.New("down"), save, false},
 		"the owner looked":     {[]string{"BTCTHB"}, nil, closed, true},
