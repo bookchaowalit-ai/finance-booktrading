@@ -112,6 +112,8 @@ type gridPendingOrder struct {
 	// cancelUnsure is set once a cancel was asked for: Binance TH gives a
 	// cancelled order another ID, so to a later run a miss proves nothing.
 	cancelUnsure bool
+	// lost: a buy given up after its cancel, see giveUp.
+	lost bool
 	// unstoredSince is since when the cancel could not be stored.
 	unstoredSince time.Time
 	// exit marks a stop-loss/take-profit order: it is sent as a MARKET order
@@ -164,6 +166,20 @@ func (o *gridPendingOrder) gone(now time.Time) bool {
 		since = o.missingSince
 	}
 	return now.Sub(since) >= gridUnknownGrace
+}
+
+// giveUp ends the wait for an order the exchange does not show, and returns what to
+// tell the user. A buy that got no answer and was then cancelled may have filled
+// in part. Waiting for it would hold up the stop of the coins that are known, so
+// the bot goes on, but its record stays: the kill switch does not report the bot
+// as contained, and the next start asks the user about it.
+func (o *gridPendingOrder) giveUp() (message, level string) {
+	if o.side == "BUY" && o.unknown && o.cancelUnsure {
+		o.lost = true
+		return "got no answer, was cancelled and is not shown by the exchange. It may have bought a part of " +
+			fmt.Sprintf("%.8f", o.quantity) + ": check the exchange, no stop-loss watches those coins", "error"
+	}
+	return "was not found on the exchange", "warning"
 }
 
 // fillPrice is what the fill really cost, or the submitted price when the
@@ -445,7 +461,7 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 	}
 	filled := s.applyGridReport(grid, book, order, report)
 	if book.pending != order && s.saveGrid(grid.symbol, book, book.pending) == nil {
-		s.settleSubmission(grid.symbol, order, false)
+		s.endSubmission(grid.symbol, order)
 	}
 	if book.pending == order && report.state == gridOrderOpen {
 		s.cancelStaleGridOrder(ctx, grid, book, order, ex)
@@ -531,13 +547,14 @@ func (s *BotServiceImpl) applyGridReport(grid gridParams, book *gridBook, order 
 			s.recordGridFill(grid, book, order, order.executedQty)
 			return order.side
 		}
-		logger.Warn("Grid order never reached the exchange", "symbol", grid.symbol, "clientOrderId", order.clientOrderID)
+		message, level := order.giveUp()
+		logger.Warn("Grid order not found on the exchange", "symbol", grid.symbol, "clientOrderId", order.clientOrderID, "mayHaveFilled", order.lost)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
 			Activity:  "ORDER_FAILED",
 			Symbol:    grid.symbol,
-			Message:   fmt.Sprintf("Grid %s %s was not found on the exchange; the level can be retried", order.side, order.clientOrderID),
-			Level:     "warning",
+			Message:   fmt.Sprintf("Grid %s %s %s; the level can be retried", order.side, order.clientOrderID, message),
+			Level:     level,
 		})
 		return ""
 
