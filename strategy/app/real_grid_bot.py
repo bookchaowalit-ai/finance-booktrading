@@ -1776,10 +1776,6 @@ class RealGridBot:
                 if bot._running:
                     logger.error("Kill: the %s bot was started during containment", name)
                     result["failed"].append({"symbol": None, "orderId": None, "reason": f"{name}_running"})
-            after = await self._accounts_in_use(client)
-            if before is None or before != after:
-                logger.error("Kill: the accounts changed during containment, or could not be read: %s, %s", before, after)
-                result["failed"].append({"symbol": None, "orderId": None, "reason": "account_changed" if before and after else "account_unread"})
             # A Start during the drain would trade again after it: re-check.
             try:
                 resp = await client.get(f"{BACKEND_API_BASE}/api/bot/status")
@@ -1801,6 +1797,10 @@ class RealGridBot:
             except Exception as e:
                 logger.error("Kill: Go bot status after the drain unavailable: %s", e)
                 result["failed"].append({"symbol": None, "orderId": None, "reason": "go_status"})
+            now_used = await self._accounts_in_use(client)
+            if before is None or before != now_used:
+                logger.error("Kill: the accounts changed during containment, or could not be read: %s, %s", before, now_used)
+                result["failed"].append({"symbol": None, "orderId": None, "reason": "account_changed" if before and now_used else "account_unread"})
         finally:
             self._containing -= 1
             self._drain_exchange = None

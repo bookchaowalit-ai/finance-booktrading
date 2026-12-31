@@ -424,7 +424,7 @@ func (h *ExchangeHandler) ConfigureExchange(w http.ResponseWriter, r *http.Reque
 	defer cancel()
 	err := h.manager.CheckMainKeys(ctx, req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
 	defer h.manager.PauseOrders()() // from here on: a stop of the bot does not wait for the check above
-	if provider := config.ExchangeProvider(req.Provider); err == nil && !h.manager.SameMainKey(provider, req.APIKey, req.UseTestnet) {
+	if provider := config.ExchangeProvider(req.Provider); err == nil && !h.manager.SameMainKey(provider, req.APIKey, req.APISecret, req.UseTestnet) {
 		err = h.mayLeaveMainKeys(ctx, provider, req.OrdersClosed)
 	}
 	if err == nil {

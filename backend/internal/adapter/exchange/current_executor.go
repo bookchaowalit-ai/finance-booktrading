@@ -3,6 +3,7 @@ package exchange
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/domain/model"
@@ -57,11 +58,19 @@ func (e *CurrentKeysExecutor) current() (*BinanceOrderExecutor, error) {
 
 // PlaceOrder implements output.OrderExecutor.
 func (e *CurrentKeysExecutor) PlaceOrder(ctx context.Context, order *model.Order) (*model.Order, error) {
+	m := e.manager
+	m.sending.RLock()
+	defer m.sending.RUnlock()
+	if m.paused {
+		return nil, fmt.Errorf("%w: they are being changed", ErrOtherKeys) // not sent
+	}
 	x, err := e.current()
 	if err != nil {
 		return nil, err
 	}
-	return x.PlaceOrder(ctx, order)
+	placed, err := x.PlaceOrder(ctx, order)
+	m.noteSent(e.provider, err)
+	return placed, err
 }
 
 // CancelOrder implements output.OrderExecutor.

@@ -955,9 +955,11 @@ func (m *ExchangeManager) OrderSentLately(provider config.ExchangeProvider) bool
 	return since(&m.sentAt, provider, lookGrace)
 }
 
-// SameMainKey reports whether these are the main keys in use on provider.
-func (m *ExchangeManager) SameMainKey(provider config.ExchangeProvider, name string, useTestnet bool) bool {
-	return m.HasKeys(provider) && m.AccountTag(string(provider)) == accountTag(name, useTestnet)
+// SameMainKey reports whether these are the main keys in use on provider, with
+// their secret: a mistyped one cannot cancel anything either.
+func (m *ExchangeManager) SameMainKey(provider config.ExchangeProvider, name, secret string, useTestnet bool) bool {
+	return m.HasKeys(provider) && m.AccountTag(string(provider)) == accountTag(name, useTestnet) &&
+		m.savedKey(provider).APISecret == secret
 }
 
 // OpenOrderCount is how many orders of symbol are open with the main keys.

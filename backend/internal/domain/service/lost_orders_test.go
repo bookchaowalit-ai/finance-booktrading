@@ -104,6 +104,13 @@ func TestALostBuyWaitsForAPositionElsewhere(t *testing.T) {
 	if book.position != 1 || len(book.lost) != 1 {
 		t.Fatalf("position=%v lost=%d", book.position, len(book.lost))
 	}
+	// Open there after all: it must not go on filling meanwhile.
+	cancels := len(ex.cancels)
+	ex.status["b"] = gridOrderReport{state: gridOrderOpen, executedQty: 0.4}
+	tick()
+	if len(ex.cancels) != cancels+1 || ex.cancelOn[cancels] != "binance" || book.position != 1 {
+		t.Fatalf("cancels=%v position=%v", ex.cancels, book.position)
+	}
 }
 
 func TestALostAutoBuyJoinsItsPosition(t *testing.T) {
@@ -202,4 +209,19 @@ func TestLostBuysOfTwoExchangesDoNotMix(t *testing.T) {
 		t.Fatalf("sells=%+v", s)
 	}
 	_ = svc
+}
+
+// Nor do the coins of two accounts on one exchange.
+func TestALostBuyDoesNotJoinAPositionOfAnotherAccount(t *testing.T) {
+	ex := &refExitExchange{newExitExchange(), ""}
+	ex.keys = "accta1"
+	ex.status["b"] = gridOrderReport{state: gridOrderDone, executedQty: 0.4}
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	orders.lost["BTCUSDT"] = []*gridPendingOrder{lostBuy(time.Now())}
+	svc.positions["BTCUSDT"] = &positionInfo{entryPrice: 90, quantity: 2, provider: "binance", proof: buyProof{clientOrderID: "sig-r-1-acctb1", account: "acctb1"}}
+	svc.followLostAuto(context.Background(), orders, "BTCUSDT", ex)
+	if pos := svc.positions["BTCUSDT"]; pos.quantity != 2 || pos.proof.account != "acctb1" || len(orders.lost["BTCUSDT"]) != 1 {
+		t.Fatalf("%+v", pos)
+	}
 }

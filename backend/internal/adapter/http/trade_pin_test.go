@@ -400,6 +400,7 @@ func TestMainKeysStayWhileOrdersMayBeOpen(t *testing.T) {
 		"orders not readable":  {[]string{"BTCTHB"}, nil, save, false}, // Bitkub lists none
 		"symbols not readable": {nil, errors.New("down"), save, false},
 		"the owner looked":     {[]string{"BTCTHB"}, nil, closed, true},
+		"another secret":       {[]string{"BTCTHB"}, nil, strings.Replace(strings.Replace(save, "next-one", "main-one", 1), "dummy", "typo", 1), false},
 		"the same key again":   {[]string{"BTCTHB"}, nil, strings.Replace(save, "next-one", "main-one", 1), true},
 	} {
 		m := pinTestHandler().manager

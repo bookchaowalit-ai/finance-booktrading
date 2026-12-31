@@ -391,8 +391,9 @@ func TestNoOrderWhileTheMainKeysChange(t *testing.T) {
 	resume := m.PauseOrders()
 	_, main := m.Snapshot().PlaceOrderWithClientIDOn(ctx, th, "BTCTHB", "SELL", 1, 100, "grid-x-1")
 	_, strategy := m.PlaceForStrategy(ctx, th, m.strategy.keys.AccountTag(string(th)), "BTCTHB", "SELL", 1, 100)
-	if !errors.Is(main, ErrOtherKeys) || !errors.Is(strategy, ErrOtherKeys) || *orders != 0 {
-		t.Fatalf("sent=%d main=%v strategy=%v", *orders, main, strategy)
+	_, direct := NewCurrentKeysExecutor(m).PlaceOrder(ctx, nil)
+	if !errors.Is(main, ErrOtherKeys) || !errors.Is(strategy, ErrOtherKeys) || !errors.Is(direct, ErrOtherKeys) || *orders != 0 {
+		t.Fatalf("sent=%d main=%v strategy=%v direct=%v", *orders, main, strategy, direct)
 	}
 	resume()
 	if _, err := m.Snapshot().PlaceOrderWithClientIDOn(ctx, th, "BTCTHB", "SELL", 1, 100, "grid-x-2"); err != nil || *orders != 1 {
