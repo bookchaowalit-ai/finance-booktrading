@@ -26,7 +26,7 @@ def pinned(order: dict, account: str | None) -> dict:
     return {**order, "account": account} if account else order
 
 
-async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.0, buying: bool = True, account: str | None = None, other_keys: str | None = None) -> float:
+async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.0, buying: bool = True, account: str | None = None, other_keys: list | None = None) -> float:
     """How much of the free ``base_asset`` is the Go bot's; infinity when not known, so
     that the caller sells nothing now. ``buying`` counts what its open buys may
     still bring. Read the balances BEFORE this: a buy that
@@ -35,7 +35,7 @@ async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.
     ``locked`` is what the same balance read shows as locked: a sell of the Go
     bot has its coins there, until the exchange ends that order. ``account`` is
     the account of that read (exchange:keys); ``other_keys`` are
-    the main keys when the backend proved that they are of another account: coins
+    the main keys the backend proved to be of another account: coins
     bought with them are not here."""
     try:
         resp = await http.get(f"{backend}/api/bot/status")
@@ -49,7 +49,7 @@ async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.
             held
             for held in status.get("held_coins") or []
             if _base(held["symbol"]) == base_asset and held.get("exchange") in (None, "", exchange)
-            and not (other_keys and held.get("keys") == other_keys)
+            and held.get("keys") not in (other_keys or [])
         ]
         total = sum(float(held["quantity"]) + (float(held.get("buying") or 0) if buying else 0.0) for held in mine)
         return total - min(locked, sum(float(held.get("selling") or 0) for held in mine))

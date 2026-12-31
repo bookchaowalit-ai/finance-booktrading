@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -89,8 +90,9 @@ func AskStrategyUse(baseURL, serviceToken string) func(ctx context.Context, chec
 	}
 }
 
-// moveTimeout bounds one change of the strategy bots' account.
-const moveTimeout = 60 * time.Second
+// moveTimeout bounds one change of the strategy bots' account, within the server's
+// time to answer.
+const moveTimeout = 25 * time.Second
 
 // StrategyAccountRequest changes the keys only the strategy bots use.
 type StrategyAccountRequest struct {
@@ -124,6 +126,20 @@ func (h *ExchangeHandler) mayMoveStrategy(ctx context.Context, req StrategyAccou
 		return fmt.Errorf("nothing changed: these bots still count on coins (%s). Sell them or move them to the other account, and confirm which", strings.Join(use.Holding, ", "))
 	}
 	return nil
+}
+
+// mayLeaveExchange refuses to select another exchange while the strategy bots
+// have orders or coins on an account of their own on this one: they would go on
+// with the main keys there.
+func (h *ExchangeHandler) mayLeaveExchange(ctx context.Context, next config.ExchangeProvider) error {
+	current := h.manager.GetCurrentProvider()
+	if next == current {
+		return nil
+	}
+	if _, own, err := h.manager.StrategyAccount(ctx, current); err != nil || !own {
+		return err
+	}
+	return h.mayMoveStrategy(ctx, StrategyAccountRequest{})
 }
 
 // StrategyAccount handles POST and DELETE /api/exchange/strategy-account. It has
@@ -264,6 +280,13 @@ func (h *ExchangeHandler) SetExchange(w http.ResponseWriter, r *http.Request) {
 	}
 
 	provider := config.ExchangeProvider(req.Provider)
+	h.moving.Lock()
+	defer h.moving.Unlock()
+	defer h.manager.PauseStrategyOrders()()
+	if err := h.mayLeaveExchange(r.Context(), provider); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	if err := h.manager.SetCurrentProvider(provider); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
@@ -490,8 +513,12 @@ func (h *ExchangeHandler) GetAllBalances(w http.ResponseWriter, r *http.Request)
 			name += " (" + key.Account + ")"
 			var own bool
 			source, own, err = h.manager.StrategyAccount(ctx, exchangeProvider)
+			if err == nil && !own {
+				continue // deleted meanwhile
+			}
 			// Money that may be the main account's is shown but not added twice.
-			counted = err == nil && own && (!h.manager.HasKeys(exchangeProvider) || h.manager.SeparateAccounts(ctx, exchangeProvider, source) != "")
+			counted = err == nil && (!h.manager.HasKeys(exchangeProvider) ||
+				slices.Contains(h.manager.SeparateAccounts(ctx, exchangeProvider, source), h.manager.AccountTag(key.Exchange)))
 		}
 		if err == nil {
 			err = source.SetCurrentProvider(exchangeProvider)

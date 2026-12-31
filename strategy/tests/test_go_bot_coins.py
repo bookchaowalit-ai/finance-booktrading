@@ -79,13 +79,13 @@ def test_only_coins_bought_with_the_other_accounts_keys_are_elsewhere():
     held = {"symbol": "BTCTHB", "exchange": "binance_th", "quantity": 1.0}
     for keys, here in (("main01", 0.0), ("old001", 1.0), ("", 1.0)):
         status = {"exchange": "binance_th", "held_coins": [{**held, "keys": keys}]}
-        assert asyncio.run(held_by_go_bot(_http(200, status), "http://backend", "BTC", other_keys="main01")) == here
+        assert asyncio.run(held_by_go_bot(_http(200, status), "http://backend", "BTC", other_keys=["old", "main01"])) == here
 
 
 def test_grid_sells_freely_only_when_the_account_is_proven_separate():
     balances = {"account": "binance_th:ab12cd", "balances": [{"currency": "BTC", "free": 1, "locked": 0}]}
     status = {"exchange": "binance_th", "held_coins": [{"symbol": "BTCTHB", "exchange": "binance_th", "keys": "main01", "quantity": 1.0}]}
-    for other_keys, sells in (("main01", True), ("", False), (None, False)):
+    for other_keys, sells in ((["main01"], True), ([], False), (None, False)):
         bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
         bot._http = _http(200, {**status, **balances, "other_keys": other_keys})
         assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0)) is sells
@@ -125,3 +125,12 @@ def test_what_the_owner_settled_is_not_traded_on_the_next_account():
     assert asyncio.run(bot.account_change(orders_closed=True)) == {"busy": [], "orders": [], "holding": ["grid BTCTHB"]}
     assert asyncio.run(bot.account_change(coins_sold=True)) == {"busy": [], "orders": [], "holding": []}
     assert not (state.lot_qty or state.stop_loss_orders)
+
+
+def test_what_was_settled_must_be_saved_before_the_account_changes():
+    bot, state = _still_grid()
+    state.filled_buy_prices[100] = 0
+    bot._save_state = AsyncMock(return_value=False)
+    for _ in range(2):  # asked again without the owner's word: still not saved
+        assert asyncio.run(bot.account_change(orders_closed=True, coins_sold=True))["busy"]
+        assert asyncio.run(bot.account_change())["busy"]

@@ -313,3 +313,27 @@ func TestTheStrategyServiceMustAnswerInFull(t *testing.T) {
 		srv.Close()
 	}
 }
+
+func TestTheExchangeStaysWhileStrategyBotsHaveTheirOwnAccountInUse(t *testing.T) {
+	m := ownAccountHandler(t).manager
+	h := NewExchangeHandler(m)
+	use := StrategyUse{Holding: []string{"grid BTCTHB"}}
+	h.SetStrategyUse(func(context.Context, OwnerChecked) (StrategyUse, error) { return use, nil })
+	if err := m.SetCurrentProvider(config.ExchangeBinanceTH); err != nil {
+		t.Fatal(err)
+	}
+	set := func() config.ExchangeProvider {
+		h.SetExchange(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/exchange/set", strings.NewReader(`{"provider":"bitkub"}`)))
+		return m.GetCurrentProvider()
+	}
+	if err := m.ConfigureExchange("bitkub", "main-key", "dummy", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := set(); got != config.ExchangeBinanceTH {
+		t.Fatalf("left with coins there: %s", got)
+	}
+	use = StrategyUse{}
+	if got := set(); got != config.ExchangeBitkub {
+		t.Fatalf("nothing in the way, still %s", got)
+	}
+}

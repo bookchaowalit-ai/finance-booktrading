@@ -421,6 +421,8 @@ class RealGridBot:
         # Go bot orders a drain cancelled whose fill is not reported yet:
         # (symbol, id) -> side
         self._go_cancels: Dict[tuple, str] = {}
+        # Orders the drain listed on the main account: their status is read there.
+        self._on_main_account: Set[tuple] = set()
         self._unresolved_cancels: Dict[tuple, tuple] = {}  # (symbol, id) -> (side, price, stop lot or None)
         # Order POSTs whose outcome is unknown (timeout, 5xx): the order may
         # still go live, so containment waits them out (UNCERTAIN_GRACE_SEC).
@@ -697,9 +699,12 @@ class RealGridBot:
             busy.append("grid is on")
         if self._containment_running() or getattr(self, "_inflight_orders", 0) or self._tick_lock.locked():
             busy.append("grid is stopping")
-        if not busy and (orders_closed or coins_sold):
+        if not busy:
             async with self._tick_lock:
-                busy += await self._settle_by_owner(orders_closed, coins_sold)
+                if orders_closed or coins_sold:
+                    await self._settle_by_owner(orders_closed, coins_sold)
+                # Also when asked again: a restart must not bring back what is settled.
+                busy += [f"grid {symbol}: not saved" for symbol in self.states if not await self._save_state(symbol)]
         if not getattr(self, "_last_kill_contained", False):
             orders.append("the last kill did not confirm that every order is closed")
         unsure = {u["symbol"] for u in self._uncertain_submissions} | {sym for sym, _ in self._unresolved_cancels}
@@ -712,8 +717,8 @@ class RealGridBot:
                 holding.append(f"grid {symbol}")
         return {"busy": busy, "orders": orders, "holding": holding}
 
-    async def _settle_by_owner(self, orders_closed: bool, coins_sold: bool) -> List[str]:
-        """Forget what the owner settled at the exchange. Names what could not be saved."""
+    async def _settle_by_owner(self, orders_closed: bool, coins_sold: bool):
+        """Forget what the owner settled at the exchange."""
         logger.warning("Real grid: settled by the owner: orders_closed=%s coins_sold=%s", orders_closed, coins_sold)
         if orders_closed:
             self._uncertain_submissions = []
@@ -728,7 +733,6 @@ class RealGridBot:
                 for lots in (state.filled_buy_prices, state.buy_fill_prices, state.lot_qty,
                              state.stop_loss_triggered, state.stop_loss_orders):
                     lots.clear()
-        return [f"grid {symbol}: not saved" for symbol in self.states if not await self._save_state(symbol)]
 
     def _containment_running(self) -> bool:
         task = getattr(self, "_contain_task", None)
@@ -1145,10 +1149,11 @@ class RealGridBot:
         """The exchange's view of one order (status, executedQty, ...), or None."""
         if client is None or not hasattr(client, "get"):
             return None
+        main = {"account": "main"} if (symbol, order_id) in self._on_main_account else {}
         try:
             resp = await client.get(
                 f"{BACKEND_API_BASE}/api/trade/order-status",
-                params=self._pin_exchange({"symbol": symbol, "orderId": order_id}),
+                params=self._pin_exchange({"symbol": symbol, "orderId": order_id, **main}),
             )
             if resp.status_code == 200:
                 return resp.json()
@@ -1357,6 +1362,7 @@ class RealGridBot:
     async def _drain_main_account(self, client, result: Dict, symbols: List[str]):
         """Cancel every open order on the main bot's account when these bots have
         one of their own. Nothing there is booked as the grid's."""
+        accounts = set()
         for symbol in symbols:
             try:
                 resp = await client.get(
@@ -1367,6 +1373,10 @@ class RealGridBot:
                 listed = resp.json()
                 if listed.get("own_account") is not True:
                     return  # one account: the drain itself lists it
+                accounts.add(listed.get("account"))
+                if len(accounts) > 1:
+                    logger.error("Kill: the main account changed during containment")
+                    result["failed"].append({"symbol": symbol, "orderId": None, "reason": "account_changed"})
                 orders = listed.get("orders") or []
             except Exception as e:
                 logger.error("Kill: open orders of the main account for %s unavailable: %s", symbol, e)
@@ -1374,6 +1384,7 @@ class RealGridBot:
                 continue
             for order in orders:
                 order_id = str(order.get("orderId"))
+                self._on_main_account.add((symbol, order_id))
                 self._go_cancels[(symbol, order_id)] = order.get("side", "")
                 await self._save_go_cancels()
                 if await self._cancel_order(symbol, order_id, client=client, close_journal=False, account="main"):

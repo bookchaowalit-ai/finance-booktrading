@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	"trading-bot-system/backend/internal/adapter/database"
@@ -101,6 +102,29 @@ func TestTheStrategyBotsKeysAreNotTakenForTheMainBot(t *testing.T) {
 	}
 }
 
+// Coins bought with the main keys of before are still on another account.
+func TestOldMainKeysStayKnownAsAnotherAccount(t *testing.T) {
+	m := managerWith("main-key")
+	m.strategy.keys.use(string(th), &config.ExchangeAPIKey{APIKey: "strategy-key", APISecret: "dummy", Enabled: true})
+	account, _, _ := m.StrategyAccount(context.Background(), th)
+	old := m.AccountTag(string(th))
+	m.strategy.proven[accountPair{th, old, account.AccountTag(string(th))}] = true
+	m.use(string(th), &config.ExchangeAPIKey{APIKey: "next-key", APISecret: "dummy", Enabled: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := m.SeparateAccounts(ctx, th, account); !slices.Equal(got, []string{old}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestStoredMainKeysReplaceThoseOfTheEnvironment(t *testing.T) {
+	m := managerWith("env-key")
+	m.useStored([]database.ExchangeAPIKey{{Provider: string(th), APIKey: "stored"}, {Provider: strategyRow + string(th), APIKey: "strategy-key"}})
+	if got := m.savedKey(th).APIKey; got != "stored" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestNoStrategyOrderWhileTheAccountChanges(t *testing.T) {
 	m := managerWith("main-key")
 	tag := m.AccountTag(string(th))
@@ -167,18 +191,18 @@ func TestSeparateAccountsIsAboutTheseKeys(t *testing.T) {
 	serve(m, "100")
 	serve(m.strategy.keys, "50")
 	account, _, _ := m.StrategyAccount(context.Background(), th)
-	if m.SeparateAccounts(context.Background(), th, account) != m.AccountTag(string(th)) {
+	if !slices.Equal(m.SeparateAccounts(context.Background(), th, account), []string{m.AccountTag(string(th))}) {
 		t.Fatal("two accounts not told apart")
 	}
 	before := calls
-	if m.SeparateAccounts(context.Background(), th, account) == "" || calls != before {
+	if len(m.SeparateAccounts(context.Background(), th, account)) == 0 || calls != before {
 		t.Fatal("compared again although proven")
 	}
 
 	m.strategy.keys.use(string(th), &config.ExchangeAPIKey{APIKey: "second-key-of-main", APISecret: "dummy", Enabled: true})
 	serve(m.strategy.keys, "100")
 	account, _, _ = m.StrategyAccount(context.Background(), th)
-	if m.SeparateAccounts(context.Background(), th, account) != "" {
+	if len(m.SeparateAccounts(context.Background(), th, account)) != 0 {
 		t.Fatal("two keys of one account taken for two accounts")
 	}
 }

@@ -87,30 +87,25 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 		}
 	}
 
-	// Load API keys from database and override config
-	if dbRepo == nil {
-		return manager
-	}
-	ctx := context.Background()
-	dbKeys, err := dbRepo.GetAllAPIKeys(ctx)
-	if err == nil {
-		manager.strategy.load(dbKeys)
-		for _, key := range dbKeys {
-			if strings.HasPrefix(key.Provider, strategyRow) {
-				continue
-			}
-			manager.apiKeys[key.Provider] = &config.ExchangeAPIKey{
-				APIKey:     key.APIKey,
-				APISecret:  key.APISecret,
-				UseTestnet: key.UseTestnet,
-				Enabled:    true,
-			}
-			// Override the env config
-			manager.setClientLocked(key.Provider, manager.apiKeys[key.Provider])
+	// Load API keys from database and override config. When that fails now, the
+	// strategy bots' first request tries again (see ready).
+	if dbRepo != nil {
+		if dbKeys, err := dbRepo.GetAllAPIKeys(context.Background()); err == nil {
+			manager.useStored(dbKeys)
+			manager.strategy.load(dbKeys)
 		}
 	}
 
 	return manager
+}
+
+// useStored puts the stored main keys in place of those of the environment.
+func (m *ExchangeManager) useStored(keys []database.ExchangeAPIKey) {
+	for _, key := range keys {
+		if !strings.HasPrefix(key.Provider, strategyRow) {
+			m.use(key.Provider, &config.ExchangeAPIKey{APIKey: key.APIKey, APISecret: key.APISecret, UseTestnet: key.UseTestnet, Enabled: true})
+		}
+	}
 }
 
 // setClientLocked makes the clients of provider from key. The caller holds mu,

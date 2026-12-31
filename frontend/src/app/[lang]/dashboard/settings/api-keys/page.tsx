@@ -96,7 +96,8 @@ export default function APIKeysPage() {
             api_key: keyToSave.apiKey,
             api_secret: keyToSave.apiSecret,
             use_testnet: keyToSave.testnet && !selectedAccount,
-            ...(selectedAccount && checked),
+            // Boxes ticked in an open delete question are not about these keys.
+            ...(selectedAccount && (deleteConfirmId ? NOTHING_CHECKED : checked)),
           }),
         });
 

@@ -455,9 +455,9 @@ class TrendFollowingBot:
             logger.warning("Failed to fetch balances: %s", e)
         return {}
 
-    async def _save_state(self, symbol: str):
+    async def _save_state(self, symbol: str) -> bool:
         if not self._redis:
-            return
+            return True
         state = self.states[symbol]
         data = {
             "position_base": state.position_base,
@@ -479,6 +479,8 @@ class TrendFollowingBot:
             })
         except Exception as e:
             logger.warning("Failed to save trend state for %s: %s", symbol, e)
+            return False
+        return True
 
     async def _load_states(self):
         if not self._redis:

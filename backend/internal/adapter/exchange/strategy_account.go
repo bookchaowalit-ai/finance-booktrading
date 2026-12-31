@@ -28,9 +28,15 @@ type strategyAccount struct {
 	keys   *ExchangeManager
 	mu     sync.Mutex
 	loaded bool // the stored keys were read
-	proven map[string]bool
-	tried  map[string]time.Time
+	proven map[accountPair]bool
+	tried  map[accountPair]time.Time
 	paused bool // the account is being changed; guarded by keys.sending
+}
+
+// accountPair is the main and the strategy keys, by tag.
+type accountPair struct {
+	provider       config.ExchangeProvider
+	main, strategy string
 }
 
 func newStrategyAccount(dbRepo *database.APIKeyRepository) *strategyAccount {
@@ -42,8 +48,8 @@ func newStrategyAccount(dbRepo *database.APIKeyRepository) *strategyAccount {
 			rowPrefix: strategyRow,
 		},
 		loaded: dbRepo == nil,
-		proven: map[string]bool{},
-		tried:  map[string]time.Time{},
+		proven: map[accountPair]bool{},
+		tried:  map[accountPair]time.Time{},
 	}
 }
 
@@ -62,20 +68,27 @@ func (s *strategyAccount) load(keys []database.ExchangeAPIKey) {
 	s.loaded = true
 }
 
-// ready reads the stored keys when that failed at the start. Until it works
+// strategyReady reads the stored keys when that failed at the start. Until it works
 // nobody knows whether the strategy bots have an account of their own, and
 // they must not fall back to the main one.
-func (s *strategyAccount) ready(ctx context.Context) error {
+//
+// The stored main keys were not read either, and those of the environment may be
+// of the strategy bots' account: both are put in place together.
+func (m *ExchangeManager) strategyReady(ctx context.Context) error {
+	s := m.strategy
 	s.mu.Lock()
 	loaded := s.loaded
 	s.mu.Unlock()
 	if loaded {
 		return nil
 	}
+	m.keysMu.Lock() // no key is saved between the read and its use
+	defer m.keysMu.Unlock()
 	keys, err := s.keys.dbRepo.GetAllAPIKeys(ctx)
 	if err != nil {
 		return fmt.Errorf("the strategy bots' keys cannot be read: %w", err)
 	}
+	m.useStored(keys)
 	s.load(keys)
 	return nil
 }
@@ -101,7 +114,7 @@ func (m *ExchangeManager) on(provider config.ExchangeProvider) *ExchangeManager 
 // the keys of this moment; own tells that it has keys of its own.
 func (m *ExchangeManager) StrategyAccount(ctx context.Context, provider config.ExchangeProvider) (account *ExchangeManager, own bool, err error) {
 	if m.strategy != nil {
-		if err := m.strategy.ready(ctx); err != nil {
+		if err := m.strategyReady(ctx); err != nil {
 			return nil, false, err
 		}
 		if snap := m.strategy.keys.on(provider); snap.HasKeys(provider) {
@@ -141,6 +154,11 @@ func (m *ExchangeManager) PauseStrategyOrders() (resume func()) {
 // PlaceForStrategy sends an order of a strategy bot on the account named by tag,
 // or not at all: no change of keys can come between the check and the order.
 func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.ExchangeProvider, tag, symbol, side string, quantity, price float64) (any, error) {
+	if m.strategy != nil {
+		if err := m.strategyReady(ctx); err != nil { // it may change keys: before the locks
+			return nil, err
+		}
+	}
 	m.sending.RLock()
 	defer m.sending.RUnlock()
 	if m.strategy != nil {
@@ -160,35 +178,37 @@ func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.
 	return account.PlaceOrderOn(ctx, provider, symbol, side, quantity, price)
 }
 
-// SeparateAccounts names the main keys that are known to be of another account
-// than the strategy keys, "" when that is not known. The accounts were compared
-// before the keys were saved; after a restart or a change of the main keys the
-// balances are compared again, and until they prove it the strategy bots go on
-// leaving the Go bot's coins alone.
-func (m *ExchangeManager) SeparateAccounts(ctx context.Context, provider config.ExchangeProvider, strategy *ExchangeManager) (mainKeys string) {
+// SeparateAccounts names the main keys, of now and before, that are known to be of
+// another account than the strategy keys. The accounts were compared before the
+// keys were saved; after a restart or a change of the main keys the balances
+// are compared again, and until they prove it the strategy bots go on leaving
+// the Go bot's coins alone.
+func (m *ExchangeManager) SeparateAccounts(ctx context.Context, provider config.ExchangeProvider, strategy *ExchangeManager) (mainKeys []string) {
+	mainKeys = []string{}
 	s := m.strategy
 	if s == nil {
-		return ""
+		return mainKeys
 	}
 	main := m.on(provider)
-	if !main.HasKeys(provider) {
-		return ""
-	}
-	tag := main.AccountTag(string(provider))
-	pair := string(provider) + "|" + tag + "|" + strategy.AccountTag(string(provider))
+	pair := accountPair{provider, main.AccountTag(string(provider)), strategy.AccountTag(string(provider))}
 	s.mu.Lock()
-	proven, wait := s.proven[pair], time.Since(s.tried[pair]) < proofRetry
-	if !proven && !wait {
+	compare := main.HasKeys(provider) && !s.proven[pair] && time.Since(s.tried[pair]) >= proofRetry
+	if compare {
 		s.tried[pair] = time.Now()
 	}
 	s.mu.Unlock()
-	if !proven && (wait || differentAccounts(ctx, main.GetBalances, strategy.GetBalances) != nil) {
-		return ""
-	}
+	different := compare && differentAccounts(ctx, main.GetBalances, strategy.GetBalances) == nil
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.proven[pair] = true
-	return tag
+	if different {
+		s.proven[pair] = true
+	}
+	for p := range s.proven {
+		if p.provider == provider && p.strategy == pair.strategy {
+			mainKeys = append(mainKeys, p.main)
+		}
+	}
+	return mainKeys
 }
 
 // sameAmounts compares totals; adding free and locked up can differ in the last digit.
@@ -257,7 +277,7 @@ func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider
 	if m.strategy == nil {
 		return errors.New("no separate account here")
 	}
-	if err := m.strategy.ready(ctx); err != nil {
+	if err := m.strategyReady(ctx); err != nil {
 		return err
 	}
 	main := m.on(name)
@@ -300,7 +320,7 @@ func (m *ExchangeManager) DeleteStrategyAccount(ctx context.Context, provider st
 	if m.strategy == nil {
 		return nil
 	}
-	if err := m.strategy.ready(ctx); err != nil {
+	if err := m.strategyReady(ctx); err != nil {
 		return err
 	}
 	keys := m.strategy.keys

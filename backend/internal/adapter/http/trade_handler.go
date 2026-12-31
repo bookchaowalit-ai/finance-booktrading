@@ -229,7 +229,7 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mainKeys := ""
+	mainKeys := []string{}
 	if own {
 		mainKeys = h.manager.SeparateAccounts(r.Context(), provider, account)
 	}

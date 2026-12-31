@@ -377,10 +377,10 @@ class DCABot:
             logger.warning("Failed to fetch balances: %s", e)
         return {}
 
-    async def _save_state(self, symbol: str):
+    async def _save_state(self, symbol: str) -> bool:
         """Persist state to Redis."""
         if not self._redis:
-            return
+            return True
         state = self.states[symbol]
         data = {
             "total_bought_base": state.total_bought_base,
@@ -404,6 +404,8 @@ class DCABot:
             })
         except Exception as e:
             logger.warning("Failed to save DCA state for %s: %s", symbol, e)
+            return False
+        return True
 
     async def _load_states(self):
         """Load states from Redis."""
