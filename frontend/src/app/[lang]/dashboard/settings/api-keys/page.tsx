@@ -279,10 +279,11 @@ export default function APIKeysPage() {
         <form onSubmit={handleSaveAPIKey} className="space-y-2 flex-1">
           {/* Exchange Selector */}
           <div>
-            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
+            <label htmlFor="key-exchange" className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
               Exchange
             </label>
             <select
+              id="key-exchange"
               value={selectedExchange}
               onChange={(e) => setSelectedExchange(e.target.value)}
               className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
@@ -323,8 +324,9 @@ export default function APIKeysPage() {
 
           {/* Testnet Toggle */}
           <div className="flex items-center justify-between">
-            <label className="text-xs text-gray-600 dark:text-gray-400">Testnet</label>
+            <label htmlFor="key-testnet" className="text-xs text-gray-600 dark:text-gray-400">Testnet</label>
             <input
+              id="key-testnet"
               type="checkbox"
               checked={formData.testnet && !selectedAccount}
               disabled={!!selectedAccount}
