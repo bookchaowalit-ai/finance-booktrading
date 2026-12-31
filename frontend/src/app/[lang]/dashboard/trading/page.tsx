@@ -534,8 +534,9 @@ export default function TradingPage() {
                   </button>
                 ))}
               </div>
-              {/* Chart */}
-              <div className="flex-1 min-h-[300px] md:min-h-[400px]">
+              {/* Chart. On phones the height is fixed: the chart asks for 100%, which
+                  a minimum height alone does not give it. */}
+              <div className="h-[300px] overflow-hidden md:h-auto md:flex-1 md:min-h-[400px]">
                 <TradingViewChart
                   symbol={chartSymbol}
                   interval={chartInterval}
