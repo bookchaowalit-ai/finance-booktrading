@@ -17,6 +17,7 @@ class StopsWithKill:
     _sending = 0
     # Symbols of orders whose result the loop has not saved yet.
     _unsaved: frozenset = frozenset()
+    _saving = None
     # Orders without a clear answer: they may show up at the exchange later.
     _unsure_orders: tuple = ()
 
@@ -49,11 +50,14 @@ class StopsWithKill:
 
     async def save_unsaved(self) -> None:
         """Save what a stopped loop could not. The books in memory are right."""
-        if self._running or self._sending:
-            return
-        for symbol in self._unsaved:
-            if await self._save_state(symbol):
-                self._unsaved -= {symbol}
+        # One at a time: a slow save must not land after a later request changed the books.
+        self._saving = self._saving or asyncio.Lock()
+        async with self._saving:
+            if self._running or self._sending:
+                return
+            for symbol in self._unsaved:
+                if await self._save_state(symbol):
+                    self._unsaved -= {symbol}
 
     async def orders_sent(self, timeout: float) -> bool:
         """Wait until no order is on its way. False on timeout."""

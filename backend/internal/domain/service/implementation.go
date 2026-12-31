@@ -1961,6 +1961,15 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 		return
 	}
 	s.refreshExitRule(ctx, grid.symbol, book)
+	// With nothing held or open, a late fill may be the very buy the grid would send
+	// now: look first, and before the price is read, as a lookup can take seconds.
+	// Otherwise the exit rule of what is held goes first. (An exit that is done
+	// is cleared by gridStep: it is not for a late fill.)
+	held, _ := book.held()
+	first := held <= positionEpsilon && book.pending == nil && book.exiting == ""
+	if first {
+		s.followLostGrid(ctx, grid, book, ex)
+	}
 	currentPrice, err := fetchPriceFor(ctx, book.exiting != "", manager, client, book.holdingProvider(), grid.symbol)
 	if err != nil {
 		logger.Info("Error getting ticker", "error", err)
@@ -1974,16 +1983,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	}
 
 	before, _ := book.held()
-	// With nothing held or open, a late fill may be the very buy the grid would send
-	// now: look first. Otherwise the exit rule of what is held goes first.
-	// (An exit that is done is cleared by gridStep: it is not for a late fill.)
-	first := before <= positionEpsilon && book.pending == nil && book.exiting == ""
-	if first {
-		s.followLostGrid(ctx, grid, book, ex)
-	}
-	if held, _ := book.held(); held <= before+positionEpsilon {
-		s.gridStep(ctx, grid, book, currentPrice, ex)
-	}
+	s.gridStep(ctx, grid, book, currentPrice, ex)
 	if !first {
 		s.followLostGrid(ctx, grid, book, ex)
 	}
