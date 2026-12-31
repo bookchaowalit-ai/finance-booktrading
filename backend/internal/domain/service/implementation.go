@@ -1974,11 +1974,17 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	}
 
 	before, _ := book.held()
-	// First: a late fill may be the very buy the grid would send now. Its coins are
-	// judged by a new price below, and the grid goes on with the next tick.
-	s.followLostGrid(ctx, grid, book, ex)
+	// With nothing held or open, a late fill may be the very buy the grid would send
+	// now: look first. Otherwise the exit rule of what is held goes first.
+	first := before <= positionEpsilon && book.pending == nil
+	if first {
+		s.followLostGrid(ctx, grid, book, ex)
+	}
 	if held, _ := book.held(); held <= before+positionEpsilon {
 		s.gridStep(ctx, grid, book, currentPrice, ex)
+	}
+	if !first {
+		s.followLostGrid(ctx, grid, book, ex)
 	}
 	if held, _ := book.held(); held > before+positionEpsilon && ctx.Err() == nil {
 		// currentPrice is from before that buy filled: judge it by a new one.

@@ -250,8 +250,8 @@ class TrendFollowingBot(StopsWithKill):
                     await self._execute_buy(cfg, state, current_price, cfg.order_amount_thb, "TREND_UP")
 
                 # Save state
-                await self._save_state(cfg.symbol)
-                self._unsaved -= {cfg.symbol}
+                if await self._save_state(cfg.symbol):
+                    self._unsaved -= {cfg.symbol}
                 logger.info(
                     "[Trend %s] price=%.2f ema_fast=%.2f ema_slow=%.2f adx=%.1f trend=%s "
                     "position=%.6f pnl=%.2f trades=%d",
