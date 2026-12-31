@@ -534,6 +534,8 @@ func TestStatusListsTheCoinsTheBotHolds(t *testing.T) {
 		"BTCTHB": {Quantity: 1, Fees: 0.1, Provider: "binance_th", Pending: &storedOrder{Side: "BUY", Quantity: 0.5, ExecutedQty: 0.1}},
 		"ETHTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 0.75, ExecutedQty: 0.25}},
 		"SOLTHB": {Pending: &storedOrder{Side: "BUY", Quantity: 2, Provider: "binance_th"}},
+		"BNBTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 1, Unknown: true}},
+		"ADATHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 1, CancelUnsure: true}},
 	} {
 		if err := svc.saveState(model.BotModeAuto, symbol, st); err != nil {
 			t.Fatal(err)
@@ -551,6 +553,8 @@ func TestStatusListsTheCoinsTheBotHolds(t *testing.T) {
 		"BTCTHB": {Symbol: "BTCTHB", Exchange: "binance_th", Quantity: 1, Buying: 0.4},
 		"ETHTHB": {Symbol: "ETHTHB", Exchange: "binance_th", Quantity: 0.75, Selling: 0.5},
 		"SOLTHB": {Symbol: "SOLTHB", Exchange: "binance_th", Buying: 2},
+		"BNBTHB": {Symbol: "BNBTHB", Exchange: "binance_th", Quantity: 1},
+		"ADATHB": {Symbol: "ADATHB", Exchange: "binance_th", Quantity: 1},
 	}; !maps.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

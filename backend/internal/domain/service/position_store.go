@@ -344,7 +344,8 @@ func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedSta
 }
 
 // heldCoins lists the coins the stored positions need on the account, with how
-// many of them an open sell should have locked, and what an open buy may bring.
+// many of them an open sell should have locked, and what an open buy may bring. A
+// sell of unknown outcome, or one being cancelled, may have locked nothing.
 func (s *BotServiceImpl) heldCoins(ctx context.Context) ([]model.HeldCoins, error) {
 	store, ok := s.botStatusRepo.(repository.PositionStore)
 	if !ok {
@@ -369,7 +370,9 @@ func (s *BotServiceImpl) heldCoins(ctx context.Context) ([]model.HeldCoins, erro
 				buying = math.Max(0, o.Quantity-o.ExecutedQty)
 			} else {
 				held -= o.ExecutedQty
-				selling = math.Max(0, o.Quantity-o.ExecutedQty)
+				if !o.Unknown && !o.CancelUnsure && !o.Exit {
+					selling = math.Max(0, o.Quantity-o.ExecutedQty)
+				}
 			}
 			if provider == "" {
 				provider = o.Provider

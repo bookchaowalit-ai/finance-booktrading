@@ -565,4 +565,11 @@ func TestACancelAnswerOutlivesAFailedLookup(t *testing.T) {
 	if err != nil || report.Status != "CANCELED" || report.ExecutedQty != 0.4 {
 		t.Fatalf("report=%+v err=%v", report, err)
 	}
+	// It proves nothing about other keys.
+	tagged := "grid-final-2-" + accountTag("old", false)
+	m.apiKeys = map[string]*config.ExchangeAPIKey{"binance_th": {APIKey: "new"}}
+	noteFinal("FINTHB", tagged, Order{OrderID: 78, Status: "CANCELED", ExecutedQty: "0.4"})
+	if report, err := m.LookupOrderByClientIDOn(context.Background(), config.ExchangeBinanceTH, "FINTHB", tagged, time.Now()); err == nil {
+		t.Fatalf("found with other keys: %+v", report)
+	}
 }

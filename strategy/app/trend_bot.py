@@ -12,6 +12,7 @@ Spot-only: can't short, but can sell holdings to avoid bear market losses
 and re-buy at lower prices (swing trading).
 """
 
+import math
 import asyncio
 import json
 import logging
@@ -357,8 +358,8 @@ class TrendFollowingBot:
             asset_free = max(0.0, asset_free - await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0)))
         if asset_free < qty:
             qty = asset_free * 0.95
-            # Re-round after adjustment
-            qty = round(qty / cfg.step_size) * cfg.step_size
+            # Floored: rounded up it could take coins of the Go bot
+            qty = math.floor(qty / cfg.step_size + 1e-9) * cfg.step_size
             qty = float(f"{qty:.10g}")
             if qty * rounded_price < cfg.min_notional_thb:
                 return
