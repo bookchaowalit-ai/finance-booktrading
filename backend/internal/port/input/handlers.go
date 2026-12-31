@@ -69,6 +69,9 @@ var ErrOrderOpen = errors.New("an order of an earlier run is open on the exchang
 // had cannot be looked up.
 var ErrOrderUnread = errors.New("the exchange cannot be asked about an order of an earlier run now; try again when it answers, with the exchange keys that run used, or stop the bot to let go of its coins")
 
+// ErrOrderPart is returned by BotHandler.AnswerOrder for a part that cannot be.
+var ErrOrderPart = errors.New("the part that filled must be above zero and at most the order's quantity")
+
 // ErrOrderNotAsked is returned by BotHandler.AnswerOrder for any other order.
 var ErrOrderNotAsked = errors.New("the bot does not wait for an answer about this order with the exchange keys in use")
 
@@ -96,8 +99,9 @@ var ErrBotNotRunning = errors.New("bot is not running")
 type BotHandler interface {
 	Start(ctx context.Context, params *BotStartParams) error
 	Stop(ctx context.Context) error
-	// AnswerOrder takes the user's word on one of BotStatus.UnsureOrders.
-	AnswerOrder(clientOrderID string, filled bool) error
+	// AnswerOrder takes the user's word on one of BotStatus.UnsureOrders. part is
+	// how much of it filled when that was not all, else 0.
+	AnswerOrder(clientOrderID string, filled bool, part float64) error
 	GetStatus(ctx context.Context) (*model.BotStatus, error)
 }
 

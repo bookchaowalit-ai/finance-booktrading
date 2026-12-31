@@ -281,6 +281,7 @@ type askedOrder struct {
 
 type orderAnswer struct {
 	filled  bool
+	part    float64 // how much of it filled, 0 = all
 	account string
 }
 
@@ -297,8 +298,11 @@ func (s *BotServiceImpl) askAboutOrder(symbol string, order *gridPendingOrder, a
 			return gridOrderReport{state: gridOrderDone}, nil
 		}
 		report := gridOrderReport{state: gridOrderFilled, executedQty: order.quantity}
+		if answer.part > 0 && answer.part < order.quantity {
+			report = gridOrderReport{state: gridOrderDone, executedQty: answer.part}
+		}
 		if order.side == "BUY" {
-			report.baseFee = order.quantity * exchange.AssumedFeeRate
+			report.baseFee = report.executedQty * exchange.AssumedFeeRate
 		}
 		return report, nil
 	}
@@ -326,17 +330,20 @@ func (s *BotServiceImpl) answerable(o askedOrder) bool {
 
 // AnswerOrder implements input.BotHandler. The loop applies the answer when its
 // next lookup still does not find the order.
-func (s *BotServiceImpl) AnswerOrder(clientOrderID string, filled bool) error {
+func (s *BotServiceImpl) AnswerOrder(clientOrderID string, filled bool, part float64) error {
 	s.askMu.Lock()
 	defer s.askMu.Unlock()
 	o, ok := s.asked[clientOrderID]
 	if !ok || !s.answerable(o) {
 		return input.ErrOrderNotAsked
 	}
+	if part != 0 && !(filled && part > 0 && part <= o.Quantity) { // NaN too
+		return input.ErrOrderPart
+	}
 	if s.answers == nil {
 		s.answers = map[string]orderAnswer{}
 	}
-	s.answers[clientOrderID] = orderAnswer{filled, o.account}
+	s.answers[clientOrderID] = orderAnswer{filled, part, o.account}
 	delete(s.asked, clientOrderID)
 	return nil
 }
@@ -752,7 +759,7 @@ func (s *BotServiceImpl) autoExitStep(ctx context.Context, orders *signalOrderBo
 	if pending := orders.pending[symbol]; pending != nil {
 		pending.cancelNow = !pending.exit
 		if _, final := s.reconcileSignalOrder(ctx, orders, symbol, pending, ex); !final {
-			if pending.cancelNow && !pending.unknown {
+			if pending.cancelNow && pending.exitCancels() {
 				s.cancelStaleSignalOrder(ctx, orders, symbol, pending, ex) // also when the lookup failed
 			}
 			return

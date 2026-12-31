@@ -38,4 +38,20 @@ describe('UnsureOrders', () => {
     expect(JSON.parse(options.body)).toEqual({ clientOrderId: 's-1', filled });
     expect(toast.success).toHaveBeenCalled();
   });
+
+  it('sends the part that went through, and only one that can be', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<UnsureOrders orders={[sale]} onAnswered={() => {}} />);
+    const button = screen.getByRole('button', { name: 'สำเร็จบางส่วน' }) as HTMLButtonElement;
+    const amount = screen.getByLabelText('จำนวนที่สำเร็จของ s-1');
+    for (const value of ['', '0', '0.5', '2']) {
+      fireEvent.change(amount, { target: { value } });
+      expect(button.disabled).toBe(true);
+    }
+    fireEvent.change(amount, { target: { value: '0.2' } });
+    fireEvent.click(button);
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    const [, options] = (global.fetch as unknown as Mock).mock.calls[0];
+    expect(JSON.parse(options.body)).toEqual({ clientOrderId: 's-1', filled: true, filledQuantity: 0.2 });
+  });
 });

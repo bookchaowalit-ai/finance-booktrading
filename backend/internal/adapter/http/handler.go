@@ -258,12 +258,14 @@ func (h *BotHandler) AnswerOrder(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ClientOrderID string `json:"clientOrderId"`
 		Filled        *bool  `json:"filled"`
+		// Only when a part of the order filled.
+		FilledQuantity float64 `json:"filledQuantity"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ClientOrderID == "" || req.Filled == nil {
 		http.Error(w, "clientOrderId and filled are required", http.StatusBadRequest)
 		return
 	}
-	if err := h.botHandler.AnswerOrder(req.ClientOrderID, *req.Filled); err != nil {
+	if err := h.botHandler.AnswerOrder(req.ClientOrderID, *req.Filled, req.FilledQuantity); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}

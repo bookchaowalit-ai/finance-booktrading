@@ -213,6 +213,10 @@ func (o *gridPendingOrder) mayCancel(saveErr error, now time.Time) bool {
 	return o.side == "BUY" && now.Sub(o.unstoredSince) >= cancelUnstored
 }
 
+// exitCancels reports whether an exit cancels the open order without knowing its
+// state. A buy that got no answer may be open and add coins while the price falls.
+func (o *gridPendingOrder) exitCancels() bool { return !o.unknown || o.side == "BUY" }
+
 // nextClientOrderID returns a new client order ID for this run.
 func (b *gridBook) nextClientOrderID() string {
 	b.seq++
@@ -255,7 +259,7 @@ func (s *BotServiceImpl) gridStep(ctx context.Context, grid gridParams, book *gr
 				s.reportExit(grid.symbol, reason, entry, currentPrice)
 			}
 		}
-		if book.pending == order && book.exiting != "" && !order.exit && !order.unknown {
+		if book.pending == order && book.exiting != "" && !order.exit && order.exitCancels() {
 			order.cancelNow = true // also when the lookup failed
 			s.cancelStaleGridOrder(ctx, grid, book, order, ex)
 		}

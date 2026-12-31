@@ -58,7 +58,7 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 			return 0, 0, -1, fmt.Errorf("Binance order executor not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, executor.httpClient, executor.baseURL+executor.apiRoot()+"/exchangeInfo", symbol, market); err != nil {
-			return guessSize(symbol, quantity), 0, -1, err
+			return guessSize(symbol, freeAtMost(quantity, symbol, func() ([]Balance, error) { return m.getBinanceBalances(ctx) })), 0, -1, err
 		}
 		balances, err = m.getBinanceBalances(ctx)
 	case config.ExchangeBinanceTH:
@@ -66,7 +66,7 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 			return 0, 0, -1, fmt.Errorf("Binance TH adapter not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, thAdapter.httpClient, thAdapter.baseURL+"/api/v1/exchangeInfo", symbol, market); err != nil {
-			return guessSize(symbol, quantity), 0, -1, err
+			return guessSize(symbol, freeAtMost(quantity, symbol, func() ([]Balance, error) { return thAdapter.GetBalances(ctx) })), 0, -1, err
 		}
 		balances, err = thAdapter.GetBalances(ctx)
 	case config.ExchangeBitkub:
@@ -90,6 +90,33 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 	}
 
 	return rules.fit(math.Min(quantity, free)), rules.least, owned, nil
+}
+
+// quoteCoins end the symbols traded here, longer ones first.
+var quoteCoins = []string{"FDUSD", "USDT", "USDC", "BUSD", "THB", "BTC", "ETH", "BNB"}
+
+// freeAtMost is quantity, or what is free of the symbol's coin when that is less:
+// without lot rules the coin is known by the symbol only. A part that is locked
+// must not keep the rest from being sold.
+func freeAtMost(quantity float64, symbol string, read func() ([]Balance, error)) float64 {
+	base := ""
+	for _, quote := range quoteCoins {
+		if coin, ok := strings.CutSuffix(symbol, quote); ok && coin != "" {
+			base = coin
+			break
+		}
+	}
+	balances, err := read()
+	if base == "" || err != nil {
+		return quantity
+	}
+	free := 0.0
+	for _, b := range balances {
+		if strings.EqualFold(b.Currency, base) {
+			free += b.Free
+		}
+	}
+	return math.Min(quantity, free)
 }
 
 // fit returns the largest quantity up to quantity that the rules allow.
