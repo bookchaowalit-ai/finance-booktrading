@@ -101,6 +101,11 @@ type BotStatus struct {
 	UnresolvedOrders []UnresolvedOrder `json:"unresolved_orders,omitempty"`
 	// UnsureOrders are orders the running bot waits for the user's word on.
 	UnsureOrders []UnsureOrder `json:"unsure_orders,omitempty"`
+	// HeldCoins is what the bot bought and still protects. The strategy bots
+	// trade the same account and leave these coins alone. HeldUnknown: the list
+	// could not be read.
+	HeldCoins   []HeldCoins `json:"held_coins,omitempty"`
+	HeldUnknown bool        `json:"held_unknown,omitempty"`
 	// Exchange is the current provider; the kill switch can only list and
 	// cancel orders there. TradedExchanges lists every provider a recorded
 	// symbol was traded on, so orders left on another one are not missed.
@@ -109,6 +114,13 @@ type BotStatus struct {
 	// RunSeq counts runs started since the backend started; the kill switch
 	// compares it across its drain to catch a run that started and stopped.
 	RunSeq uint64 `json:"run_seq"`
+}
+
+// HeldCoins is how much of a symbol the bot needs free on the account to sell.
+type HeldCoins struct {
+	Symbol   string  `json:"symbol"`
+	Exchange string  `json:"exchange,omitempty"`
+	Quantity float64 `json:"quantity"`
 }
 
 // UnsureOrder is an order that got no answer and that the exchange does not show.

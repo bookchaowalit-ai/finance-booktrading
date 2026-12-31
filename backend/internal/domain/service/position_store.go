@@ -342,6 +342,43 @@ func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedSta
 	return out, nil
 }
 
+// heldCoins lists the coins the stored positions need free on the account. An open
+// buy counts in full, it can fill any time; an open sell has locked its coins.
+func (s *BotServiceImpl) heldCoins(ctx context.Context) ([]model.HeldCoins, error) {
+	store, ok := s.botStatusRepo.(repository.PositionStore)
+	if !ok {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, tradedSymbolPersistTimeout)
+	defer cancel()
+	rows, err := store.ListPositions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []model.HeldCoins
+	for _, row := range rows {
+		var st storedState
+		if err := json.Unmarshal(row.State, &st); err != nil {
+			return nil, fmt.Errorf("the stored position of %s cannot be read: %w", row.Symbol, err)
+		}
+		held, provider := st.Quantity-st.Fees, st.Provider
+		if o := st.Pending; o != nil {
+			if o.Side == "BUY" {
+				held += o.Quantity
+			} else if !o.Unknown {
+				held -= o.Quantity
+			}
+			if provider == "" {
+				provider = o.Provider
+			}
+		}
+		if held > positionEpsilon {
+			out = append(out, model.HeldCoins{Symbol: row.Symbol, Exchange: provider, Quantity: held})
+		}
+	}
+	return out, nil
+}
+
 // unsureOrders are the open orders in states for which "not found" proves
 // nothing: a cancel was asked for, or a Stop since has settled their record.
 func (s *BotServiceImpl) unsureOrders(ctx context.Context, states map[stateKey]storedState) (map[string]bool, error) {

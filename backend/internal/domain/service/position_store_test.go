@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -513,5 +514,36 @@ func TestAutoProtectsTheOthersWhileOneOrderCannotBeRead(t *testing.T) {
 	mine, _, follow, err := svc.splitStates(context.Background(), states, model.BotModeAuto, "", nil)
 	if err != nil || len(mine) != 2 || mine["SOLTHB"].Pending == nil || !follow["x"] {
 		t.Fatalf("mine=%+v follow=%v err=%v", mine, follow, err)
+	}
+}
+
+// The status tells the strategy bots which coins of the account are the bot's.
+func TestStatusListsTheCoinsTheBotHolds(t *testing.T) {
+	repo := &positionStoreRepo{}
+	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	for symbol, st := range map[string]storedState{
+		"BTCTHB": {Quantity: 1, Fees: 0.1, Provider: "binance_th", Pending: &storedOrder{Side: "BUY", Quantity: 0.5}},
+		"ETHTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 0.25}},
+		"BNBTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 1, Unknown: true}},
+		"SOLTHB": {Pending: &storedOrder{Side: "BUY", Quantity: 2, Provider: "binance_th"}},
+		"XRPTHB": {Quantity: 1, Pending: &storedOrder{Side: "SELL", Quantity: 1}},
+	} {
+		if err := svc.saveState(model.BotModeAuto, symbol, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, err := svc.GetStatus(context.Background())
+	if err != nil || status.HeldUnknown {
+		t.Fatalf("status=%+v err=%v", status, err)
+	}
+	got := map[string]float64{}
+	for _, h := range status.HeldCoins {
+		if h.Exchange != "binance_th" {
+			t.Fatalf("held=%+v", h)
+		}
+		got[h.Symbol] = h.Quantity
+	}
+	if want := map[string]float64{"BTCTHB": 1.4, "ETHTHB": 0.75, "BNBTHB": 1, "SOLTHB": 2}; !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

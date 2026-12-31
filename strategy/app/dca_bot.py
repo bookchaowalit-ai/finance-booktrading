@@ -24,6 +24,7 @@ from typing import Dict, List, Optional
 
 import httpx
 
+from app.go_bot_coins import held_by_go_bot
 from app.backend_auth import backend_event_hooks
 
 logger = logging.getLogger("dca_bot")
@@ -289,6 +290,8 @@ class DCABot:
         base_asset = cfg.symbol.replace("THB", "")
         balances = await self._fetch_balances()
         asset_free = balances.get(base_asset, 0)
+        if asset_free > 0:
+            asset_free = max(0.0, asset_free - await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset))
         if asset_free < qty:
             qty = asset_free * 0.95  # sell 95% of what we have (safety margin)
 

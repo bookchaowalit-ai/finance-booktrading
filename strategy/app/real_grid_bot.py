@@ -26,6 +26,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import httpx
 
+from app.go_bot_coins import held_by_go_bot
 from app.backend_auth import backend_event_hooks
 
 from app.risk_manager import get_risk_manager
@@ -3352,8 +3353,11 @@ class RealGridBot:
         balances = await self._fetch_balances()
         return balances.get(quote, 0.0) + balances.get(base_asset, 0.0) * price
 
-    async def _can_place_sell(self, symbol: str, qty: float) -> bool:
-        """Check if we have enough base asset to place a SELL order."""
+    async def _can_place_sell(self, symbol: str, qty: float, own_lot: bool = False) -> bool:
+        """Check if we have enough base asset to place a SELL order.
+
+        Coins the Go bot holds are not ours to sell. The exit of a lot this
+        grid bought (``own_lot``) does not wait for that check."""
         # Extract base asset from symbol (e.g., ETHTHB -> ETH, BTCTHB -> BTC)
         for quote in ["THB", "USDT", "BUSD", "BTC"]:
             if symbol.endswith(quote):
@@ -3364,6 +3368,8 @@ class RealGridBot:
 
         balances = await self._fetch_balances()
         available = balances.get(base_asset, 0.0)
+        if available >= qty and not own_lot:
+            available -= await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset)
         if available < qty:
             logger.debug(
                 "[RealGrid %s] Skipping SELL: need %.6f %s but have %.6f",
@@ -3485,7 +3491,7 @@ class RealGridBot:
 
         # ── Balance pre-checks ──
         if side == "SELL":
-            if not await self._can_place_sell(cfg.symbol, order_size):
+            if not await self._can_place_sell(cfg.symbol, order_size, own_lot=quantity is not None):
                 logger.info("[RealGrid %s] SELL skipped: insufficient base balance", cfg.symbol)
                 return False
         elif side == "BUY":

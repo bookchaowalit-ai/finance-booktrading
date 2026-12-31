@@ -1354,6 +1354,11 @@ func (s *BotServiceImpl) GetStatus(ctx context.Context) (*model.BotStatus, error
 		return nil, fmt.Errorf("failed to read unresolved orders: %w", err)
 	}
 	status.UnresolvedOrders = unresolved
+	if status.HeldCoins, err = s.heldCoins(ctx); err != nil {
+		// Not an error: the kill switch needs the rest of the status.
+		logger.Warn("Held coins not known", "error", err)
+		status.HeldUnknown = true
+	}
 
 	s.runningMu.RLock()
 	// A run that started during the read may have placed orders after a
