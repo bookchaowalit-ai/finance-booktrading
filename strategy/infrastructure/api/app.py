@@ -1472,18 +1472,16 @@ def register_routes(app: FastAPI):
         bot = get_real_grid_bot()
         return bot.get_status()
 
-    @app.get("/api/real-grid/account-use")
+    @app.post("/api/real-grid/account-change")
     @auth_required
-    async def strategy_account_use(request: Request):
-        """What the grid, DCA and trend bots still have on their exchange account.
-
-        The backend changes the keys of that account only when ``busy`` is empty.
-        """
+    async def strategy_account_change(request: Request):
+        """Asked by the backend before it changes the keys of these bots' account:
+        what they still have there. Keeps the grid from starting for 90 seconds."""
         from app.dca_bot import get_dca_bot
         from app.real_grid_bot import get_real_grid_bot
         from app.trend_bot import get_trend_bot
 
-        use = get_real_grid_bot().account_use()
+        use = get_real_grid_bot().account_change()
         for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
             if bot._running:
                 use["busy"].append(f"{name} is on")

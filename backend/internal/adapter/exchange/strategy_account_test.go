@@ -62,16 +62,37 @@ func TestStoredStrategyKeysAreLoadedApart(t *testing.T) {
 	}
 }
 
-func TestMainKeyIsNotTakenForTheStrategyBots(t *testing.T) {
+func still(context.Context) error { return nil }
+
+func TestStrategyKeysAreSavedOnlyWhenProvenSeparate(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // no request leaves the test
 	m := managerWith("main-key")
-	if _, err := m.ConfigureStrategyAccount(context.Background(), string(th), "main-key", "dummy", false); !errors.Is(err, errSameAccount) {
-		t.Fatalf("got %v", err)
+	if err := m.ConfigureStrategyAccount(ctx, string(th), "main-key", "dummy", still); !errors.Is(err, errSameAccount) {
+		t.Errorf("main key: %v", err)
 	}
-	if _, err := m.ConfigureStrategyAccount(context.Background(), string(th), "other-key", "dummy", true); !errors.Is(err, errNoTestnetTH) {
-		t.Fatalf("got %v", err)
+	if err := m.ConfigureStrategyAccount(ctx, string(th), "other-key", "dummy", still); !errors.Is(err, errAccountsUnsure) {
+		t.Errorf("balances not read: %v", err)
+	}
+	if err := m.ConfigureStrategyAccount(ctx, "bitkub", "other-key", "dummy", still); err == nil {
+		t.Error("saved for an exchange the kill switch cannot reach")
+	}
+	if err := managerWith("").ConfigureStrategyAccount(ctx, string(th), "other-key", "dummy", still); err == nil {
+		t.Error("saved without main keys to compare with")
 	}
 	if _, own, _ := m.StrategyAccount(context.Background(), th); own {
-		t.Fatal("refused keys are in use")
+		t.Error("refused keys are in use")
+	}
+}
+
+func TestTheStrategyBotsKeysAreNotTakenForTheMainBot(t *testing.T) {
+	m := managerWith("main-key")
+	if err := m.CheckMainKeys(context.Background(), string(th), "strategy-key", "dummy", false); err != nil {
+		t.Fatalf("one account: %v", err)
+	}
+	m.strategy.keys.use(string(th), &config.ExchangeAPIKey{APIKey: "strategy-key", APISecret: "dummy", Enabled: true})
+	if err := m.CheckMainKeys(context.Background(), string(th), "strategy-key", "dummy", false); err == nil {
+		t.Fatal("both on one account")
 	}
 }
 
@@ -99,6 +120,7 @@ func TestAccountsAreToldApartByTheirBalances(t *testing.T) {
 		"two accounts":                 {reads(one), reads(two), nil},
 		"strategy account still empty": {reads(one), reads(empty), nil},
 		"two keys of one account":      {reads(one), reads(oneLocked), errSameAccount},
+		"last digit differs":           {reads([]Balance{{Currency: "THB", Free: 0.3}}), reads([]Balance{{Currency: "THB", Free: 0.1, Locked: 0.2}}), errSameAccount},
 		"both empty":                   {reads(empty), reads(empty), errAccountsUnsure},
 		"a trade in between":           {reads(one, two), reads(two), errAccountsUnsure},
 		"one answer was old":           {reads(one), reads(two, one), errSameAccount},
@@ -125,18 +147,18 @@ func TestSeparateAccountsIsAboutTheseKeys(t *testing.T) {
 	serve(m, "100")
 	serve(m.strategy.keys, "50")
 	account, _, _ := m.StrategyAccount(context.Background(), th)
-	if !m.SeparateAccounts(context.Background(), th, account) {
+	if m.SeparateAccounts(context.Background(), th, account) != m.AccountTag(string(th)) {
 		t.Fatal("two accounts not told apart")
 	}
 	before := calls
-	if !m.SeparateAccounts(context.Background(), th, account) || calls != before {
+	if m.SeparateAccounts(context.Background(), th, account) == "" || calls != before {
 		t.Fatal("compared again although proven")
 	}
 
 	m.strategy.keys.use(string(th), &config.ExchangeAPIKey{APIKey: "second-key-of-main", APISecret: "dummy", Enabled: true})
 	serve(m.strategy.keys, "100")
 	account, _, _ = m.StrategyAccount(context.Background(), th)
-	if m.SeparateAccounts(context.Background(), th, account) {
+	if m.SeparateAccounts(context.Background(), th, account) != "" {
 		t.Fatal("two keys of one account taken for two accounts")
 	}
 }
@@ -159,8 +181,5 @@ func TestMainKeysCannotTouchTheStoredStrategyKeys(t *testing.T) {
 	}
 	if err := m.DeleteExchange("strategy:binance_th"); !errors.Is(err, errStrategyRow) {
 		t.Fatalf("delete: %v", err)
-	}
-	if _, err := managerWith("").ConfigureStrategyAccount(context.Background(), string(th), "some-key", "dummy", false); err == nil {
-		t.Fatal("saved without main keys: the exchange could not be selected")
 	}
 }

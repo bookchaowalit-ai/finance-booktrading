@@ -62,6 +62,7 @@ var strategyAllowedSections = map[string]bool{
 // these are, all admin-only:
 //
 //	POST   /api/real-grid/kill | enable | restart     (kill switch / trading control)
+//	POST   /api/real-grid/account-change              (asked by the backend itself)
 //	PUT    /api/real-grid/config/{symbol}             (live grid config)
 //	POST   /api/strategy/config | reset               (strategy config writes)
 //	POST   /api/risk/reset                            (risk halt reset)

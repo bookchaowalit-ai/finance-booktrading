@@ -33,7 +33,7 @@ export default function APIKeysPage() {
   const [authError, setAuthError] = useState(false);
   const [selectedExchange, setSelectedExchange] = useState('bitkub');
   const [selectedAccount, setSelectedAccount] = useState('');
-  const [coinsMoved, setCoinsMoved] = useState(false);
+  const [checked, setChecked] = useState({ coins_moved: false, orders_closed: false });
   const [formData, setFormData] = useState({
     apiKey: '',
     apiSecret: '',
@@ -85,7 +85,7 @@ export default function APIKeysPage() {
       const keyToSave = keys.find(k => k.exchange === selectedExchange && (k.account ?? '') === selectedAccount);
 
       if (keyToSave) {
-        const response = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
+        const response = await fetch(`${API_BASE_URL}/api/exchange/${selectedAccount ? 'strategy-account' : 'configure'}`, {
           method: 'POST',
           headers: getAuthHeaders(true),
           body: JSON.stringify({
@@ -93,15 +93,13 @@ export default function APIKeysPage() {
             api_key: keyToSave.apiKey,
             api_secret: keyToSave.apiSecret,
             use_testnet: keyToSave.testnet,
-            ...(selectedAccount && { account: selectedAccount, coins_moved: coinsMoved }),
+            ...(selectedAccount && checked),
           }),
         });
 
         if (response.ok) {
           setApiKeys(keys);
-          const saved = await response.json().catch(() => null);
-          if (saved?.warning) info(saved.warning);
-          else success('API credentials saved to backend successfully!');
+          success('API credentials saved to backend successfully!');
         } else {
           const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
           error(errorData.error || 'Failed to save API keys to backend');
@@ -155,6 +153,7 @@ export default function APIKeysPage() {
 
     // Save to backend first, then localStorage
     saveAPIKeys(updatedKeys);
+    setChecked({ coins_moved: false, orders_closed: false });
     setFormData({ apiKey: '', apiSecret: '', passphrase: '', testnet: false });
   };
 
@@ -201,13 +200,14 @@ export default function APIKeysPage() {
   const handleDeleteKey = async (keyId: string) => {
     const keyToDelete = apiKeys.find(k => k.id === keyId);
 
+    setChecked({ coins_moved: false, orders_closed: false });
     try {
       // Delete from backend first
       if (keyToDelete) {
-        const res = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
+        const res = await fetch(`${API_BASE_URL}/api/exchange/${keyToDelete.account ? 'strategy-account' : 'configure'}`, {
           method: 'DELETE',
           headers: getAuthHeaders(true),
-          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account && { account: keyToDelete.account, coins_moved: coinsMoved }) }),
+          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account && checked) }),
         });
         if (!res.ok) {
           // The message says what is still stored; the list then shows what the server uses now.
@@ -241,11 +241,23 @@ export default function APIKeysPage() {
     return EXCHANGE_PROVIDERS[exchange as keyof typeof EXCHANGE_PROVIDERS];
   };
 
-  const movedBox = (
-    <label className="mt-1 flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
-      <input type="checkbox" checked={coinsMoved} onChange={(e) => setCoinsMoved(e.target.checked)} className="mt-1 w-3 h-3" />
-      I moved the coins these bots hold to the account they will use now
-    </label>
+  const checks = (
+    <div className="mt-1 space-y-1">
+      {([
+        ['coins_moved', 'I moved the coins these bots hold to the account they will use now'],
+        ['orders_closed', 'I checked at the exchange that these bots have no open orders'],
+      ] as const).map(([name, text]) => (
+        <label key={name} className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
+          <input
+            type="checkbox"
+            checked={checked[name]}
+            onChange={(e) => setChecked({ ...checked, [name]: e.target.checked })}
+            className="mt-1 w-3 h-3"
+          />
+          {text}
+        </label>
+      ))}
+    </div>
   );
 
   return (
@@ -270,7 +282,7 @@ export default function APIKeysPage() {
               onChange={(e) => setSelectedExchange(e.target.value)}
               className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
             >
-              {Object.entries(EXCHANGE_PROVIDERS).map(([key, provider]) => (
+              {Object.entries(EXCHANGE_PROVIDERS).filter(([key]) => !selectedAccount || key === 'binance_th').map(([key, provider]) => (
                 <option key={key} value={key}>
                   {provider.name} {provider.thaiExchange && '🇹🇭'}
                 </option>
@@ -286,7 +298,10 @@ export default function APIKeysPage() {
             <select
               id="key-account"
               value={selectedAccount}
-              onChange={(e) => setSelectedAccount(e.target.value)}
+              onChange={(e) => {
+                setSelectedAccount(e.target.value);
+                if (e.target.value) setSelectedExchange('binance_th');
+              }}
               className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
             >
               <option value="">Main bot (and every bot without its own keys)</option>
@@ -295,10 +310,10 @@ export default function APIKeysPage() {
             {selectedAccount === 'strategy' && (
               <p role="note" className="mt-1 text-xs text-yellow-700 dark:text-yellow-400">
                 Use the keys of a separate account or sub-account. First stop these bots with the kill switch, then
-                sell the coins they hold or move them: they will not see the main account any more.
+                sell the coins they hold or move them: they will not see the main account any more. Works on Binance TH only.
               </p>
             )}
-            {selectedAccount === 'strategy' && movedBox}
+            {selectedAccount === 'strategy' && !deleteConfirmId && checks}
           </div>
 
           {/* Testnet Toggle */}
@@ -413,7 +428,10 @@ export default function APIKeysPage() {
                           </>
                         ) : (
                           <button
-                            onClick={() => setDeleteConfirmId(key.id)}
+                            onClick={() => {
+                              setChecked({ coins_moved: false, orders_closed: false });
+                              setDeleteConfirmId(key.id);
+                            }}
                             className="text-red-600 hover:text-red-700"
                             aria-label="Delete API key"
                             title="Delete"
@@ -428,7 +446,7 @@ export default function APIKeysPage() {
                         The grid, DCA and trend bots will trade on the main account again. Stop them first.
                       </p>
                     )}
-                    {deleteConfirmId === key.id && key.account === 'strategy' && movedBox}
+                    {deleteConfirmId === key.id && key.account === 'strategy' && checks}
                     <div className="text-xs text-gray-500 dark:text-gray-400">
                       Key: {key.apiKey.substring(0, 8)}...{key.apiKey.substring(-8)}
                     </div>

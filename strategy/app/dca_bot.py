@@ -370,7 +370,7 @@ class DCABot:
             if resp.status_code == 200:
                 data = resp.json()
                 self._account = data.get("account")
-                self._other_keys = data.get("main_keys") if data.get("separate") is True else None
+                self._other_keys = data.get("other_keys") or None
                 self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:

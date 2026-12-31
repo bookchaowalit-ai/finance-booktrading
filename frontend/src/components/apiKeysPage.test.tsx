@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import APIKeysPage from '@/app/[lang]/dashboard/settings/api-keys/page';
 import { ToastProvider } from '@/components/ui/Toast';
 
-const calls: Array<{ method: string; body: Record<string, unknown> }> = [];
+const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
 const stored = [
   { id: 'binance_th', exchange: 'binance_th', apiKey: 'main****', apiSecret: '****', testnet: false, isActive: true, createdAt: '2026-12-31T00:00:00Z' },
   { id: 'strategy:binance_th', exchange: 'binance_th', account: 'strategy', apiKey: 'stra****', apiSecret: '****', testnet: false, isActive: true, createdAt: '2026-12-31T00:00:00Z' },
@@ -11,8 +11,8 @@ const stored = [
 
 beforeEach(() => {
   calls.length = 0;
-  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
-    if (init?.method) calls.push({ method: init.method, body: JSON.parse(String(init.body)) });
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method) calls.push({ method: init.method, path: url.split('/').pop()!, body: JSON.parse(String(init.body)) });
     return new Response(JSON.stringify(init?.method ? { status: 'success' } : { keys: stored }), { status: 200 });
   }));
 });
@@ -29,7 +29,7 @@ it('saves keys for the strategy bots apart from the main ones', async () => {
   fireEvent.change(screen.getByPlaceholderText('Enter API secret'), { target: { value: 'dummy-value-2' } });
   fireEvent.submit(screen.getByPlaceholderText('Enter API key').closest('form')!);
   await waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0].body).toMatchObject({ provider: 'bitkub', account: 'strategy', coins_moved: false });
+  expect(calls[0]).toMatchObject({ path: 'strategy-account', body: { provider: 'binance_th', coins_moved: false, orders_closed: false } });
 });
 
 it('deletes only the keys of the strategy bots, after a warning', async () => {
@@ -39,5 +39,7 @@ it('deletes only the keys of the strategy bots, after a warning', async () => {
   expect(screen.getByRole('alert').textContent).toMatch(/Stop them first/);
   fireEvent.click(screen.getByLabelText(/I moved the coins/));
   fireEvent.click(screen.getByLabelText('Confirm delete'));
-  await waitFor(() => expect(calls).toEqual([{ method: 'DELETE', body: { provider: 'binance_th', account: 'strategy', coins_moved: true } }]));
+  await waitFor(() => expect(calls).toEqual([
+    { method: 'DELETE', path: 'strategy-account', body: { provider: 'binance_th', coins_moved: true, orders_closed: false } },
+  ]));
 });

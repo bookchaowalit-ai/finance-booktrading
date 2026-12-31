@@ -99,11 +99,12 @@ var routeAccess = map[string]routeRule{
 	"/api/trading/portfolio": userReadAdmin,
 
 	// Exchange selection and API keys.
-	"/api/exchange":              userReadAdmin,
-	"/api/exchange/set":          userReadAdmin,
-	"/api/exchange/configure":    userReadAdmin,
-	"/api/exchange/balances":     userReadAdmin,
-	"/api/exchange/all-balances": userReadAdmin,
+	"/api/exchange":                  userReadAdmin,
+	"/api/exchange/set":              userReadAdmin,
+	"/api/exchange/configure":        userReadAdmin,
+	"/api/exchange/strategy-account": userReadAdmin,
+	"/api/exchange/balances":         userReadAdmin,
+	"/api/exchange/all-balances":     userReadAdmin,
 
 	// Server-wide settings (stored as user "default").
 	"/api/settings/preferences": userReadAdmin,

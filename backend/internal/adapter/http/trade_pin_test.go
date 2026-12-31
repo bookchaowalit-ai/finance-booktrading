@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,19 +192,14 @@ func TestPlaceOrderKeepsToTheAccountOfTheBalance(t *testing.T) {
 	}
 }
 
-// ownAccountHandler has main and strategy keys. The balances of made-up keys
-// cannot be read, so the accounts stay unproven.
+// ownAccountHandler has main and strategy keys, made up; no request may leave the test.
 func ownAccountHandler(t *testing.T) *TradeHandler {
 	t.Helper()
 	h := pinTestHandler()
 	if err := h.manager.ConfigureExchange("binance_th", "main-key", "dummy", false); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // no request leaves the test
-	if warning, err := h.manager.ConfigureStrategyAccount(ctx, "binance_th", "strategy-key", "dummy", false); err != nil || warning == "" {
-		t.Fatalf("warning=%q err=%v", warning, err)
-	}
+	h.manager.UseStrategyKeysForTest("binance_th", "strategy-key")
 	return h
 }
 
@@ -228,31 +224,36 @@ func TestStrategyOrdersGoToTheirOwnAccount(t *testing.T) {
 	}
 }
 
-// An order seen on the main account is asked for there first; any other on the
-// strategy bots' account first. The other account is tried when that fails.
-func TestAnOrderIsTriedOnItsOwnAccountFirst(t *testing.T) {
+func TestAnOrderIsLookedUpOnTheNamedAccount(t *testing.T) {
 	h := ownAccountHandler(t)
-	h.onMain.Store(orderKey(config.ExchangeBinanceTH, "BTCTHB", 7), true)
 	main := h.manager.AccountTag("binance_th")
-	for id, mainFirst := range map[int64]bool{7: true, 8: false} {
+	for name, want := range map[string][]bool{"main": {true}, "": {false, true}} {
 		var tried []bool
-		err := h.onEitherAccount(context.Background(), config.ExchangeBinanceTH, "BTCTHB", id, func(a *exchange.ExchangeManager) error {
+		err := h.byOrderID(context.Background(), config.ExchangeBinanceTH, name, func(a *exchange.ExchangeManager) error {
 			tried = append(tried, a.AccountTag("binance_th") == main)
 			return errors.New("no such order")
 		})
-		if err == nil || len(tried) != 2 || tried[0] != mainFirst || tried[1] == mainFirst {
-			t.Errorf("order %d: tried main %v, err %v", id, tried, err)
+		if err == nil || !slices.Equal(tried, want) {
+			t.Errorf("%q: tried main %v, err %v", name, tried, err)
 		}
 	}
 }
 
-func TestOrdersOfBothAccountsAreListedOnce(t *testing.T) {
-	all, other, err := mergeOrders([]exchange.Order{{OrderID: 1}, {OrderID: 2}}, []exchange.Order{{OrderID: 2}, {OrderID: 3}})
-	if err != nil || len(all) != 3 || len(other) != 1 || other[0] != 3 {
-		t.Fatalf("got %v %v %v", all, other, err)
+// With one account the main list is empty, so nothing is cancelled twice.
+func TestTheMainAccountIsListedApartOnlyWhenThereAreTwo(t *testing.T) {
+	rec := httptest.NewRecorder()
+	pinTestHandler().GetOpenOrders(rec, httptest.NewRequest(http.MethodGet, "/api/trade/open-orders?symbol=BTCTHB&account=main", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"own_account":false`) {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
-	if _, _, err := mergeOrders([]exchange.Order{}, "?"); err == nil {
-		t.Fatal("a list that cannot be read must not pass as empty")
+	h := ownAccountHandler(t)
+	if err := h.manager.DeleteExchange("binance_th"); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	h.GetOpenOrders(rec, httptest.NewRequest(http.MethodGet, "/api/trade/open-orders?symbol=BTCTHB&account=main", nil))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("main keys removed: its orders cannot be read, got %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -261,10 +262,10 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	h := NewExchangeHandler(m)
 	del := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
-		h.DeleteExchange(rec, httptest.NewRequest(http.MethodDelete, "/api/exchange/configure", strings.NewReader(body)))
+		h.StrategyAccount(rec, httptest.NewRequest(http.MethodDelete, "/api/exchange/strategy-account", strings.NewReader(body)))
 		return rec.Code, rec.Body.String()
 	}
-	const plain, moved = `{"provider":"binance_th","account":"strategy"}`, `{"provider":"binance_th","account":"strategy","coins_moved":true}`
+	const plain, moved = `{"provider":"binance_th"}`, `{"provider":"binance_th","coins_moved":true}`
 	own := func() bool {
 		_, own, _ := m.StrategyAccount(context.Background(), config.ExchangeBinanceTH)
 		return own
@@ -281,10 +282,11 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	}
 	refused("no answer", moved, StrategyUse{}, errors.New("down"))
 	refused("running", moved, StrategyUse{Busy: []string{"grid is on"}}, nil)
+	refused("open orders", moved, StrategyUse{Orders: []string{"grid BTCTHB: open orders"}}, nil)
 	refused("holding coins", plain, StrategyUse{Holding: []string{"grid BTCTHB"}}, nil)
 	if code := func() int {
 		rec := httptest.NewRecorder()
-		h.ConfigureExchange(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/configure", strings.NewReader(`{"provider":"binance_th","api_key":"new-key","api_secret":"dummy","account":"strategy"}`)))
+		h.StrategyAccount(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/strategy-account", strings.NewReader(`{"provider":"binance_th","api_key":"new-key","api_secret":"dummy"}`)))
 		return rec.Code
 	}(); code != http.StatusBadRequest {
 		t.Errorf("replaced while holding coins: %d", code)
@@ -298,9 +300,9 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 }
 
 func TestTheStrategyServiceMustAnswerInFull(t *testing.T) {
-	for body, ok := range map[string]bool{`{"busy":[],"holding":["grid BTCTHB"]}`: true, `{}`: false, `{"busy":[]}`: false, `nope`: false} {
+	for body, ok := range map[string]bool{`{"busy":[],"orders":[],"holding":["grid BTCTHB"]}`: true, `{}`: false, `{"busy":[],"holding":[]}`: false, `nope`: false} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/api/real-grid/account-use" {
+			if r.Method != http.MethodPost || r.URL.Path != "/api/real-grid/account-change" {
 				w.WriteHeader(http.StatusNotFound)
 			}
 			_, _ = w.Write([]byte(body))

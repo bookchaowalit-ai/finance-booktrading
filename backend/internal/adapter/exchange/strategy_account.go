@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -117,7 +118,7 @@ func (m *ExchangeManager) HasKeys(provider config.ExchangeProvider) bool {
 var (
 	errSameAccount    = errors.New("these keys belong to the account the main bot trades on: make a separate account (sub-account) for the strategy bots and use its keys. If they are of two accounts that hold exactly the same amounts, change one amount a little and try again")
 	errStrategyRow    = errors.New("these are the strategy bots' keys: name them with account \"strategy\"")
-	errAccountsUnsure = errors.New("the two accounts cannot be told apart yet")
+	errAccountsUnsure = errors.New("nothing changed: it cannot be shown that this is another account than the main bot's. Both keys must be able to read their balance, and at least one account must hold something")
 )
 
 // PlaceForStrategy sends an order of a strategy bot on the account named by tag,
@@ -139,34 +140,40 @@ func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.
 	return account.PlaceOrderOn(ctx, provider, symbol, side, quantity, price)
 }
 
-// SeparateAccounts reports whether the strategy keys are known to be of another
-// account than the main keys. Two keys can be of one account, so the balances
-// are compared; until they prove it, the strategy bots go on leaving the Go
-// bot's coins alone.
-func (m *ExchangeManager) SeparateAccounts(ctx context.Context, provider config.ExchangeProvider, strategy *ExchangeManager) bool {
+// SeparateAccounts names the main keys that are known to be of another account
+// than the strategy keys, "" when that is not known. The accounts were compared
+// before the keys were saved; after a restart or a change of the main keys the
+// balances are compared again, and until they prove it the strategy bots go on
+// leaving the Go bot's coins alone.
+func (m *ExchangeManager) SeparateAccounts(ctx context.Context, provider config.ExchangeProvider, strategy *ExchangeManager) (mainKeys string) {
 	s := m.strategy
 	if s == nil {
-		return false
+		return ""
 	}
 	main := m.on(provider)
 	if !main.HasKeys(provider) {
-		return false
+		return ""
 	}
-	pair := string(provider) + "|" + main.AccountTag(string(provider)) + "|" + strategy.AccountTag(string(provider))
+	tag := main.AccountTag(string(provider))
+	pair := string(provider) + "|" + tag + "|" + strategy.AccountTag(string(provider))
 	s.mu.Lock()
-	if s.proven[pair] || time.Since(s.tried[pair]) < proofRetry {
-		defer s.mu.Unlock()
-		return s.proven[pair]
+	proven, wait := s.proven[pair], time.Since(s.tried[pair]) < proofRetry
+	if !proven && !wait {
+		s.tried[pair] = time.Now()
 	}
-	s.tried[pair] = time.Now()
 	s.mu.Unlock()
-	if differentAccounts(ctx, main.GetBalances, strategy.GetBalances) != nil {
-		return false
+	if !proven && (wait || differentAccounts(ctx, main.GetBalances, strategy.GetBalances) != nil) {
+		return ""
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.proven[pair] = true
-	return true
+	return tag
+}
+
+// sameAmounts compares totals; adding free and locked up can differ in the last digit.
+func sameAmounts(a, b float64) bool {
+	return math.Abs(a-b) <= 1e-9*math.Max(1e-3, math.Max(math.Abs(a), math.Abs(b)))
 }
 
 // differentAccounts is nil when the two balances are of different accounts:
@@ -200,51 +207,68 @@ func differentAccounts(ctx context.Context, main, strategy func(context.Context)
 			return fmt.Errorf("%w: %w", errAccountsUnsure, err)
 		}
 		switch {
-		case !maps.Equal(first, again):
+		case !maps.EqualFunc(first, again, sameAmounts):
 			return errAccountsUnsure
-		case maps.Equal(first, other) && len(first) > 0:
+		case maps.EqualFunc(first, other, sameAmounts) && len(first) > 0:
 			return errSameAccount
-		case maps.Equal(first, other):
+		case maps.EqualFunc(first, other, sameAmounts):
 			return errAccountsUnsure // both empty
 		}
 	}
 	return nil
 }
 
-// ConfigureStrategyAccount saves keys of their own for the strategy bots. The
-// warning tells what the owner should know although the keys were saved.
-func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider, apiKey, apiSecret string, useTestnet bool) (warning string, err error) {
+// trialAccount uses keys that are not saved.
+func trialAccount(provider config.ExchangeProvider, apiKey, apiSecret string, useTestnet bool) *ExchangeManager {
+	trial := &ExchangeManager{currentProvider: provider, apiKeys: map[string]*config.ExchangeAPIKey{}}
+	trial.use(string(provider), &config.ExchangeAPIKey{APIKey: apiKey, APISecret: apiSecret, UseTestnet: useTestnet, Enabled: true})
+	return trial
+}
+
+// ConfigureStrategyAccount saves keys of their own for the strategy bots, once the
+// balances prove that they are of another account. ready is asked last, right
+// before the save. Only Binance TH: on the others the kill switch can neither
+// list nor cancel orders.
+func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider, apiKey, apiSecret string, ready func(context.Context) error) error {
 	name := config.ExchangeProvider(provider)
-	switch name {
-	case config.ExchangeBinance, config.ExchangeBinanceTH, config.ExchangeBitkub:
-	default:
-		return "", fmt.Errorf("unknown exchange %q", provider)
-	}
-	if useTestnet && name == config.ExchangeBinanceTH {
-		return "", errNoTestnetTH
+	if name != config.ExchangeBinanceTH {
+		return errors.New("a separate account for the strategy bots works on Binance TH only: the kill switch cannot cancel orders on the other exchanges")
 	}
 	if m.strategy == nil {
-		return "", errors.New("no separate account here")
+		return errors.New("no separate account here")
 	}
 	if err := m.strategy.ready(ctx); err != nil {
-		return "", err
+		return err
 	}
 	main := m.on(name)
 	if !main.HasKeys(name) {
-		return "", errors.New("save the main bot's keys for this exchange first")
+		return errors.New("save the main bot's keys for this exchange first")
 	}
 	if main.savedKey(name).APIKey == apiKey {
-		return "", errSameAccount
+		return errSameAccount
 	}
-	trial := &ExchangeManager{currentProvider: name, apiKeys: map[string]*config.ExchangeAPIKey{}}
-	trial.use(provider, &config.ExchangeAPIKey{APIKey: apiKey, APISecret: apiSecret, UseTestnet: useTestnet, Enabled: true})
-	switch err := differentAccounts(ctx, main.GetBalances, trial.GetBalances); {
-	case errors.Is(err, errSameAccount):
-		return "", err
-	case err != nil:
-		warning = "Saved, but it is not proven yet that this is another account than the main bot's. Until then the strategy bots leave the main bot's coins alone, as before."
+	if err := differentAccounts(ctx, main.GetBalances, trialAccount(name, apiKey, apiSecret, false).GetBalances); err != nil {
+		return err
 	}
-	return warning, m.strategy.keys.ConfigureExchange(provider, apiKey, apiSecret, useTestnet)
+	if err := ready(ctx); err != nil {
+		return err
+	}
+	return m.strategy.keys.ConfigureExchange(provider, apiKey, apiSecret, false)
+}
+
+// CheckMainKeys refuses main keys of the account the strategy bots have for
+// themselves.
+func (m *ExchangeManager) CheckMainKeys(ctx context.Context, provider, apiKey, apiSecret string, useTestnet bool) error {
+	name := config.ExchangeProvider(provider)
+	strategy, own, err := m.StrategyAccount(ctx, name)
+	if err != nil || !own {
+		return err
+	}
+	if strategy.savedKey(name).APIKey == apiKey ||
+		errors.Is(differentAccounts(ctx, strategy.GetBalances, trialAccount(name, apiKey, apiSecret, useTestnet).GetBalances), errSameAccount) {
+		return errors.New("these keys belong to the account of the strategy bots: use the main bot's own account")
+	}
+	return nil
 }
 
 // DeleteStrategyAccount removes the strategy bots' own keys: they trade with the
@@ -270,4 +294,9 @@ func (m *ExchangeManager) DeleteStrategyAccount(ctx context.Context, provider st
 	}
 	keys.dropClients(provider)
 	return nil
+}
+
+// UseStrategyKeysForTest puts made-up strategy keys in place without asking the exchange.
+func (m *ExchangeManager) UseStrategyKeysForTest(provider, apiKey string) {
+	m.strategy.keys.use(provider, &config.ExchangeAPIKey{APIKey: apiKey, APISecret: "dummy", Enabled: true})
 }

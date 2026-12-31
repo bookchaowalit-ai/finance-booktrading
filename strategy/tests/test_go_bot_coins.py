@@ -83,22 +83,36 @@ def test_only_coins_bought_with_the_other_accounts_keys_are_elsewhere():
 
 
 def test_grid_sells_freely_only_when_the_account_is_proven_separate():
-    balances = {"account": "binance_th:ab12cd", "main_keys": "main01", "balances": [{"currency": "BTC", "free": 1, "locked": 0}]}
+    balances = {"account": "binance_th:ab12cd", "balances": [{"currency": "BTC", "free": 1, "locked": 0}]}
     status = {"exchange": "binance_th", "held_coins": [{"symbol": "BTCTHB", "exchange": "binance_th", "keys": "main01", "quantity": 1.0}]}
-    for separate, sells in ((True, True), (False, False), (None, False)):
+    for other_keys, sells in (("main01", True), ("", False), (None, False)):
         bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
-        bot._http = _http(200, {**status, **balances, "separate": separate})
+        bot._http = _http(200, {**status, **balances, "other_keys": other_keys})
         assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0)) is sells
 
 
-def test_account_use_names_what_is_in_the_way():
+def test_account_change_names_what_is_in_the_way():
     bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
     bot.states["BTCTHB"] = state = RealGridState(symbol="BTCTHB")
-    assert bot.account_use() == {"busy": ["grid is on"], "holding": []}
+    assert bot.account_change()["busy"] == ["grid is on"]
     bot._enabled = False
-    assert bot.account_use() == {"busy": [], "holding": []}
+    assert len(bot.account_change()["orders"]) == 1, "no kill has confirmed that every order is closed"
+    bot._last_kill_contained = True
+    assert bot.account_change() == {"busy": [], "orders": [], "holding": []}
     state.filled_buy_prices[100] = 0
-    assert bot.account_use() == {"busy": [], "holding": ["grid BTCTHB"]}
+    assert bot.account_change() == {"busy": [], "orders": [], "holding": ["grid BTCTHB"]}
     state.active_sells[110] = "5"
     bot._uncertain_submissions.append({"symbol": "BTCTHB", "side": "BUY", "price": 1.0, "at": 0})
-    assert len(bot.account_use()["busy"]) == 2
+    assert len(bot.account_change()["orders"]) == 2
+
+
+def test_grid_cannot_start_while_its_account_changes():
+    bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
+    bot.account_change()
+    assert bot.enable() is True, "a refused change locks nothing"
+    bot._enabled, bot._last_kill_contained = False, True
+    bot.account_change()
+    assert bot.enable() is False
+    bot._account_change_until = 0.0
+    assert bot.enable() is True
+    assert bot._last_kill_contained is False
