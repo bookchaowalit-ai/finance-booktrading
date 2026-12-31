@@ -16,7 +16,7 @@ import { Tabs } from '@/components/ui';
 import ExchangeSelector from '@/components/ExchangeSelector';
 import TradingViewChart from '@/components/TradingViewChart';
 import StopLossTakeProfit from '@/components/StopLossTakeProfit';
-import UnsureSales, { type UnsureSale } from '@/components/UnsureSales';
+import UnsureOrders, { type UnsureOrder } from '@/components/UnsureOrders';
 import PositionSizingCalculator from '@/components/PositionSizingCalculator';
 import OrderTracking from '@/components/OrderTracking';
 import ActivityFeed from '@/components/ActivityFeed';
@@ -67,7 +67,7 @@ export default function TradingPage() {
 
   const [activeTab, setActiveTab] = useState<'overview' | 'config' | 'signal' | 'risk' | 'orders'>('overview');
   const [isRunning, setIsRunning] = useState(false);
-  const [unsureSales, setUnsureSales] = useState<UnsureSale[]>([]);
+  const [unsureOrders, setUnsureOrders] = useState<UnsureOrder[]>([]);
   // Symbol of the running bot, null while none runs.
   const [runningSymbol, setRunningSymbol] = useState<string | null>(null);
   const statusSeen = useRef(false);
@@ -178,7 +178,7 @@ export default function TradingPage() {
       const data = await response.json().catch(() => null);
       if (data) {
         setIsRunning(data.is_active);
-        setUnsureSales(data.unsure_sales ?? []);
+        setUnsureOrders(data.unsure_orders ?? []);
         setRunningSymbol(data.is_active ? data.symbol || null : null);
         if (!statusSeen.current && data.is_active && data.symbol && data.bot_mode !== 'GRID') {
           // After a reload: start from the bot's symbol. Auto can hold others, so it stays a choice.
@@ -491,7 +491,7 @@ export default function TradingPage() {
         </div>
       </div>
 
-      <UnsureSales sales={unsureSales} onAnswered={loadBotStatus} />
+      <UnsureOrders orders={unsureOrders} onAnswered={loadBotStatus} />
 
       {/* ── Tabs ───────────────────────────────────────────────────── */}
       <div className="px-4 pt-2 shrink-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">

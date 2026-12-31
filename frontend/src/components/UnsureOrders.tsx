@@ -1,0 +1,69 @@
+/**
+ * Orders the bot sent without getting an answer and that the exchange does not
+ * show. Only the user can tell whether they went through.
+ */
+'use client';
+
+import { useState } from 'react';
+import Button from '@/components/ui/Button';
+import { useToast } from '@/components/ui/Toast';
+import { authHeaders } from '@/services/auth-headers';
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '';
+
+export interface UnsureOrder {
+  symbol: string;
+  side: string;
+  client_order_id: string;
+  exchange: string;
+  quantity: number;
+  submitted_at: string;
+}
+
+export default function UnsureOrders({ orders, onAnswered }: { orders: UnsureOrder[]; onAnswered: () => void }) {
+  const { success, error } = useToast();
+  const [sending, setSending] = useState<string | null>(null);
+
+  const answer = async (order: UnsureOrder, filled: boolean) => {
+    const what = `${order.symbol} จำนวน ${order.quantity}`;
+    const verb = order.side === 'BUY' ? 'ซื้อ' : 'ขาย';
+    const next = order.side === 'BUY'
+      ? (filled ? 'บอทจะดูแลเหรียญนี้ต่อ' : 'บอทจะไม่นับเหรียญจำนวนนี้')
+      : (filled ? 'บอทจะเลิกดูแลเหรียญจำนวนนี้' : 'บอทจะดูแลต่อ และอาจส่งขายใหม่ทันที');
+    if (!window.confirm(filled ? `ยืนยันว่า${verb} ${what} ครบแล้ว? ${next}` : `ยืนยันว่ายังไม่ได้${verb} ${what} เลย? ${next}`)) return;
+    setSending(order.client_order_id);
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/bot/order-answer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ clientOrderId: order.client_order_id, filled }),
+      });
+      if (response.ok) success('บันทึกคำตอบแล้ว บอทจะทำต่อ');
+      else error('บันทึกคำตอบไม่สำเร็จ ลองโหลดหน้าใหม่แล้วตอบอีกครั้ง');
+    } catch {
+      error('ติดต่อเซิร์ฟเวอร์ไม่ได้ ลองอีกครั้ง');
+    } finally {
+      setSending(null);
+      onAnswered();
+    }
+  };
+
+  if (orders.length === 0) return null;
+  return (
+    <div role="alert" className="px-4 py-3 shrink-0 space-y-2 border-b border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950 text-sm text-red-900 dark:text-red-100">
+      <p>
+        <strong>บอทไม่รู้ว่าคำสั่งนี้สำเร็จหรือไม่ เหรียญคู่นี้ยังไม่มีตัวตัดขาดทุน</strong>{' '}
+        เปิดแอปของตลาดเพื่อเช็กก่อน แล้วเลือกคำตอบ ถ้าสำเร็จแค่บางส่วน ให้หยุดบอทและดูแลเหรียญที่เหลือเอง
+      </p>
+      {orders.map((order) => (
+        <div key={order.client_order_id} className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 break-words">
+            {order.side === 'BUY' ? 'ซื้อ' : 'ขาย'} {order.symbol} {order.quantity} · {order.exchange || 'ไม่ทราบตลาด'} · {new Date(order.submitted_at).toLocaleString('th-TH')}
+          </span>
+          <Button size="sm" variant="secondary" disabled={sending !== null} onClick={() => answer(order, true)}>{order.side === 'BUY' ? 'ซื้อครบแล้ว' : 'ขายครบแล้ว'}</Button>
+          <Button size="sm" variant="secondary" disabled={sending !== null} onClick={() => answer(order, false)}>{order.side === 'BUY' ? 'ยังไม่ได้ซื้อ' : 'ยังไม่ได้ขาย'}</Button>
+        </div>
+      ))}
+    </div>
+  );
+}

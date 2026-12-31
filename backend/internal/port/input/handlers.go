@@ -69,8 +69,8 @@ var ErrOrderOpen = errors.New("an order of an earlier run is open on the exchang
 // had cannot be looked up.
 var ErrOrderUnread = errors.New("the exchange cannot be asked about an order of an earlier run now; try again when it answers, with the exchange keys that run used, or stop the bot to let go of its coins")
 
-// ErrSaleNotAsked is returned by BotHandler.AnswerSale for any other order.
-var ErrSaleNotAsked = errors.New("the bot does not wait for an answer about this sale")
+// ErrOrderNotAsked is returned by BotHandler.AnswerOrder for any other order.
+var ErrOrderNotAsked = errors.New("the bot does not wait for an answer about this order with the exchange keys in use")
 
 // ErrLateFills is returned once by BotHandler.Start when an order of an earlier
 // run turned out to have filled.
@@ -96,8 +96,8 @@ var ErrBotNotRunning = errors.New("bot is not running")
 type BotHandler interface {
 	Start(ctx context.Context, params *BotStartParams) error
 	Stop(ctx context.Context) error
-	// AnswerSale takes the user's word on one of BotStatus.UnsureSales.
-	AnswerSale(clientOrderID string, sold bool) error
+	// AnswerOrder takes the user's word on one of BotStatus.UnsureOrders.
+	AnswerOrder(clientOrderID string, filled bool) error
 	GetStatus(ctx context.Context) (*model.BotStatus, error)
 }
 

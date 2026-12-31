@@ -248,22 +248,22 @@ func (h *BotHandler) StopBot(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"status": "stopped"})
 }
 
-// AnswerSale handles POST /api/bot/sale-answer: whether a sale the exchange does
-// not show went through.
-func (h *BotHandler) AnswerSale(w http.ResponseWriter, r *http.Request) {
+// AnswerOrder handles POST /api/bot/order-answer: whether an order the
+// exchange does not show went through.
+func (h *BotHandler) AnswerOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	var req struct {
 		ClientOrderID string `json:"clientOrderId"`
-		Sold          *bool  `json:"sold"`
+		Filled        *bool  `json:"filled"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ClientOrderID == "" || req.Sold == nil {
-		http.Error(w, "clientOrderId and sold are required", http.StatusBadRequest)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ClientOrderID == "" || req.Filled == nil {
+		http.Error(w, "clientOrderId and filled are required", http.StatusBadRequest)
 		return
 	}
-	if err := h.botHandler.AnswerSale(req.ClientOrderID, *req.Sold); err != nil {
+	if err := h.botHandler.AnswerOrder(req.ClientOrderID, *req.Filled); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
@@ -430,7 +430,7 @@ func (r *Router) RegisterBotRoutes(handler *BotHandler) {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
-	r.mux.HandleFunc("/api/bot/sale-answer", handler.AnswerSale)
+	r.mux.HandleFunc("/api/bot/order-answer", handler.AnswerOrder)
 	r.mux.HandleFunc("/api/bot/stop", func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			handler.StopBot(w, req)

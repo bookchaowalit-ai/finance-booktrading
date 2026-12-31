@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -738,13 +739,13 @@ func TestALostSaleWaitsForTheUsersWord(t *testing.T) {
 				for i := 0; i < 5; i++ {
 					step()
 				}
-				if len(ex.sells()) != 0 || book.pending != order || len(svc.salesToAnswer()) != 1 {
-					t.Fatalf("sells=%v asked=%v", ex.sells(), svc.salesToAnswer())
+				if len(ex.sells()) != 0 || book.pending != order || len(svc.ordersToAnswer()) != 1 {
+					t.Fatalf("sells=%v asked=%v", ex.sells(), svc.ordersToAnswer())
 				}
-				if err := svc.AnswerSale("other", sold); !errors.Is(err, input.ErrSaleNotAsked) {
+				if err := svc.AnswerOrder("other", sold); !errors.Is(err, input.ErrOrderNotAsked) {
 					t.Fatalf("err=%v", err)
 				}
-				if err := svc.AnswerSale("s", sold); err != nil {
+				if err := svc.AnswerOrder("s", sold); err != nil {
 					t.Fatal(err)
 				}
 				step()
@@ -754,7 +755,7 @@ func TestALostSaleWaitsForTheUsersWord(t *testing.T) {
 				if sold {
 					want = 0
 				}
-				if len(ex.sells()) != want || book.position != 0 || len(svc.salesToAnswer()) != 0 {
+				if len(ex.sells()) != want || book.position != 0 || len(svc.ordersToAnswer()) != 0 {
 					t.Fatalf("exit=%v sold=%v sells=%v position=%v", exit, sold, ex.sells(), book.position)
 				}
 			}
@@ -768,14 +769,84 @@ func TestTheExchangeOverrulesTheUsersWord(t *testing.T) {
 	svc, _ := newSignalTestService(model.BotModeGrid)
 	order := &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: true, unknown: true, quantity: 1, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
 	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
-	if _, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil); !errors.Is(err, errSaleUnsure) {
+	if _, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil); !errors.Is(err, errOrderUnsure) {
 		t.Fatalf("err=%v", err)
 	}
-	if err := svc.AnswerSale("s", false); err != nil {
+	if err := svc.AnswerOrder("s", false); err != nil {
 		t.Fatal(err)
 	}
 	ex.status["s"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
 	if report, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil); err != nil || report.state != gridOrderFilled {
 		t.Fatalf("report=%+v err=%v", report, err)
+	}
+}
+
+// A lost buy and a cancelled one that looks like it: the user's word lets the
+// stop of the coins behind it go on.
+func TestALostBuyMayBeSettledByTheUser(t *testing.T) {
+	for _, filled := range []bool{true, false} {
+		ex := newExitExchange()
+		ex.lookupErr = exchange.ErrMayBeRenamed
+		svc, _ := newSignalTestService(model.BotModeGrid)
+		book := newGridBook(testGrid)
+		now := time.Now()
+		book.now = func() time.Time { return now }
+		book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+		book.pending = &gridPendingOrder{clientOrderID: "b", side: "BUY", unknown: true, quantity: 1, price: 100, provider: "binance", submittedAt: now.Add(-time.Hour)}
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+		if asked := svc.ordersToAnswer(); len(asked) != 1 || asked[0].Side != "BUY" || len(ex.sells()) != 0 {
+			t.Fatalf("asked=%v", asked)
+		}
+		if err := svc.AnswerOrder("b", filled); err != nil {
+			t.Fatal(err)
+		}
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+		ex.lookupErr = nil
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+		want := 1.0
+		if filled {
+			want = 2 * (1 - exchange.AssumedFeeRate/2)
+		}
+		if s := ex.sells(); len(s) != 1 || math.Abs(s[0].quantity-want) > 1e-6 || book.position != 0 {
+			t.Fatalf("filled=%v sells=%v position=%v", filled, s, book.position)
+		}
+	}
+}
+
+// An answer counts only for the account it was asked about.
+func TestAnAnswerIsForOneAccount(t *testing.T) {
+	ex := newExitExchange()
+	ex.keys = "aaaaaa"
+	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	order := &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: true, unknown: true, quantity: 1, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+	look := func() error {
+		_, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil)
+		return err
+	}
+	_ = look()
+	// Other keys in use now: nothing to answer.
+	svc.exchangeManager = exchange.NewExchangeManager(&config.ExchangeConfig{APIKeys: map[string]*config.ExchangeAPIKey{"binance": {APIKey: "other"}}}, nil)
+	if err := svc.AnswerOrder("s", false); !errors.Is(err, input.ErrOrderNotAsked) || len(svc.ordersToAnswer()) != 0 {
+		t.Fatalf("err=%v", err)
+	}
+	// Keys that changed after the answer: it is asked again.
+	svc.exchangeManager = nil
+	if err := svc.AnswerOrder("s", false); err != nil {
+		t.Fatal(err)
+	}
+	ex.keys = "bbbbbb"
+	if err := look(); !errors.Is(err, errOrderUnsure) {
+		t.Fatalf("err=%v", err)
+	}
+	// And the order of an account whose keys are gone takes no answer at all.
+	if err := svc.AnswerOrder("s", false); err != nil {
+		t.Fatal(err)
+	}
+	ex.lookupErr = exchange.ErrOtherKeys
+	_ = look()
+	ex.lookupErr = nil
+	if err := look(); !errors.Is(err, errOrderUnsure) {
+		t.Fatalf("err=%v", err)
 	}
 }

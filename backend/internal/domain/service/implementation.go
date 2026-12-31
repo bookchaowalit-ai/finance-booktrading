@@ -346,11 +346,11 @@ type BotServiceImpl struct {
 	runLoops      *sync.WaitGroup
 	tradedMu      sync.Mutex
 	tradedSymbols map[model.TradedSymbol]bool
-	// unsureSales are sales only the user can settle, saleAnswers what they said
-	// (see askAboutSale).
-	saleMu      sync.Mutex
-	unsureSales map[string]model.UnsureSale
-	saleAnswers map[string]bool
+	// asked are orders only the user can settle, answers what they said
+	// (see askAboutOrder).
+	askMu   sync.Mutex
+	asked   map[string]askedOrder
+	answers map[string]orderAnswer
 	// unresolved holds submissions a stopped loop left with an unknown
 	// outcome, keyed by client order ID; Stop looks them up (see
 	// reconcileUnresolved). orderLookup builds the exchange view for that.
@@ -623,9 +623,9 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	s.runSeq++
 	s.startedAt = time.Now()
 	s.positions = make(map[string]*positionInfo)
-	s.saleMu.Lock()
-	s.unsureSales, s.saleAnswers = nil, nil
-	s.saleMu.Unlock()
+	s.askMu.Lock()
+	s.asked, s.answers = nil, nil
+	s.askMu.Unlock()
 	s.botMode = mode
 	s.runOwner = ""
 	if params != nil {
@@ -1361,7 +1361,7 @@ func (s *BotServiceImpl) GetStatus(ctx context.Context) (*model.BotStatus, error
 		status.Symbol = s.symbol
 		startedAt := s.startedAt
 		status.StartedAt = &startedAt
-		status.UnsureSales = s.salesToAnswer()
+		status.UnsureOrders = s.ordersToAnswer()
 	}
 	s.runningMu.RUnlock()
 

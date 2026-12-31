@@ -99,8 +99,8 @@ type BotStatus struct {
 	// UnresolvedOrders are submissions whose outcome the exchange has not
 	// confirmed yet; while any is listed the kill switch is not contained.
 	UnresolvedOrders []UnresolvedOrder `json:"unresolved_orders,omitempty"`
-	// UnsureSales are sales the running bot waits for the user's word on.
-	UnsureSales []UnsureSale `json:"unsure_sales,omitempty"`
+	// UnsureOrders are orders the running bot waits for the user's word on.
+	UnsureOrders []UnsureOrder `json:"unsure_orders,omitempty"`
 	// Exchange is the current provider; the kill switch can only list and
 	// cancel orders there. TradedExchanges lists every provider a recorded
 	// symbol was traded on, so orders left on another one are not missed.
@@ -111,9 +111,10 @@ type BotStatus struct {
 	RunSeq uint64 `json:"run_seq"`
 }
 
-// UnsureSale is a sale that got no answer and that the exchange does not show.
-type UnsureSale struct {
+// UnsureOrder is an order that got no answer and that the exchange does not show.
+type UnsureOrder struct {
 	Symbol        string    `json:"symbol"`
+	Side          string    `json:"side"`
 	ClientOrderID string    `json:"client_order_id"`
 	Exchange      string    `json:"exchange"`
 	Quantity      float64   `json:"quantity"`
