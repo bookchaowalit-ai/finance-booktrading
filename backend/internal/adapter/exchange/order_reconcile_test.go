@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -269,7 +270,7 @@ func (to redirectTo) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // An order goes out with, and is judged by, the keys its ID names.
 func TestOrdersKeepToTheirKeys(t *testing.T) {
-	posts, found := 0, false
+	posts, found, history := 0, false, "[]"
 	a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			posts++
@@ -279,7 +280,7 @@ func TestOrdersKeepToTheirKeys(t *testing.T) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/allOrders") {
-			w.Write([]byte(`[]`))
+			w.Write([]byte(history))
 			return
 		}
 		w.WriteHeader(http.StatusBadRequest)
@@ -295,6 +296,12 @@ func TestOrdersKeepToTheirKeys(t *testing.T) {
 	}
 	if _, err := m.LookupOrderByClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", other, time.Now()); err == nil || errors.Is(err, ErrOrderNotFound) {
 		t.Fatalf("a miss with other keys proves nothing: %v", err)
+	}
+	sent := time.Now()
+	NoteSent("BTCTHB", other, "SELL", 1)
+	history = `[{"orderId":8,"clientOrderId":"x","status":"CANCELED","side":"SELL","origQty":"1","executedQty":"0","time":` + strconv.FormatInt(sent.UnixMilli(), 10) + `}]`
+	if _, err := m.LookupOrderByClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", other, sent); !errors.Is(err, ErrOtherKeys) || !errors.Is(err, ErrMayBeRenamed) {
+		t.Fatalf("an order that looks like it is of another account: %v", err)
 	}
 	found = true
 	if _, err := m.LookupOrderByClientIDOn(ctx, config.ExchangeBinanceTH, "BTCTHB", other, time.Now()); err != nil {

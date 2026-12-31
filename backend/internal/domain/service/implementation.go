@@ -523,6 +523,7 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 	var mine map[string]storedState
 	var others []stateKey
 	var follow map[string]bool
+	oldKeys := map[string]bool{} // left positions of other keys
 	if idle {
 		states, err := s.loadStates(ctx)
 		if err != nil {
@@ -539,6 +540,9 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 			}
 			if mine, others, follow, err = s.splitStates(ctx, states, mode, symbol, unsure); err != nil {
 				return err
+			}
+			for _, key := range others {
+				oldKeys[key.leftID()] = s.otherAccount(states[key])
 			}
 		}
 		// Cancels what an earlier run left open. What such an order filled is
@@ -578,6 +582,9 @@ func (s *BotServiceImpl) Start(ctx context.Context, params *input.BotStartParams
 			names := make([]string, len(left))
 			for i, o := range left {
 				names[i] = fmt.Sprintf("%s %s on %s", o.Symbol, o.ClientOrderID, o.Exchange)
+				if oldKeys[o.ClientOrderID] || s.sentWithOtherKeys(o.Exchange, exchange.OrderAccount(o.ClientOrderID)) {
+					names[i] += " (WITH OTHER EXCHANGE KEYS THAN THOSE IN USE: check the account of the old keys)"
+				}
 			}
 			return &input.OrdersLeftError{Orders: left, Detail: strings.Join(names, ", ")}
 		}

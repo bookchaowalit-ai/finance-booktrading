@@ -417,7 +417,7 @@ func (s *BotServiceImpl) findable(ctx context.Context, symbol string, st storedS
 	}
 	proof := st.proof()
 	if errors.Is(err, exchange.ErrOtherKeys) && proof.clientOrderID != "" && s.confirmAccount(ctx, symbol, o.provider, &proof, ex) {
-		report, err = gridOrderReport{state: gridOrderNotFound}, nil // new keys of the same account: they would find it
+		report, err = sameAccountMiss(err) // new keys of the same account: they would find it
 	}
 	if err == nil && report.state == gridOrderNotFound && o.seen() {
 		err = errNotFoundNow
@@ -425,6 +425,17 @@ func (s *BotServiceImpl) findable(ctx context.Context, symbol string, st storedS
 		return true, nil // the run asks the user
 	}
 	return err == nil && report.state != gridOrderNotFound, err
+}
+
+// otherAccount reports whether what st holds was bought, or its order sent, with
+// other keys than those in use.
+func (s *BotServiceImpl) otherAccount(st storedState) bool {
+	return s.sentWithOtherKeys(st.Provider, st.ProofKeys) ||
+		st.Pending != nil && s.sentWithOtherKeys(st.Pending.Provider, exchange.OrderAccount(st.Pending.ClientOrderID))
+}
+
+func (s *BotServiceImpl) sentWithOtherKeys(provider, account string) bool {
+	return s.exchangeManager != nil && account != "" && account != s.exchangeManager.AccountTag(provider)
 }
 
 // leftID names a position in the list of things the user confirms.

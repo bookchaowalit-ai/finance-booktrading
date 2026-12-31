@@ -229,7 +229,7 @@ func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *g
 func (s *BotServiceImpl) lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof) (gridOrderReport, error) {
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
-		report, err = gridOrderReport{state: gridOrderNotFound}, nil
+		report, err = sameAccountMiss(err)
 	}
 	if err == nil && report.state == gridOrderNotFound && order.seen() && !noExitRules(order.provider) {
 		return report, errNotFoundNow
@@ -243,11 +243,20 @@ func (s *BotServiceImpl) lookupOrder(ctx context.Context, ex gridExchange, symbo
 	return report, err
 }
 
+// sameAccountMiss is what an ErrOtherKeys means once the keys are proven to be
+// of the order's account.
+func sameAccountMiss(err error) (gridOrderReport, error) {
+	if errors.Is(err, exchange.ErrMayBeRenamed) {
+		return gridOrderReport{}, exchange.ErrMayBeRenamed
+	}
+	return gridOrderReport{state: gridOrderNotFound}, nil
+}
+
 // unsureOrder reports whether the answer to a lookup leaves open if an order that
 // got no answer went through: a sale the exchange does not show, or any order
 // while a cancelled one looks like it.
 func unsureOrder(order *gridPendingOrder, report gridOrderReport, err error) bool {
-	return !order.seen() &&
+	return !order.seen() && !errors.Is(err, exchange.ErrOtherKeys) &&
 		(errors.Is(err, exchange.ErrMayBeRenamed) || err == nil && report.state == gridOrderNotFound && order.sellsOnce())
 }
 

@@ -84,11 +84,11 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 	// quantity. A position an exit rule is closing is left to autoExitStep: a
 	// buy would add to it, and a limit sell would block the market exit. The
 	// lookup above may just have created one.
-	position, fees, latched, provider := 0.0, 0.0, false, ""
+	position, fees, latched, provider, proof := 0.0, 0.0, false, "", buyProof{}
 	s.runningMu.RLock()
 	auto := s.botMode == model.BotModeAuto
 	if pos := s.positions[symbol]; auto && pos != nil {
-		position, fees, latched, provider = pos.quantity, pos.fees, pos.exiting != "", pos.provider
+		position, fees, latched, provider, proof = pos.quantity, pos.fees, pos.exiting != "", pos.provider, pos.proof
 	}
 	s.runningMu.RUnlock()
 	if latched {
@@ -130,6 +130,10 @@ func (s *BotServiceImpl) signalTradeStep(ctx context.Context, book *signalOrderB
 	}
 	dust := 0.0
 	if side == "SELL" && position > 0 {
+		// The size below is that of the account in use.
+		if !s.confirmAccount(ctx, symbol, provider, &proof, ex) {
+			return false
+		}
 		var missing float64
 		quantity, dust, missing = exitSize(ctx, ex, provider, symbol, position, fees, currentPrice <= 0)
 		position -= s.dropMissing(ex, book, symbol, missing, dust)

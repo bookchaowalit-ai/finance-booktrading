@@ -631,6 +631,9 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	if otherKeys && errors.Is(err, ErrOrderNotFound) {
 		return nil, ErrOtherKeys
 	}
+	if otherKeys && errors.Is(err, ErrMayBeRenamed) {
+		return nil, fmt.Errorf("%w: %w", ErrOtherKeys, err) // it may be of another account
+	}
 	if err != nil {
 		return nil, err
 	}

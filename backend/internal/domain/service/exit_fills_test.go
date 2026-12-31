@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -848,5 +850,45 @@ func TestAnAnswerIsForOneAccount(t *testing.T) {
 	ex.lookupErr = nil
 	if err := look(); !errors.Is(err, errOrderUnsure) {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+// The user is told when what an earlier run left is on the account of old keys.
+func TestStartNamesOrdersOfOldKeys(t *testing.T) {
+	repo := &unresolvedStoreRepo{}
+	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+	svc.exchangeManager = exchange.NewExchangeManager(&config.ExchangeConfig{APIKeys: map[string]*config.ExchangeAPIKey{"binance": {APIKey: "new"}}}, nil)
+	ex := newExitExchange()
+	ex.lookupErr = exchange.ErrOtherKeys
+	svc.orderLookup = func(string) gridExchange { return ex }
+	now := svc.exchangeManager.AccountTag("binance")
+	for _, tc := range []struct {
+		account string
+		old     bool
+	}{{"oldold", true}, {now, false}} {
+		order := unknownOrder("grid-r-1-"+tc.account, time.Hour)
+		order.provider = "binance"
+		svc.unresolved = nil
+		svc.parkUnknownOrders("BTCUSDT", order)
+		var left *input.OrdersLeftError
+		if err := svc.Start(context.Background(), &input.BotStartParams{BotMode: "SIGNAL"}); !errors.As(err, &left) || strings.Contains(left.Detail, "OLD KEYS") || strings.Contains(left.Detail, "old keys") != tc.old {
+			t.Fatalf("%s: err=%v", tc.account, err)
+		}
+	}
+}
+
+// A cancelled order that looks like it, seen with other keys, asks nothing.
+func TestALookalikeOfAnotherAccountAsksNothing(t *testing.T) {
+	ex := newExitExchange()
+	ex.lookupErr = fmt.Errorf("%w: %w", exchange.ErrOtherKeys, exchange.ErrMayBeRenamed)
+	ex.keys = "newnew"
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	order := &gridPendingOrder{clientOrderID: "grid-r-2-oldold", side: "SELL", exit: true, unknown: true, quantity: 1, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+	for account, want := range map[string]int{"oldold": 0, "newnew": 1} { // "newnew": proven to be the same account
+		proof := buyProof{clientOrderID: "grid-r-1-oldold", account: account}
+		if _, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, &proof); err == nil || len(svc.ordersToAnswer()) != want {
+			t.Fatalf("%s: err=%v asked=%v", account, err, svc.ordersToAnswer())
+		}
+		svc.asked = nil
 	}
 }
