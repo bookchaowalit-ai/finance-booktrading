@@ -48,10 +48,10 @@ func TestSellableQuantityFollowsTheMarketLotSize(t *testing.T) {
 		market         bool
 		want, smallest float64
 	}{
-		{120, true, 50, 0.1},
-		{52, true, 26, 0.1}, // 50 would leave 2, which may be too little to sell
-		{1.29, true, 1.2, 0.1},
-		{0.09, true, 0, 0.1},
+		{120, true, 50, 0.01},
+		{52, true, 26, 0.01}, // 50 would leave 2, which may be too little to sell
+		{1.29, true, 1.2, 0.01},
+		{0.09, true, 0, 0.01},   // too little for a market order only: the rest is not written off
 		{120, false, 120, 0.01}, // a limit order only has to pass LOT_SIZE
 		{1.29, false, 1.29, 0.01},
 	}

@@ -895,6 +895,8 @@ type unresolvedOrder struct {
 	stored bool
 	// cancelUnsure: see gridPendingOrder.
 	cancelUnsure bool
+	// sale: a miss does not clear it, see sellsOnce.
+	sale bool
 }
 
 // leftOrders names the orders of earlier runs whose end is not known yet, the
@@ -1019,7 +1021,7 @@ func (s *BotServiceImpl) parkUnknownOrders(symbol string, orders ...*gridPending
 		if s.unresolved == nil {
 			s.unresolved = make(map[string]unresolvedOrder)
 		}
-		s.unresolved[o.clientOrderID] = unresolvedOrder{symbol: symbol, clientOrderID: o.clientOrderID, submittedAt: o.submittedAt, provider: o.provider, cancelUnsure: o.cancelUnsure}
+		s.unresolved[o.clientOrderID] = unresolvedOrder{symbol: symbol, clientOrderID: o.clientOrderID, submittedAt: o.submittedAt, provider: o.provider, cancelUnsure: o.cancelUnsure, sale: o.sellsOnce()}
 	}
 }
 
@@ -1033,7 +1035,7 @@ func (s *BotServiceImpl) noteSubmission(ctx context.Context, symbol string, o *g
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, tradedSymbolPersistTimeout)
 	defer cancel()
-	if err := store.SaveUnresolvedOrder(writeCtx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt, Ref: exchange.OrderRef(symbol, o.clientOrderID)}); err != nil {
+	if err := store.SaveUnresolvedOrder(writeCtx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.recordedAt(), Ref: exchange.OrderRef(symbol, o.clientOrderID)}); err != nil {
 		// %v, not %w: a timeout here must not read as an unknown exchange outcome.
 		return fmt.Errorf("submission not recorded, order not placed: %v", err)
 	}
@@ -1052,11 +1054,7 @@ func (s *BotServiceImpl) settleSubmission(symbol string, o *gridPendingOrder, un
 	defer cancel()
 	var err error
 	if unknown {
-		submittedAt := o.submittedAt
-		if o.cancelUnsure {
-			submittedAt = submittedAt.Add(unsureShift)
-		}
-		err = store.SaveUnresolvedOrder(ctx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: submittedAt, Ref: exchange.OrderRef(symbol, o.clientOrderID)})
+		err = store.SaveUnresolvedOrder(ctx, model.UnresolvedOrder{Symbol: symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.recordedAt(), Ref: exchange.OrderRef(symbol, o.clientOrderID)})
 	} else {
 		err = store.DeleteUnresolvedOrder(ctx, o.clientOrderID)
 	}
@@ -1066,8 +1064,22 @@ func (s *BotServiceImpl) settleSubmission(symbol string, o *gridPendingOrder, un
 }
 
 // unsureShift marks a stored record as CancelUnsure without another column: its
-// submission time is moved this far ahead. storedUnresolved undoes it.
+// submission time is moved this far ahead, twice as far for a sale.
+// storedUnresolved undoes it.
 const unsureShift = 100 * 365 * 24 * time.Hour
+
+// recordedAt is the submission time as the record keeps it. A sale is marked
+// too: after a crash or a Stop a miss must not clear it (see sellsOnce), or the
+// kill switch would call the bot contained with that sale unanswered.
+func (o *gridPendingOrder) recordedAt() time.Time {
+	switch {
+	case o.cancelUnsure:
+		return o.submittedAt.Add(unsureShift)
+	case o.sellsOnce():
+		return o.submittedAt.Add(2 * unsureShift)
+	}
+	return o.submittedAt
+}
 
 // storedUnresolved lists the durable submission records (none without a store).
 func (s *BotServiceImpl) storedUnresolved(ctx context.Context) ([]model.UnresolvedOrder, error) {
@@ -1078,7 +1090,10 @@ func (s *BotServiceImpl) storedUnresolved(ctx context.Context) ([]model.Unresolv
 	orders, err := store.ListUnresolvedOrders(ctx)
 	out := make([]model.UnresolvedOrder, 0, len(orders))
 	for _, o := range orders {
-		if o.SubmittedAt.After(time.Now().Add(unsureShift / 2)) {
+		switch ahead := time.Until(o.SubmittedAt); {
+		case ahead > unsureShift+unsureShift/2:
+			o.SubmittedAt, o.Sale = o.SubmittedAt.Add(-2*unsureShift), true
+		case ahead > unsureShift/2:
 			o.SubmittedAt, o.CancelUnsure = o.SubmittedAt.Add(-unsureShift), true
 		}
 		exchange.RestoreOrderRef(o.Symbol, o.ClientOrderID, o.Ref)
@@ -1113,7 +1128,7 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool, follow map[string
 	}
 	for _, o := range stored {
 		if _, ok := s.unresolved[o.ClientOrderID]; !ok {
-			orders = append(orders, unresolvedOrder{symbol: o.Symbol, clientOrderID: o.ClientOrderID, submittedAt: o.SubmittedAt, provider: o.Exchange, stored: true, cancelUnsure: o.CancelUnsure})
+			orders = append(orders, unresolvedOrder{symbol: o.Symbol, clientOrderID: o.ClientOrderID, submittedAt: o.SubmittedAt, provider: o.Exchange, stored: true, cancelUnsure: o.CancelUnsure, sale: o.Sale})
 		}
 	}
 	s.tradedMu.Unlock()
@@ -1143,7 +1158,7 @@ func (s *BotServiceImpl) reconcileUnresolved(believeMiss bool, follow map[string
 				continue
 			}
 		}
-		if report.state == gridOrderNotFound && (time.Since(o.submittedAt) < gridUnknownGrace || o.stored && !believeMiss || o.cancelUnsure) {
+		if report.state == gridOrderNotFound && (time.Since(o.submittedAt) < gridUnknownGrace || o.stored && !believeMiss || o.cancelUnsure || o.sale) {
 			continue
 		}
 		s.tradedMu.Lock()
@@ -1198,7 +1213,7 @@ func (s *BotServiceImpl) unresolvedOrderList(ctx context.Context) ([]model.Unres
 	out := make([]model.UnresolvedOrder, 0, len(s.unresolved)+len(stored))
 	for _, o := range s.unresolved {
 		seen[o.clientOrderID] = true
-		out = append(out, model.UnresolvedOrder{Symbol: o.symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt, CancelUnsure: o.cancelUnsure})
+		out = append(out, model.UnresolvedOrder{Symbol: o.symbol, ClientOrderID: o.clientOrderID, Exchange: o.provider, SubmittedAt: o.submittedAt, CancelUnsure: o.cancelUnsure, Sale: o.sale})
 	}
 	for _, o := range stored {
 		if !seen[o.ClientOrderID] {

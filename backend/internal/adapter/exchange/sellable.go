@@ -25,11 +25,13 @@ type sellRules struct {
 	step   float64
 	minQty float64
 	maxQty float64
+	least  float64 // that any order can sell; a market order may need more
 }
 
 // SellableQuantity returns how much of a position of quantity can be sold on
 // provider right now, by a market or a limit order, and the smallest quantity
-// the exchange accepts: a rest below it can never be sold. A minimum order
+// the exchange accepts in any order: a rest below it can never be sold. One that
+// is only too small for a market order can still be sold by hand. A minimum order
 // value is not part of it, because that changes with the price.
 //
 // owned is all of the coin on the account, free or locked, -1 when not known.
@@ -87,7 +89,7 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 		}
 	}
 
-	return rules.fit(math.Min(quantity, free)), math.Max(rules.step, rules.minQty), owned, nil
+	return rules.fit(math.Min(quantity, free)), rules.least, owned, nil
 }
 
 // fit returns the largest quantity up to quantity that the rules allow.
@@ -227,6 +229,7 @@ func readSellRules(ctx context.Context, client *http.Client, endpoint, symbol st
 			step, maxQty := decimal(f.StepSize), decimal(f.MaxQty)
 			if f.FilterType == "LOT_SIZE" && step > 0 {
 				hasLot = true
+				rules.least = math.Max(step, decimal(f.MinQty))
 			}
 			rules.step = commonStep(rules.step, step)
 			rules.minQty = math.Max(rules.minQty, decimal(f.MinQty))

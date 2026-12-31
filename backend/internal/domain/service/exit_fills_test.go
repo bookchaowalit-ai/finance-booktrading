@@ -911,3 +911,37 @@ func TestALastAnswerDoesNotLoseAFill(t *testing.T) {
 		}
 	}
 }
+
+// A crash with a sale unanswered, then Stop: the sale stays on record, so that
+// the kill switch does not report the bot as contained.
+func TestASaleWithoutAnAnswerIsNotForgottenByStop(t *testing.T) {
+	for _, crash := range []bool{true, false} {
+		repo := &unresolvedStoreRepo{}
+		ex := newExitExchange()
+		ex.status["x"] = gridOrderReport{state: gridOrderNotFound}
+		svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+		svc.orderLookup = func(string) gridExchange { return ex }
+		sale := &gridPendingOrder{clientOrderID: "x", side: "SELL", exit: true, quantity: 1, unknown: true, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+		if err := svc.noteSubmission(context.Background(), "BTCUSDT", sale); err != nil {
+			t.Fatal(err)
+		}
+		if crash {
+			svc = NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
+			svc.orderLookup = func(string) gridExchange { return ex }
+		} else {
+			svc.parkUnknownOrders("BTCUSDT", sale)
+		}
+		left := func() []model.UnresolvedOrder {
+			svc.reconcileUnresolved(true, nil)
+			left, _ := svc.leftOrders(context.Background())
+			return left
+		}
+		if l := left(); len(l) != 1 || time.Since(l[0].SubmittedAt) < time.Minute {
+			t.Fatalf("crash=%v left=%v", crash, l)
+		}
+		ex.status["x"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+		if l := left(); len(l) != 0 {
+			t.Fatalf("crash=%v answered, left=%v", crash, l)
+		}
+	}
+}
