@@ -38,9 +38,12 @@ type strategyAccount struct {
 	keys   *ExchangeManager
 	mu     sync.Mutex
 	loaded bool // the stored keys were read
-	proven map[accountPair]bool
-	tried  map[accountPair]time.Time
-	paused bool // the account is being changed; guarded by keys.sending
+	// selected tells that the selected exchange is stored. It stays so when the
+	// strategy keys are deleted: the bots go on with their coins on that exchange.
+	selected bool
+	proven   map[accountPair]bool
+	tried    map[accountPair]time.Time
+	paused   bool // the account is being changed; guarded by keys.sending
 }
 
 // accountPair is the main and the strategy keys, by tag.
@@ -85,18 +88,16 @@ func (s *strategyAccount) load(keys []database.ExchangeAPIKey) (selected config.
 			s.keys.use(provider, &config.ExchangeAPIKey{APIKey: key.APIKey, APISecret: key.APISecret, UseTestnet: key.UseTestnet, Enabled: true})
 		}
 	}
-	s.loaded = true
-	if !s.hasKeys() {
-		return ""
-	}
+	s.loaded, s.selected = true, selected != ""
 	return selected
 }
 
-// hasKeys reports whether the strategy bots have keys of their own anywhere.
-func (s *strategyAccount) hasKeys() bool {
-	s.keys.mu.RLock()
-	defer s.keys.mu.RUnlock()
-	return len(s.keys.apiKeys) > 0
+// keepsSelected reports whether the selected exchange is stored: from the first
+// strategy keys on.
+func (s *strategyAccount) keepsSelected() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.selected
 }
 
 func (s *strategyAccount) storeSelected(ctx context.Context, provider config.ExchangeProvider) error {
@@ -108,6 +109,9 @@ func (s *strategyAccount) storeSelected(ctx context.Context, provider config.Exc
 	if err := s.keys.dbRepo.SaveAPIKey(ctx, selectedRow, string(provider), "-", false); err != nil {
 		return fmt.Errorf("nothing changed: the selected exchange cannot be stored: %w", err)
 	}
+	s.mu.Lock()
+	s.selected = true
+	s.mu.Unlock()
 	return nil
 }
 
@@ -157,8 +161,13 @@ func (m *ExchangeManager) on(provider config.ExchangeProvider) *ExchangeManager 
 // the keys of this moment; own tells that it has keys of its own.
 func (m *ExchangeManager) StrategyAccount(ctx context.Context, provider config.ExchangeProvider) (account *ExchangeManager, own bool, err error) {
 	if m.strategy != nil {
+		selected := m.GetCurrentProvider()
 		if err := m.strategyReady(ctx); err != nil {
 			return nil, false, err
+		}
+		if m.GetCurrentProvider() != selected {
+			// This read brought the selected exchange back: the caller has the old one.
+			return nil, false, errors.New("the selected exchange changed just now, try again")
 		}
 		if snap := m.strategy.keys.on(provider); snap.HasKeys(provider) {
 			return snap, true, nil

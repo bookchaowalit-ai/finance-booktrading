@@ -209,13 +209,19 @@ func TestNoKeysAreUsedBeforeTheStoredOnesAreRead(t *testing.T) {
 	}
 }
 
-// Without strategy keys the environment says which exchange is used, as before.
-func TestTheSelectedExchangeIsKeptOnlyWithStrategyKeys(t *testing.T) {
+// Without a stored selection the environment says which exchange is used, as before.
+// It stays after the strategy keys are gone: the bots' coins are still there.
+func TestTheStoredSelectionOutlivesARestart(t *testing.T) {
 	m := managerWith("main-key")
 	m.strategy.loaded = false
+	m.takeStored(nil)
+	if m.GetCurrentProvider() != th || m.strategy.keepsSelected() {
+		t.Fatal("changed without a selection")
+	}
+	m.strategy.loaded = false
 	m.takeStored([]database.ExchangeAPIKey{{Provider: selectedRow, APIKey: "bitkub"}})
-	if m.GetCurrentProvider() != th || m.strategy.hasKeys() {
-		t.Fatal("changed by an old selection")
+	if m.GetCurrentProvider() != config.ExchangeBitkub || !m.strategy.keepsSelected() {
+		t.Fatal("the selection is lost")
 	}
 }
 

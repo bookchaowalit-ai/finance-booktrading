@@ -278,13 +278,13 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 }
 
 // SelectProvider is SetCurrentProvider for the user's choice. It outlives a restart
-// once the strategy bots have keys of their own: on the exchange of the
+// once the strategy bots had keys of their own: on the exchange of the
 // environment they would sell other coins for those they hold.
 func (m *ExchangeManager) SelectProvider(ctx context.Context, provider config.ExchangeProvider) error {
 	if !m.HasKeys(provider) {
 		return fmt.Errorf("no API credentials configured for provider: %s", provider)
 	}
-	if m.strategy != nil && m.strategy.hasKeys() {
+	if m.strategy != nil && m.strategy.keepsSelected() {
 		if err := m.strategy.storeSelected(ctx, provider); err != nil {
 			return err
 		}
