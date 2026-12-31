@@ -153,3 +153,18 @@ func TestSellableQuantityWithoutExchangeInfo(t *testing.T) {
 		}
 	}
 }
+
+// No lot rules known and a part locked in another order: the rest is sold.
+func TestSellableQuantityWithoutExchangeInfoLeavesLockedCoins(t *testing.T) {
+	a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/exchangeInfo") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Write([]byte(`{"balances":[{"asset":"LOCKED","free":"0.6","locked":"0.4"},{"asset":"THB","free":"900","locked":"0"}]}`))
+	})
+	m := &ExchangeManager{binanceTHAdapter: a}
+	if qty, _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "LOCKEDTHB", 1, true); err == nil || qty != 0.6 {
+		t.Fatalf("qty=%v err=%v", qty, err)
+	}
+}

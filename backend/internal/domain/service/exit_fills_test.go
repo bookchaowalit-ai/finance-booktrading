@@ -744,10 +744,10 @@ func TestALostSaleWaitsForTheUsersWord(t *testing.T) {
 				if len(ex.sells()) != 0 || book.pending != order || len(svc.ordersToAnswer()) != 1 {
 					t.Fatalf("sells=%v asked=%v", ex.sells(), svc.ordersToAnswer())
 				}
-				if err := svc.AnswerOrder("other", sold); !errors.Is(err, input.ErrOrderNotAsked) {
+				if err := svc.AnswerOrder("other", sold, 0); !errors.Is(err, input.ErrOrderNotAsked) {
 					t.Fatalf("err=%v", err)
 				}
-				if err := svc.AnswerOrder("s", sold); err != nil {
+				if err := svc.AnswerOrder("s", sold, 0); err != nil {
 					t.Fatal(err)
 				}
 				step()
@@ -774,7 +774,7 @@ func TestTheExchangeOverrulesTheUsersWord(t *testing.T) {
 	if _, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil); !errors.Is(err, errOrderUnsure) {
 		t.Fatalf("err=%v", err)
 	}
-	if err := svc.AnswerOrder("s", false); err != nil {
+	if err := svc.AnswerOrder("s", false, 0); err != nil {
 		t.Fatal(err)
 	}
 	ex.status["s"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
@@ -799,7 +799,7 @@ func TestALostBuyMayBeSettledByTheUser(t *testing.T) {
 		if asked := svc.ordersToAnswer(); len(asked) != 1 || asked[0].Side != "BUY" || len(ex.sells()) != 0 {
 			t.Fatalf("asked=%v", asked)
 		}
-		if err := svc.AnswerOrder("b", filled); err != nil {
+		if err := svc.AnswerOrder("b", filled, 0); err != nil {
 			t.Fatal(err)
 		}
 		svc.gridStep(context.Background(), testGrid, book, 80, ex)
@@ -829,12 +829,12 @@ func TestAnAnswerIsForOneAccount(t *testing.T) {
 	_ = look()
 	// Other keys in use now: nothing to answer.
 	svc.exchangeManager = exchange.NewExchangeManager(&config.ExchangeConfig{APIKeys: map[string]*config.ExchangeAPIKey{"binance": {APIKey: "other"}}}, nil)
-	if err := svc.AnswerOrder("s", false); !errors.Is(err, input.ErrOrderNotAsked) || len(svc.ordersToAnswer()) != 0 {
+	if err := svc.AnswerOrder("s", false, 0); !errors.Is(err, input.ErrOrderNotAsked) || len(svc.ordersToAnswer()) != 0 {
 		t.Fatalf("err=%v", err)
 	}
 	// Keys that changed after the answer: it is asked again.
 	svc.exchangeManager = nil
-	if err := svc.AnswerOrder("s", false); err != nil {
+	if err := svc.AnswerOrder("s", false, 0); err != nil {
 		t.Fatal(err)
 	}
 	ex.keys = "bbbbbb"
@@ -842,7 +842,7 @@ func TestAnAnswerIsForOneAccount(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 	// And the order of an account whose keys are gone takes no answer at all.
-	if err := svc.AnswerOrder("s", false); err != nil {
+	if err := svc.AnswerOrder("s", false, 0); err != nil {
 		t.Fatal(err)
 	}
 	ex.lookupErr = exchange.ErrOtherKeys
@@ -943,5 +943,63 @@ func TestASaleWithoutAnAnswerIsNotForgottenByStop(t *testing.T) {
 		if l := left(); len(l) != 0 {
 			t.Fatalf("crash=%v answered, left=%v", crash, l)
 		}
+	}
+}
+
+// A part that filled is told by the user: only the rest goes on.
+func TestAPartOfALostSaleIsSettledByTheUser(t *testing.T) {
+	ex := newExitExchange()
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.exiting = 1, 100, "binance", model.ExitStopLoss
+	book.pending = &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: true, unknown: true, quantity: 1, price: 100, provider: "binance", submittedAt: now.Add(-time.Hour)}
+	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	for _, part := range []float64{-1, 1.5, math.NaN()} {
+		if err := svc.AnswerOrder("s", true, part); !errors.Is(err, input.ErrOrderPart) {
+			t.Fatalf("part %v: %v", part, err)
+		}
+	}
+	if err := svc.AnswerOrder("s", false, 0.4); !errors.Is(err, input.ErrOrderPart) {
+		t.Fatalf("a part of nothing: %v", err)
+	}
+	if err := svc.AnswerOrder("s", true, 0.4); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		now = now.Add(exitRetryDelay)
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	}
+	if s := ex.sells(); len(s) != 1 || math.Abs(s[0].quantity-0.6) > 1e-9 || book.position != 0 {
+		t.Fatalf("sells=%v position=%v", s, book.position)
+	}
+}
+
+// The stop is reached while a buy got no answer and cannot be looked up.
+func TestAnExitCancelsABuyWithoutAnAnswer(t *testing.T) {
+	buy := func() *gridPendingOrder {
+		return &gridPendingOrder{clientOrderID: "b", side: "BUY", unknown: true, quantity: 1, price: 95, provider: "binance", submittedAt: time.Now()}
+	}
+	ex := newExitExchange()
+	ex.lookupErr = errors.New("down")
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	book.position, book.cost, book.provider, book.rule, book.pending = 1, 100, "binance", stopAt(5), buy()
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if len(ex.cancels) != 1 || len(ex.sells()) != 0 {
+		t.Fatalf("grid cancels=%v sells=%v", ex.cancels, ex.sells())
+	}
+
+	ex = newExitExchange()
+	ex.lookupErr = errors.New("down")
+	auto, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	auto.positions["BTCUSDT"] = &positionInfo{entryPrice: 100, quantity: 1, provider: "binance"}
+	orders.pending["BTCUSDT"] = buy()
+	auto.autoExitStep(context.Background(), orders, "BTCUSDT", stopAt(5), 80, ex)
+	if len(ex.cancels) != 1 || len(ex.sells()) != 0 {
+		t.Fatalf("auto cancels=%v sells=%v", ex.cancels, ex.sells())
 	}
 }
