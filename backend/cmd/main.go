@@ -93,6 +93,7 @@ func main() {
 
 	// Initialize exchange manager (handles multiple exchanges)
 	exchangeManager := exchange.NewExchangeManager(&cfg.Exchange, apiKeyRepo)
+	exchangeManager.NoteStart()
 
 	// Initialize exchange adapters (get credentials from APIKeys map)
 	// Try Binance Global first, then fall back to Binance TH
@@ -422,6 +423,7 @@ func main() {
 	// Register real trade routes
 	tradeHandler := httpadapter.NewTradeHandler(exchangeManager, db.Pool)
 	tradeHandler.SetTradedSymbolRecorder(botService.RecordTradedSymbol)
+	exchangeHandler.SetTradedSymbols(botService.TradedSymbolsOn)
 	tradeHandler.RegisterRoutes(router.Mux())
 
 	// Register DCA bot routes

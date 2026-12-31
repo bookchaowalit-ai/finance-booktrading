@@ -112,8 +112,11 @@ type gridPendingOrder struct {
 	// cancelUnsure is set once a cancel was asked for: Binance TH gives a
 	// cancelled order another ID, so to a later run a miss proves nothing.
 	cancelUnsure bool
-	// lost: a buy given up after its cancel, see giveUp.
-	lost bool
+	// lost: a buy given up after its cancel, see giveUp. lookedAt is when it was
+	// last looked for, booked that its fill is in the position but not stored yet.
+	lost     bool
+	lookedAt time.Time
+	booked   bool
 	// unstoredSince is since when the cancel could not be stored.
 	unstoredSince time.Time
 	// exit marks a stop-loss/take-profit order: it is sent as a MARKET order
@@ -172,12 +175,13 @@ func (o *gridPendingOrder) gone(now time.Time) bool {
 // tell the user. A buy that got no answer and was then cancelled may have filled
 // in part. Waiting for it would hold up the stop of the coins that are known, so
 // the bot goes on, but its record stays: the kill switch does not report the bot
-// as contained, and the next start asks the user about it.
+// as contained, and the next start asks the user about it. Until then the run
+// goes on looking for it, see followLost.
 func (o *gridPendingOrder) giveUp() (message, level string) {
 	if o.side == "BUY" && o.unknown && o.cancelUnsure {
 		o.lost = true
 		return "got no answer, was cancelled and is not shown by the exchange. It may have bought a part of " +
-			fmt.Sprintf("%.8f", o.quantity) + ": check the exchange, no stop-loss watches those coins", "error"
+			fmt.Sprintf("%.8f", o.quantity) + ": the bot goes on looking for it, but no stop-loss watches those coins until it is found. Check the exchange", "error"
 	}
 	return "was not found on the exchange", "warning"
 }
@@ -548,6 +552,9 @@ func (s *BotServiceImpl) applyGridReport(grid gridParams, book *gridBook, order 
 			return order.side
 		}
 		message, level := order.giveUp()
+		if order.lost {
+			book.lost = append(book.lost, order)
+		}
 		logger.Warn("Grid order not found on the exchange", "symbol", grid.symbol, "clientOrderId", order.clientOrderID, "mayHaveFilled", order.lost)
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),

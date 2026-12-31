@@ -1466,11 +1466,41 @@ class RealGridBot:
                     result["failed"].append({"symbol": symbol, "orderId": order.get("orderId")})
         return True
 
-    async def contain(self) -> Dict:
-        """Stop the Go bot loop, then cancel every open exchange order.
+    @staticmethod
+    def _other_bots() -> List:
+        """The DCA and trend bots: they trade the grid's account on their own."""
+        from app.dca_bot import get_dca_bot
+        from app.trend_bot import get_trend_bot
 
-        Order: stop the Go bot (its Stop joins its loops), read the symbols
-        it traded, wait for in-flight Python placements, then, holding the
+        bots = []
+        for name, get in (("dca", get_dca_bot), ("trend", get_trend_bot)):
+            try:
+                bots.append((name, get()))
+            except Exception as e:  # its settings are wrong: it was never made, so it trades nothing
+                logger.error("Kill: there is no %s bot: %s", name, e)
+        return bots
+
+    async def _accounts_in_use(self, client) -> Optional[tuple]:
+        """The names of these bots' account and of the main one, None when they
+        cannot be read."""
+        symbol = self.configs[0].symbol if self.configs else "BTCTHB"
+        names = []
+        try:
+            for account in ({}, {"account": "main"}):
+                resp = await client.get(f"{BACKEND_API_BASE}/api/trade/open-orders", params={"symbol": symbol, **account})
+                resp.raise_for_status()
+                listed = resp.json()
+                names.append((listed.get("account"), listed.get("own_account") is True))
+        except Exception as e:
+            logger.error("Kill: the accounts in use cannot be read: %s", e)
+            return None
+        return tuple(names)
+
+    async def contain(self) -> Dict:
+        """Stop every bot, then cancel every open exchange order.
+
+        Order: halt the DCA and trend bots, stop the Go bot (its Stop joins its
+        loops), read the symbols it traded, wait for in-flight Python placements, then, holding the
         tick lock, re-check earlier unresolved cancels and cancel every open
         order on each configured and Go-traded symbol, reading each one's
         final executed quantity. ``contained`` is
@@ -1487,6 +1517,12 @@ class RealGridBot:
             "inflight_settled": False,
         }
         self._containing = getattr(self, "_containing", 0) + 1
+        others = self._other_bots()
+        for _, bot in others:
+            bot.halt()
+        # With other keys at the end than now, orders of the first ones may be
+        # open where nobody looked.
+        accounts_before = asyncio.ensure_future(self._accounts_in_use(client))
         try:
             try:
                 resp = await client.post(f"{BACKEND_API_BASE}/api/bot/stop", json={})
@@ -1496,6 +1532,16 @@ class RealGridBot:
                     logger.error("Kill: Go bot stop failed: %s %s", resp.status_code, resp.text)
             except Exception as e:
                 logger.error("Kill: Go bot stop failed: %s", e)
+
+            # Before the symbols are read: an order on its way may add one.
+            others_settled = True
+            for name, bot in others:
+                if not await bot.orders_sent(self.INFLIGHT_WAIT_SEC):
+                    logger.error("Kill: an order of the %s bot is still in flight", name)
+                    others_settled = False
+                for order in bot.unsure_orders(self.UNCERTAIN_GRACE_SEC):
+                    logger.error("Kill: order of the %s bot, outcome unknown: %s", name, order)
+                    result["failed"].append({"symbol": order["symbol"], "orderId": None, "reason": f"{name}_uncertain"})
 
             # Stop and status run before the tick lock so a slow tick cannot
             # delay halting the Go bot; only the drain waits for the tick.
@@ -1541,9 +1587,10 @@ class RealGridBot:
                 result["failed"].append({"symbol": None, "orderId": None, "reason": "go_status"})
             # Placements already past their _enabled check finish (or bail at
             # the pre-submit recheck) before the drain lists open orders.
-            result["inflight_settled"] = await self._wait_inflight_orders()
+            result["inflight_settled"] = await self._wait_inflight_orders() and others_settled
             if not result["inflight_settled"]:
                 logger.error("Kill: order placement still in flight after %.0fs", self.INFLIGHT_WAIT_SEC)
+            before = await accounts_before  # known before the first list is read
 
             async with self._tick_lock:
                 # Every cancel's final execution is collected first and booked
@@ -1725,6 +1772,10 @@ class RealGridBot:
                     if symbol in self.states:
                         await self._save_state(symbol)
             result["uncertain"] = [dict(u) for u in self._uncertain_submissions]
+            for name, bot in others:
+                if bot._running:
+                    logger.error("Kill: the %s bot was started during containment", name)
+                    result["failed"].append({"symbol": None, "orderId": None, "reason": f"{name}_running"})
             # A Start during the drain would trade again after it: re-check.
             try:
                 resp = await client.get(f"{BACKEND_API_BASE}/api/bot/status")
@@ -1746,9 +1797,14 @@ class RealGridBot:
             except Exception as e:
                 logger.error("Kill: Go bot status after the drain unavailable: %s", e)
                 result["failed"].append({"symbol": None, "orderId": None, "reason": "go_status"})
+            now_used = await self._accounts_in_use(client)
+            if before is None or before != now_used:
+                logger.error("Kill: the accounts changed during containment, or could not be read: %s, %s", before, now_used)
+                result["failed"].append({"symbol": None, "orderId": None, "reason": "account_changed" if before and now_used else "account_unread"})
         finally:
             self._containing -= 1
             self._drain_exchange = None
+            accounts_before.cancel()  # no effect once it is done
             if client is not self._http:
                 await client.aclose()
 

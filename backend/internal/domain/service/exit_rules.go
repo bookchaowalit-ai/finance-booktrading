@@ -181,6 +181,28 @@ type buyProof struct {
 	clientOrderID string
 	submittedAt   time.Time
 	account       string
+	// ref tells the account itself, "" when not known: other keys with the same
+	// one are of the same account, also when they do not find the buy.
+	ref string
+}
+
+// refExchange is implemented by exchanges that can tell which account their keys are of.
+type refExchange interface {
+	accountRef(ctx context.Context, provider string) string
+}
+
+func (e *liveGridExchange) accountRef(ctx context.Context, provider string) string {
+	if e.manager == nil {
+		return ""
+	}
+	return e.manager.AccountRef(ctx, config.ExchangeProvider(provider))
+}
+
+func refOf(ctx context.Context, ex gridExchange, provider string) string {
+	if known, ok := ex.(refExchange); ok {
+		return known.accountRef(ctx, provider)
+	}
+	return ""
 }
 
 func proofOf(order *gridPendingOrder) buyProof {
@@ -188,18 +210,26 @@ func proofOf(order *gridPendingOrder) buyProof {
 }
 
 // confirmAccount reports whether the keys ex uses are of the account that holds
-// the coins proof stands for. Other keys than before must find that buy: those
+// the coins proof stands for. Other keys than before must find that buy, or have
+// the same account reference: those
 // of another account would sell its coins, and those of the test network would
 // judge by its prices. Bitkub may not find an older buy: then the coins wait for
 // the keys they were bought with.
 func (s *BotServiceImpl) confirmAccount(ctx context.Context, symbol, provider string, proof *buyProof, ex gridExchange) bool {
 	if sameKeys(ex, provider, *proof) {
+		if proof.ref == "" && proof.account != "" {
+			proof.ref = refOf(ctx, ex, provider) // while the keys still work
+		}
 		return true
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, autoLookupTimeout)
 	defer cancel()
 	report, err := ex.lookup(lookupCtx, provider, proof.clientOrderID, proof.submittedAt)
 	if err == nil && report.state != gridOrderNotFound {
+		proof.account = accountOf(ex, provider)
+		return true
+	}
+	if proof.ref != "" && proof.ref == refOf(ctx, ex, provider) {
 		proof.account = accountOf(ex, provider)
 		return true
 	}
@@ -530,6 +560,9 @@ func (s *BotServiceImpl) positionProvider(symbol string) string {
 // protected without waiting for another signal. A rule that triggers on a
 // partly filled buy cancels the rest; the exit follows once the order is final.
 func (s *BotServiceImpl) reconcileAutoOrders(ctx context.Context, orders *signalOrderBook, cfg input.SignalConfig, manager *exchange.ExchangeManager, client *bitkub.Client) {
+	for symbol := range orders.lost {
+		s.followLostAuto(ctx, orders, symbol, s.liveExchange(ctx, symbol, manager, client))
+	}
 	for symbol, order := range orders.pending {
 		if ctx.Err() != nil {
 			return

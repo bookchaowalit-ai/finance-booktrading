@@ -31,6 +31,7 @@ class _FakeHTTP:
 def _bot(balances):
     bot = DCABot()
     bot._http = _FakeHTTP()
+    bot._running = True
 
     async def fetch_balances():
         return balances

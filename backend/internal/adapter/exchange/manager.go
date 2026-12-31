@@ -41,6 +41,10 @@ type ExchangeManager struct {
 	// order is out; a change of either takes it before mu. After the change no
 	// order goes out with what was before.
 	sending sync.RWMutex
+	paused  bool // the main keys are being changed; guarded by sending
+	// sentAt is when an order was last sent, unsureAt when one last got no clear
+	// answer, by provider.
+	sentAt, unsureAt sync.Map
 }
 
 // Balance represents exchange balance
@@ -528,7 +532,8 @@ func (m *ExchangeManager) PlaceOrder(ctx context.Context, symbol string, side st
 
 // PlaceOrderOn places an order on the given provider, so a caller can record
 // the provider it trades on before submitting and never race a provider switch.
-func (m *ExchangeManager) PlaceOrderOn(ctx context.Context, provider config.ExchangeProvider, symbol string, side string, quantity float64, price float64) (interface{}, error) {
+func (m *ExchangeManager) PlaceOrderOn(ctx context.Context, provider config.ExchangeProvider, symbol string, side string, quantity float64, price float64) (placed interface{}, err error) {
+	defer func() { m.noteSent(provider, err) }()
 	switch provider {
 	case config.ExchangeBinance:
 		return m.placeBinanceOrder(ctx, symbol, side, quantity, price)
@@ -550,7 +555,7 @@ func (m *ExchangeManager) PlaceOrderWithClientID(ctx context.Context, symbol, si
 }
 
 // PlaceOrderWithClientIDOn is PlaceOrderWithClientID on the given provider.
-func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, side string, quantity, price float64, clientOrderID string) (*OrderReport, error) {
+func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, side string, quantity, price float64, clientOrderID string) (report *OrderReport, err error) {
 	if !ValidClientOrderID(clientOrderID) {
 		return nil, fmt.Errorf("invalid client order ID %q", clientOrderID)
 	}
@@ -567,6 +572,9 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	if m.live != nil {
 		m.live.sending.RLock()
 		defer m.live.sending.RUnlock()
+		if m.live.paused {
+			return nil, fmt.Errorf("%w: they are being changed", ErrOtherKeys) // not sent
+		}
 	}
 	// Keys removed or replaced since the snapshot are not used for a new order.
 	if otherKeys || m.live != nil && m.live.savedKey(provider) != m.savedKey(provider) {
@@ -577,6 +585,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		return nil, fmt.Errorf("%s is not the selected exchange any more", provider) // not sent
 	}
 	NoteSent(symbol, clientOrderID, side, quantity)
+	defer func() { m.noteSent(provider, err) }() // before sending is released
 
 	switch provider {
 	case config.ExchangeBinance:
@@ -890,6 +899,80 @@ func (m *ExchangeManager) placeBinanceTHOrder(ctx context.Context, symbol string
 	}
 
 	return adapter.PlaceOrder(ctx, symbol, side, orderType, quantity, price, timeInForce)
+}
+
+// PauseOrders refuses every order with the main keys until resume is called. It
+// waits for the ones on their way, so none can land on an account that is being left.
+func (m *ExchangeManager) PauseOrders() (resume func()) {
+	set := func(paused bool) {
+		m.sending.Lock()
+		defer m.sending.Unlock()
+		m.paused = paused
+	}
+	set(true)
+	return func() { set(false) }
+}
+
+// unsureGrace is how long an order without an answer can still show up, lookGrace
+// how long before a change of keys the owner may have looked at the open orders.
+const (
+	unsureGrace = time.Minute
+	lookGrace   = 5 * time.Minute
+)
+
+func (m *ExchangeManager) noteSent(provider config.ExchangeProvider, err error) {
+	if m.live != nil {
+		m = m.live
+	}
+	m.sentAt.Store(provider, time.Now())
+	if IsOrderStateUnknown(err) {
+		m.unsureAt.Store(provider, time.Now())
+	}
+}
+
+// NoteStart is called when the server starts: what was sent before is not known,
+// so an order may have been sent a moment ago on every exchange.
+func (m *ExchangeManager) NoteStart() {
+	for _, provider := range []config.ExchangeProvider{config.ExchangeBinance, config.ExchangeBinanceTH, config.ExchangeBitkub} {
+		m.noteSent(provider, ErrOrderStateUnknown)
+	}
+}
+
+func since(times *sync.Map, provider config.ExchangeProvider, grace time.Duration) bool {
+	at, ok := times.Load(provider)
+	return ok && time.Since(at.(time.Time)) < grace
+}
+
+// OrderMayAppear reports whether an order sent a moment ago may have got no answer, so
+// the list of open orders may not show it yet. Call it with the orders paused.
+func (m *ExchangeManager) OrderMayAppear(provider config.ExchangeProvider) bool {
+	return since(&m.unsureAt, provider, unsureGrace)
+}
+
+// OrderSentLately reports whether an order was sent since the owner may have
+// looked at the open orders. Call it with the orders paused.
+func (m *ExchangeManager) OrderSentLately(provider config.ExchangeProvider) bool {
+	return since(&m.sentAt, provider, lookGrace)
+}
+
+// SameMainKey reports whether these are the main keys in use on provider, with
+// their secret: a mistyped one cannot cancel anything either.
+func (m *ExchangeManager) SameMainKey(provider config.ExchangeProvider, name, secret string, useTestnet bool) bool {
+	return m.HasKeys(provider) && m.AccountTag(string(provider)) == accountTag(name, useTestnet) &&
+		m.savedKey(provider).APISecret == secret
+}
+
+// OpenOrderCount is how many orders of symbol are open with the main keys.
+func (m *ExchangeManager) OpenOrderCount(ctx context.Context, provider config.ExchangeProvider, symbol string) (int, error) {
+	listed, err := m.GetOpenOrdersOn(ctx, provider, symbol)
+	if err != nil {
+		return 0, err
+	}
+	orders, ok := listed.([]Order)
+	if !ok {
+		return 0, fmt.Errorf("no list of orders on %s", provider)
+	}
+	return len(orders), nil
 }
 
 // GetOpenOrders gets all open orders for the current exchange

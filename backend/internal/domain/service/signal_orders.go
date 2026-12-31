@@ -35,6 +35,7 @@ type signalOrderBook struct {
 	// refused exit may be tried again.
 	rules       map[string]model.StopLossTakeProfit
 	exitRetryAt map[string]time.Time
+	lost        map[string][]*gridPendingOrder // see followLost
 }
 
 func newSignalOrderBook() *signalOrderBook {
@@ -45,6 +46,7 @@ func newSignalOrderBook() *signalOrderBook {
 
 		rules:       make(map[string]model.StopLossTakeProfit),
 		exitRetryAt: make(map[string]time.Time),
+		lost:        make(map[string][]*gridPendingOrder),
 	}
 }
 
@@ -318,6 +320,14 @@ func (s *BotServiceImpl) applySignalReport(ctx context.Context, book *signalOrde
 			return "", true
 		}
 		message, level := order.giveUp()
+		if order.lost {
+			s.runningMu.RLock()
+			if pos := s.positions[symbol]; pos != nil && order.stopReason == "" {
+				order.stopReason = pos.exiting
+			}
+			s.runningMu.RUnlock()
+			book.lost[symbol] = append(book.lost[symbol], order)
+		}
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
 			Activity:  "ORDER_FAILED",

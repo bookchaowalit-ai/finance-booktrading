@@ -55,6 +55,7 @@ type storedState struct {
 	ProofAt     time.Time    `json:"proof_at"`
 	ProofKeys   string       `json:"proof_keys,omitempty"`
 	ProofRef    string       `json:"proof_ref,omitempty"`
+	ProofAcct   string       `json:"proof_account,omitempty"` // see buyProof.ref
 	BoughtAt    time.Time    `json:"bought_at"`
 	Exiting     string       `json:"exiting,omitempty"`
 	Levels      []int        `json:"levels,omitempty"`
@@ -91,7 +92,7 @@ func (o *storedOrder) pending() *gridPendingOrder {
 // state is what the book holds, with pending as its open order.
 func (b *gridBook) state(pending *gridPendingOrder) storedState {
 	st := storedState{Quantity: b.position, Cost: b.cost, Fees: b.fees, Peak: b.peak, Provider: b.provider, ProofID: b.proof.clientOrderID,
-		ProofAt: b.proof.submittedAt.UTC(), ProofKeys: b.proof.account, BoughtAt: b.boughtAt.UTC(), Exiting: b.exiting, Pending: storeOrder(pending), StoppedBy: b.stoppedBy}
+		ProofAt: b.proof.submittedAt.UTC(), ProofKeys: b.proof.account, ProofAcct: b.proof.ref, BoughtAt: b.boughtAt.UTC(), Exiting: b.exiting, Pending: storeOrder(pending), StoppedBy: b.stoppedBy}
 	if b.position <= positionEpsilon && st.StoppedBy == "" {
 		st.StoppedBy = stopLatch(b.exiting) // the next tick sets it in the book
 	}
@@ -123,12 +124,12 @@ func (b *gridBook) resume(st storedState, gridLevels int) {
 
 func (pos *positionInfo) state() storedState {
 	return storedState{Quantity: pos.quantity, Cost: pos.entryPrice * pos.quantity, Fees: pos.fees, Peak: pos.peakPrice, Provider: pos.provider,
-		ProofID: pos.proof.clientOrderID, ProofAt: pos.proof.submittedAt.UTC(), ProofKeys: pos.proof.account, BoughtAt: pos.boughtAt.UTC(),
+		ProofID: pos.proof.clientOrderID, ProofAt: pos.proof.submittedAt.UTC(), ProofKeys: pos.proof.account, ProofAcct: pos.proof.ref, BoughtAt: pos.boughtAt.UTC(),
 		Exiting: pos.exiting, SafetyCount: pos.safetyCount, EntryTime: pos.entryTime.UTC()}
 }
 
 func (st storedState) proof() buyProof {
-	return buyProof{st.ProofID, st.ProofAt, st.ProofKeys}
+	return buyProof{st.ProofID, st.ProofAt, st.ProofKeys, st.ProofAcct}
 }
 
 func (st storedState) position() *positionInfo {

@@ -1488,8 +1488,12 @@ def register_routes(app: FastAPI):
         grid = get_real_grid_bot()
         use = await grid.account_change(orders_closed, coins_sold)
         for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
-            if bot._running:
+            await bot.save_unsaved()
+            mid_trade = bot.mid_trade  # its own loop saves what the order did
+            if mid_trade:
                 use["busy"].append(f"{name} is on")
+            elif bot.unsure_orders(grid.UNCERTAIN_GRACE_SEC):
+                use["busy"].append(f"{name}: an order sent a moment ago got no answer, try again in a minute")
             else:
                 # Not started here: what an earlier run saved was never read.
                 bot._redis = bot._redis or grid._redis
@@ -1510,7 +1514,7 @@ def register_routes(app: FastAPI):
                         state.total_sold_base = state.total_bought_base
                 elif held > 1e-9:
                     use["holding"].append(f"{name} {symbol}")
-                if not bot._running and not await bot._save_state(symbol):
+                if not mid_trade and not bot._running and not await bot._save_state(symbol):
                     use["busy"].append(f"{name} {symbol}: not saved")
         return use
 

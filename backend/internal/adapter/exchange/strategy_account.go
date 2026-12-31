@@ -2,6 +2,8 @@ package exchange
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -210,9 +212,17 @@ func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.
 		if err := m.strategyReady(ctx); err != nil { // it may change keys: before the locks
 			return nil, err
 		}
+		if side == "BUY" { // asks the exchange, so before the locks
+			if account, own, err := m.StrategyAccount(ctx, provider); err == nil && own {
+				m.SeparateAccounts(ctx, provider, account)
+			}
+		}
 	}
 	m.sending.RLock()
 	defer m.sending.RUnlock()
+	if m.paused {
+		return nil, fmt.Errorf("%w: they are being changed", ErrOtherKeys) // not sent
+	}
 	if m.strategy != nil {
 		m.strategy.keys.sending.RLock()
 		defer m.strategy.keys.sending.RUnlock()
@@ -230,6 +240,11 @@ func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.
 	}
 	if account.AccountTag(string(provider)) != tag {
 		return nil, ErrOtherKeys // not sent
+	}
+	// Two keys of one account would add up to more than either bot may hold. A sell
+	// takes only what the main bot does not count as its own, so it may go.
+	if own && side == "BUY" && m.HasKeys(provider) && !m.strategy.isProven(accountPair{provider, m.AccountTag(string(provider)), tag}) {
+		return nil, fmt.Errorf("not sent, the strategy bots buy nothing until it is shown that the main keys are of another account: %w", errAccountsUnsure)
 	}
 	return account.PlaceOrderOn(ctx, provider, symbol, side, quantity, price)
 }
@@ -257,6 +272,12 @@ func (m *ExchangeManager) SeparateAccounts(ctx context.Context, provider config.
 		s.prove(pair)
 	}
 	return append(mainKeys, s.provenFor(provider, pair.strategy)...)
+}
+
+func (s *strategyAccount) isProven(pair accountPair) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.proven[pair]
 }
 
 // provenFor lists the main keys, by tag, proven to be of another account than strategy.
@@ -298,6 +319,57 @@ func separate(ctx context.Context, a, b *ExchangeManager) error {
 		return errSameAccount
 	}
 	return nil
+}
+
+// accountRefs keeps, by key tag, which account a key is of.
+var (
+	accountRefsMu sync.Mutex
+	accountRefs   = map[string]accountRef{}
+)
+
+type accountRef struct {
+	ref   string
+	tried time.Time
+}
+
+const (
+	accountRefRetry   = time.Minute
+	accountRefTimeout = 2 * time.Second
+)
+
+// AccountRef tells which account the keys in use on provider are of: a hash of its
+// BTC deposit address, the same for every key of one account. "" when it is
+// not known, which says nothing. Only Binance TH.
+func (m *ExchangeManager) AccountRef(ctx context.Context, provider config.ExchangeProvider) string {
+	m.mu.RLock()
+	client, tag := m.binanceTHAdapter, m.accountTagLocked(string(provider))
+	m.mu.RUnlock()
+	if provider != config.ExchangeBinanceTH || client == nil || tag == "" {
+		return ""
+	}
+	accountRefsMu.Lock()
+	known := accountRefs[tag]
+	ask := known.ref == "" && time.Since(known.tried) >= accountRefRetry
+	if ask {
+		accountRefs[tag] = accountRef{tried: time.Now()}
+	}
+	accountRefsMu.Unlock()
+	if !ask {
+		return known.ref
+	}
+	ctx, cancel := context.WithTimeout(ctx, accountRefTimeout)
+	defer cancel()
+	address, err := client.DepositAddress(ctx, "BTC")
+	if err != nil || address == "" {
+		logger.Warn("The account of the keys is not known", "error", err)
+		return ""
+	}
+	sum := sha256.Sum256([]byte("account|" + address))
+	known.ref = hex.EncodeToString(sum[:8])
+	accountRefsMu.Lock()
+	defer accountRefsMu.Unlock()
+	accountRefs[tag] = accountRef{ref: known.ref}
+	return known.ref
 }
 
 // sameAmounts compares totals; adding free and locked up can differ in the last digit.

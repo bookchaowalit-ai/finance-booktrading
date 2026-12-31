@@ -29,6 +29,53 @@ type ExchangeHandler struct {
 	// account; nil refuses every change of it.
 	strategyUse func(ctx context.Context, checked OwnerChecked) (StrategyUse, error)
 	moving      sync.Mutex // one change of keys at a time
+
+	// traded lists the symbols the bots traded on an exchange; nil refuses to
+	// replace main keys without the owner's word.
+	traded func(ctx context.Context, exchange string) ([]string, error)
+}
+
+// SetTradedSymbols sets where the symbols come from whose open orders are looked at.
+func (h *ExchangeHandler) SetTradedSymbols(list func(ctx context.Context, exchange string) ([]string, error)) {
+	h.traded = list
+}
+
+// mayLeaveMainKeys refuses to take the main keys out of use while orders are open
+// with them, or while that cannot be read: the kill switch could never cancel
+// those again. Where it cannot be read, the owner can look at the exchange and
+// say that none is. Call it with the orders paused.
+func (h *ExchangeHandler) mayLeaveMainKeys(ctx context.Context, provider config.ExchangeProvider, ordersClosed bool) error {
+	if !h.manager.HasKeys(provider) {
+		return nil
+	}
+	if h.manager.OrderMayAppear(provider) { // nor can the owner see it yet
+		return errors.New("nothing changed: an order sent a moment ago with the keys in use may have got no answer and may still open. Try again in a minute")
+	}
+	// None on record says little: an order can be older than the records.
+	unread := errors.New("no traded symbol is on record")
+	var symbols []string
+	if h.traded != nil {
+		if listed, err := h.traded(ctx, string(provider)); err != nil || len(listed) > 0 {
+			symbols, unread = listed, err
+		}
+	}
+	for _, symbol := range symbols {
+		open, err := h.manager.OpenOrderCount(ctx, provider, symbol)
+		if err != nil {
+			unread = fmt.Errorf("%s: %w", symbol, err)
+		} else if open > 0 {
+			return fmt.Errorf("nothing changed: %d orders of %s are open with the keys in use, and the kill switch could not cancel them with others. Cancel them first", open, symbol)
+		}
+	}
+	switch {
+	case unread == nil:
+		return nil
+	case !ordersClosed:
+		return fmt.Errorf("nothing changed: the open orders cannot be read with the keys in use: %w. Check at the exchange that no order of the bots is open and confirm that", unread)
+	case h.manager.OrderSentLately(provider):
+		return errors.New("nothing changed: a bot sent an order with the keys in use within the last 5 minutes, maybe after you checked. Stop the bots, wait 5 minutes and check again")
+	}
+	return nil
 }
 
 // StrategyUse is what stands in the way of moving the strategy bots to
@@ -282,6 +329,8 @@ type ConfigureExchangeRequest struct {
 	APIKey     string `json:"api_key"`
 	APISecret  string `json:"api_secret"`
 	UseTestnet bool   `json:"use_testnet"`
+	// The owner saw at the exchange that no order of the bots is open there.
+	OrdersClosed bool `json:"orders_closed"`
 }
 
 // SetExchange sets the active exchange provider
@@ -374,7 +423,13 @@ func (h *ExchangeHandler) ConfigureExchange(w http.ResponseWriter, r *http.Reque
 	// Configure the exchange in the manager
 	h.moving.Lock()
 	defer h.moving.Unlock()
-	err := h.manager.CheckMainKeys(r.Context(), req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
+	ctx, cancel := context.WithTimeout(r.Context(), moveTimeout)
+	defer cancel()
+	err := h.manager.CheckMainKeys(ctx, req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
+	defer h.manager.PauseOrders()() // from here on: a stop of the bot does not wait for the check above
+	if provider := config.ExchangeProvider(req.Provider); err == nil && !h.manager.SameMainKey(provider, req.APIKey, req.APISecret, req.UseTestnet) {
+		err = h.mayLeaveMainKeys(ctx, provider, req.OrdersClosed)
+	}
 	if err == nil {
 		err = h.manager.ConfigureExchange(req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
 	}
@@ -409,7 +464,8 @@ func (h *ExchangeHandler) DeleteExchange(w http.ResponseWriter, r *http.Request)
 
 	// Read provider from request body
 	var req struct {
-		Provider string `json:"provider"`
+		Provider     string `json:"provider"`
+		OrdersClosed bool   `json:"orders_closed"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -433,11 +489,17 @@ func (h *ExchangeHandler) DeleteExchange(w http.ResponseWriter, r *http.Request)
 	// Delete from the manager
 	h.moving.Lock()
 	defer h.moving.Unlock()
+	defer h.manager.PauseOrders()()
+	ctx, cancel := context.WithTimeout(r.Context(), moveTimeout)
+	defer cancel()
 	// Without them a restart takes the main keys of the environment, which nobody
 	// compared with the strategy bots' account.
-	_, own, err := h.manager.StrategyAccount(r.Context(), config.ExchangeProvider(req.Provider))
+	_, own, err := h.manager.StrategyAccount(ctx, config.ExchangeProvider(req.Provider))
 	if err == nil && own {
 		err = errors.New("nothing deleted: the strategy bots have an account of their own here. Replace the main keys, or delete the strategy bots' keys first")
+	}
+	if err == nil {
+		err = h.mayLeaveMainKeys(ctx, config.ExchangeProvider(req.Provider), req.OrdersClosed)
 	}
 	if err == nil {
 		err = h.manager.DeleteExchange(req.Provider)
