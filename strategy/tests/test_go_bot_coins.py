@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import json
 import math
 from unittest.mock import AsyncMock, MagicMock
 
@@ -97,6 +98,7 @@ def _still_grid():
     bot.states["BTCTHB"] = state = RealGridState(symbol="BTCTHB")
     bot._enabled = False
     bot._redis = AsyncMock()
+    bot._redis.keys = AsyncMock(return_value=[])
     return bot, state
 
 
@@ -149,6 +151,22 @@ def test_lots_that_could_not_be_read_are_neither_overwritten_nor_taken_for_none(
     bot._redis.get = AsyncMock(return_value='{"filled_buy_prices": {"100.0": 0}, "lot_qty": {"100.0": 0.5}}')
     assert asyncio.run(bot._load_state("BTCTHB")) is True
     assert asyncio.run(bot.account_change(orders_closed=True)) == {"busy": [], "orders": [], "holding": ["grid BTCTHB"]}
+
+
+def test_coins_of_a_symbol_no_longer_traded_are_not_forgotten():
+    bot, _ = _still_grid()
+    bot._last_kill_contained = True
+    saved = {"real_grid:ETHTHB:state": json.dumps({"filled_buy_prices": {"100.0": 0}, "active_sells": {"110.0": "5"}, "cumulative_pnl": 7})}
+    bot._redis.keys = AsyncMock(side_effect=lambda pattern: [k.encode() for k in saved])
+    bot._redis.get = AsyncMock(side_effect=lambda key: saved[key.decode() if isinstance(key, bytes) else key])
+    bot._redis.set = AsyncMock(side_effect=lambda key, value: saved.__setitem__(key.decode() if isinstance(key, bytes) else key, value))
+    use = asyncio.run(bot.account_change())
+    assert len(use["orders"]) == 1 and use["holding"] == ["grid ETHTHB (no longer traded)"]
+    assert asyncio.run(bot.account_change(orders_closed=True, coins_sold=True)) == {"busy": [], "orders": [], "holding": []}
+    left = json.loads(saved["real_grid:ETHTHB:state"])
+    assert left == {"filled_buy_prices": {}, "active_sells": {}, "cumulative_pnl": 7}
+    bot._redis.keys = AsyncMock(side_effect=ConnectionError("down"))
+    assert asyncio.run(bot.account_change())["busy"]
 
 
 def test_a_grid_that_has_not_started_does_not_answer_for_its_lots():

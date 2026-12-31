@@ -723,6 +723,14 @@ class RealGridBot:
                     await self._settle_by_owner(orders_closed, coins_sold)
                 # Also when asked again: a restart must not bring back what is settled.
                 busy += [f"grid {symbol}: not saved" for symbol in self.states if not await self._save_state(symbol)]
+        if self._redis:
+            try:
+                left_orders, left_coins = await self._left_symbols(orders_closed and not busy, coins_sold and not busy)
+                orders += left_orders
+                holding += left_coins
+            except Exception as e:
+                logger.warning("Saved grids of symbols no longer traded not read: %s", e)
+                busy.append("saved grids of symbols no longer traded cannot be read or saved, try again")
         if not getattr(self, "_last_kill_contained", False):
             orders.append("the last kill did not confirm that every order is closed")
         unsure = {u["symbol"] for u in self._uncertain_submissions} | {sym for sym, _ in self._unresolved_cancels}
@@ -734,6 +742,26 @@ class RealGridBot:
             if state.filled_buy_prices or state.buy_fill_prices:
                 holding.append(f"grid {symbol}")
         return {"busy": busy, "orders": orders, "holding": holding}
+
+    async def _left_symbols(self, orders_closed: bool, coins_sold: bool) -> tuple:
+        """Orders and coins saved for symbols that are not configured any more: once
+        a symbol is added again the grid goes on with them, on the next account."""
+        orders, holding = [], []
+        for key in await self._redis.keys("real_grid:*:state"):
+            symbol = (key.decode() if isinstance(key, bytes) else key).split(":")[1]
+            if symbol in self.states:
+                continue
+            data = json.loads(await self._redis.get(key) or "{}")
+            open_ones = [k for k in ("active_buys", "active_sells", "unresolved_cancels", "uncertain_submissions", "uncertain_buy_cancels") if data.get(k)]
+            lots = [k for k in ("filled_buy_prices", "buy_fill_prices", "lot_qty", "stop_loss_triggered", "stop_loss_orders") if data.get(k)]
+            settled = (open_ones if orders_closed else []) + (lots if coins_sold else [])
+            if settled:
+                await self._redis.set(key, json.dumps({**data, **{k: type(data[k])() for k in settled}}))
+            if open_ones and not orders_closed:
+                orders.append(f"grid {symbol} (no longer traded): open orders")
+            if {"filled_buy_prices", "buy_fill_prices"} & set(lots) and not coins_sold:
+                holding.append(f"grid {symbol} (no longer traded)")
+        return orders, holding
 
     async def _settle_by_owner(self, orders_closed: bool, coins_sold: bool):
         """Forget what the owner settled at the exchange."""

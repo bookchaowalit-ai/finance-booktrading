@@ -302,6 +302,7 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	if code, _ := del(moved); code != http.StatusBadRequest || !own() {
 		t.Error("changed without asking the strategy service")
 	}
+	refused("moved and sold", `{"provider":"binance_th","orders_closed":true,"coins_moved":true,"coins_sold":true}`, StrategyUse{}, nil)
 	refused("orders not looked at", `{"provider":"binance_th","coins_moved":true}`, StrategyUse{}, nil)
 	refused("no answer", moved, StrategyUse{}, errors.New("down"))
 	refused("running", moved, StrategyUse{Busy: []string{"grid is on"}}, nil)
@@ -371,5 +372,11 @@ func TestTheExchangeStaysWhileStrategyBotsHaveTheirOwnAccountInUse(t *testing.T)
 	use = StrategyUse{}
 	if got := set(); got != config.ExchangeBitkub {
 		t.Fatalf("nothing in the way, still %s", got)
+	}
+	// Nor back to it with coins of the exchange used meanwhile.
+	use = StrategyUse{Holding: []string{"grid BTCTHB"}}
+	h.SetExchange(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/exchange/set", strings.NewReader(`{"provider":"binance_th"}`)))
+	if got := m.GetCurrentProvider(); got != config.ExchangeBitkub {
+		t.Fatalf("went to their own account with other coins: %s", got)
 	}
 }

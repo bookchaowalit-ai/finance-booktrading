@@ -129,14 +129,18 @@ func (h *ExchangeHandler) mayMoveStrategy(ctx context.Context, req StrategyAccou
 }
 
 // mayLeaveExchange refuses to select another exchange while the strategy bots
-// have orders or coins on an account of their own on this one: they would go on
-// with the main keys there.
+// have orders or coins, when they have an account of their own on this one or on
+// the next: they would go on with those on another account.
 func (h *ExchangeHandler) mayLeaveExchange(ctx context.Context, next config.ExchangeProvider) error {
 	current := h.manager.GetCurrentProvider()
 	if next == current {
 		return nil
 	}
-	if _, own, err := h.manager.StrategyAccount(ctx, current); err != nil || !own {
+	_, own, err := h.manager.StrategyAccount(ctx, current)
+	if err == nil && !own {
+		_, own, err = h.manager.StrategyAccount(ctx, next)
+	}
+	if err != nil || !own {
 		return err
 	}
 	return h.mayMoveStrategy(ctx, StrategyAccountRequest{})
@@ -160,6 +164,10 @@ func (h *ExchangeHandler) StrategyAccount(w http.ResponseWriter, r *http.Request
 	}
 	if req.UseTestnet {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The strategy bots' own account has no testnet: these keys would trade real money"})
+		return
+	}
+	if req.CoinsMoved && req.CoinsSold { // sold ones are forgotten, moved ones must not be
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nothing changed: say either that the coins were moved or that they were sold, not both"})
 		return
 	}
 	h.moving.Lock()
