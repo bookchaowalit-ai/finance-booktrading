@@ -38,18 +38,24 @@ func placeBitkubWithClientID(ctx context.Context, c *bitkub.Client, symbol, side
 		return nil, err
 	}
 	report := bitkubReport(st, clientOrderID)
-	rememberOrderID(bitkubRef, symbol, clientOrderID, &Order{OrderID: report.OrderID})
+	rememberOrderID(bitkubRef(c), symbol, clientOrderID, &Order{OrderID: report.OrderID})
 	return report, nil
 }
 
-// bitkubRef marks the order IDs of Bitkub (see knownOrderID).
-const bitkubRef = "bitkub"
+// bitkubRef marks the order IDs of Bitkub (see knownOrderID). The test network
+// numbers its orders by itself: its ID must not find an order of the live one.
+func bitkubRef(c *bitkub.Client) string {
+	if c.Testnet {
+		return "bitkub-testnet"
+	}
+	return "bitkub"
+}
 
 // bitkubByID reads the order by Bitkub's own ID of it, when that is known: the
 // history goes back only so far. nil when these keys do not find it.
 func bitkubByID(ctx context.Context, c *bitkub.Client, symbol, clientOrderID string) *bitkub.OrderState {
 	known, ok := exchangeOrderIDs.Load(orderIDKey(symbol, clientOrderID))
-	if !ok || known.(knownOrderID).baseURL != bitkubRef {
+	if !ok || known.(knownOrderID).baseURL != bitkubRef(c) {
 		return nil
 	}
 	side := "buy" // what proves an account (see service.buyProof)
@@ -83,7 +89,7 @@ func lookupBitkubByClientID(ctx context.Context, c *bitkub.Client, symbol, clien
 		return nil, err
 	}
 	report := bitkubReport(st, clientOrderID)
-	rememberOrderID(bitkubRef, symbol, clientOrderID, &Order{OrderID: report.OrderID})
+	rememberOrderID(bitkubRef(c), symbol, clientOrderID, &Order{OrderID: report.OrderID})
 	return report, nil
 }
 

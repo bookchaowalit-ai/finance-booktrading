@@ -1003,3 +1003,28 @@ func TestAnExitCancelsABuyWithoutAnAnswer(t *testing.T) {
 		t.Fatalf("auto cancels=%v sells=%v", ex.cancels, ex.sells())
 	}
 }
+
+// The buy a stop cancelled can fill in part, and show late.
+func TestABuyCancelledByAStopIsNotForgottenOnOneMiss(t *testing.T) {
+	ex := newExitExchange()
+	ex.lookupErr = errors.New("down")
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.rule = 1, 100, "binance", stopAt(5)
+	book.pending = &gridPendingOrder{clientOrderID: "b", side: "BUY", unknown: true, quantity: 1, price: 95, provider: "binance", submittedAt: now.Add(-time.Hour)}
+	step := func() { svc.gridStep(context.Background(), testGrid, book, 80, ex) }
+	step()
+	ex.lookupErr, ex.status["b"] = nil, gridOrderReport{state: gridOrderNotFound}
+	step()
+	if book.pending == nil || len(ex.sells()) != 0 {
+		t.Fatal("forgotten on one miss")
+	}
+	ex.status["b"] = gridOrderReport{state: gridOrderDone, executedQty: 0.4}
+	step()
+	step()
+	if s := ex.sells(); len(s) != 1 || math.Abs(s[0].quantity-1.4) > 1e-9 {
+		t.Fatalf("sells = %+v", s)
+	}
+}
