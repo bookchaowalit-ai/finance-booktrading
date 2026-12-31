@@ -47,6 +47,9 @@ Production host setup (Caddy, TLS, firewall, backups): `PRODUCTION.md`.
    safe override. They cannot see whether you looked at the exchanges: do that first.
    A checkout from before this script has the old one, which checks nothing: run
    `git pull --ff-only origin main` before the first use.
+   Never start a new `backend` beside an old `strategy`, or the other way round:
+   a `strategy` from before the backend's stop-loss books the Go bot's buys as its
+   own, and both would sell them. The script updates the two together.
 3. **Safety mode stops new orders, not cancels.** `strategy` still reads the open
    orders of its symbols and cancels those older than 4 hours or too far from the
    price, also ones placed by hand, before or after a restart. An order you want to keep on those symbols
@@ -333,7 +336,8 @@ All commands here are for production (`-f docker-compose.prod.yml`).
    If `dirty` is `true`, a migration stopped halfway and the schema matches
    no known version: do not use (a); use (b).
    a. `dirty` is `false` and every migration above the previous release's
-      number has a `.down.sql`. Down files can delete data (`025` drops
+      number has a `.down.sql`. Down files can delete data (`026` drops
+      `bot_positions`, what a running bot holds; `025` drops
       `bot_unresolved_orders`, `023` drops `bot_traded_symbols`, `021` drops
       `paper_trades`). So first take a fresh backup (§Backup) and keep it;
       that backup is the copy of dropped tables. Real orders also need the

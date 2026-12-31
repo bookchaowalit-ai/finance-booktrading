@@ -130,7 +130,7 @@ func (c *Client) GetBalances() ([]Balance, error) {
 	req.Header.Set("X-BTK-TIMESTAMP", timestamp)
 	req.Header.Set("X-BTK-SIGN", signature)
 
-	logger.Info("Bitkub balance request", "url", c.BaseURL+path, "api_key_prefix", c.APIKey[:8], "timestamp", timestamp)
+	logger.Info("Bitkub balance request", "url", c.BaseURL+path, "timestamp", timestamp)
 
 	resp, err := c.client.Do(req)
 	if err != nil {

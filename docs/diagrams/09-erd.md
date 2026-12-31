@@ -155,6 +155,10 @@ erDiagram
         serial id PK
         varchar user_id
         varchar symbol
+        numeric stop_loss_percent
+        numeric take_profit_percent
+        boolean trailing_stop
+        numeric trailing_stop_percent
         boolean enabled
     }
     price_alerts {

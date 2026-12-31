@@ -56,6 +56,15 @@ type UnresolvedOrderStore interface {
 	ListUnresolvedOrders(ctx context.Context) ([]model.UnresolvedOrder, error)
 }
 
+// PositionStore persists what a running bot holds, so that it survives a backend
+// restart. A bot status repository may implement it.
+type PositionStore interface {
+	// SavePosition inserts or updates by mode and symbol.
+	SavePosition(ctx context.Context, mode, symbol string, state []byte) error
+	DeletePosition(ctx context.Context, mode, symbol string) error
+	ListPositions(ctx context.Context) ([]model.StoredPosition, error)
+}
+
 // MarketDataRepository defines the interface for market data caching
 type MarketDataRepository interface {
 	GetLatest(ctx context.Context, symbol model.TradeSymbol) (*model.MarketData, error)

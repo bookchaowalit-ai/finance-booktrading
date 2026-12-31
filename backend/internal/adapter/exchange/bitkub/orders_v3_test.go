@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,10 +28,12 @@ const testSecret = "dummy-secret"
 type fakeBitkub struct {
 	mu        sync.Mutex
 	t         *testing.T
-	placeCode int    // HTTP status for place-*; 0 means 200
-	placeBody string // raw body for place-*; "" means success
-	open      string // JSON array for my-open-orders
-	history   string // JSON array for my-order-history
+	placeCode int      // HTTP status for place-*; 0 means 200
+	placeBody string   // raw body for place-*; "" means success
+	open      string   // JSON array for my-open-orders
+	history   string   // JSON array for my-order-history
+	cursors   []string // keyset pages: cursor and rows
+	older     []string
 	info      map[string]string
 	placed    []map[string]any
 	paths     []string
@@ -68,6 +72,19 @@ func (f *fakeBitkub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v3/market/my-open-orders":
 		w.Write([]byte(`{"error":0,"result":` + orDefault(f.open) + `}`))
 	case "/api/v3/market/my-order-history":
+		if cursor := r.URL.Query().Get("cursor"); cursor != "" {
+			n := slices.Index(f.cursors, cursor)
+			if n < 0 {
+				w.Write([]byte(`{"error":10}`))
+				return
+			}
+			next := ""
+			if n+1 < len(f.cursors) {
+				next = f.cursors[n+1]
+			}
+			fmt.Fprintf(w, `{"error":0,"result":%s,"pagination":{"cursor":%q,"has_next":%v}}`, f.older[n], next, next != "")
+			return
+		}
 		w.Write([]byte(`{"error":0,"result":` + orDefault(f.history) + `}`))
 	case "/api/v3/market/order-info":
 		q := r.URL.Query()
@@ -263,6 +280,19 @@ func TestFindOrderByClientID(t *testing.T) {
 		_, err := c.FindOrderByClientID(context.Background(), "btc_thb", "grid-d-6", since)
 		if !errors.Is(err, ErrAmbiguous) {
 			t.Fatalf("err = %v, want ErrAmbiguous", err)
+		}
+	})
+
+	t.Run("an order behind a full page is found", func(t *testing.T) {
+		f, c := newFake(t)
+		row := `{"order_id":"5","side":"buy","client_id":"other","ts":` + ms(time.Second) + `}`
+		f.history = "[" + strings.Repeat(row+",", historyPageSize-1) + row + "]"
+		f.cursors = []string{"e30=", "abc="}
+		f.older = []string{f.history, `[{"order_id":"77","side":"buy","client_id":"grid-d-6","ts":` + ms(time.Second) + `}]`}
+		f.info = map[string]string{"77/buy": `{"id":"77","status":"filled","side":"buy","amount":100,"rate":10,"filled":100,"total":100,"history":[]}`}
+		st, err := c.FindOrderByClientID(context.Background(), "btc_thb", "grid-d-6", since)
+		if err != nil || st.ID != "77" {
+			t.Fatalf("st=%+v err=%v", st, err)
 		}
 	})
 
