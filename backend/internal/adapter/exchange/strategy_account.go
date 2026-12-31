@@ -27,6 +27,9 @@ const strategyRow = "strategy:"
 // Tags only, no keys. It starts with strategyRow, so it is never taken for main keys.
 const proofRow = strategyRow + "proof:"
 
+// selectedRow keeps the exchange the user selected, once there are strategy keys.
+const selectedRow = strategyRow + "selected"
+
 // proofRetry is how long an account that could not be told from the main one
 // is left before the balances are compared again.
 const proofRetry = 10 * time.Minute
@@ -60,15 +63,18 @@ func newStrategyAccount(dbRepo *database.APIKeyRepository) *strategyAccount {
 	}
 }
 
-// load takes the strategy bots' keys from the stored ones.
-func (s *strategyAccount) load(keys []database.ExchangeAPIKey) {
+// load takes the strategy bots' keys from the stored ones, and returns the
+// exchange that was selected with them ("" when there is none).
+func (s *strategyAccount) load(keys []database.ExchangeAPIKey) (selected config.ExchangeProvider) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.loaded {
-		return
+		return ""
 	}
 	for _, key := range keys {
-		if provider, ok := strings.CutPrefix(key.Provider, proofRow); ok {
+		if key.Provider == selectedRow {
+			selected = config.ExchangeProvider(key.APIKey)
+		} else if provider, ok := strings.CutPrefix(key.Provider, proofRow); ok {
 			strategy, mains, _ := strings.Cut(key.APIKey, ":")
 			for _, main := range strings.Split(mains, ",") {
 				if strategy != "" && main != "" {
@@ -80,14 +86,36 @@ func (s *strategyAccount) load(keys []database.ExchangeAPIKey) {
 		}
 	}
 	s.loaded = true
+	if !s.hasKeys() {
+		return ""
+	}
+	return selected
+}
+
+// hasKeys reports whether the strategy bots have keys of their own anywhere.
+func (s *strategyAccount) hasKeys() bool {
+	s.keys.mu.RLock()
+	defer s.keys.mu.RUnlock()
+	return len(s.keys.apiKeys) > 0
+}
+
+func (s *strategyAccount) storeSelected(ctx context.Context, provider config.ExchangeProvider) error {
+	if s.keys.dbRepo == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, keysTimeout)
+	defer cancel()
+	if err := s.keys.dbRepo.SaveAPIKey(ctx, selectedRow, string(provider), "-", false); err != nil {
+		return fmt.Errorf("nothing changed: the selected exchange cannot be stored: %w", err)
+	}
+	return nil
 }
 
 // strategyReady reads the stored keys when that failed at the start. Until it works
 // nobody knows whether the strategy bots have an account of their own, and
 // they must not fall back to the main one.
 //
-// The stored main keys were not read either, and those of the environment may be
-// of the strategy bots' account: both are put in place together.
+// The main keys were not read either: all are put in place together.
 func (m *ExchangeManager) strategyReady(ctx context.Context) error {
 	s := m.strategy
 	s.mu.Lock()
@@ -104,8 +132,7 @@ func (m *ExchangeManager) strategyReady(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the strategy bots' keys cannot be read: %w", err)
 	}
-	m.useStored(keys)
-	s.load(keys)
+	m.takeStored(keys)
 	return nil
 }
 
@@ -237,8 +264,8 @@ func (s *strategyAccount) provenFor(provider config.ExchangeProvider, strategy s
 }
 
 // separate is nil when a and b, both on Binance TH, are different accounts. The
-// balances have to show it; one deposit address for both proves the opposite,
-// also when a late answer made the balances differ.
+// balances and the BTC deposit addresses both have to show it: a late answer can
+// make the balances of one account differ.
 func separate(ctx context.Context, a, b *ExchangeManager) error {
 	if err := differentAccounts(ctx, a.GetBalances, b.GetBalances); err != nil {
 		return err
@@ -248,10 +275,17 @@ func separate(ctx context.Context, a, b *ExchangeManager) error {
 		return nil
 	}
 	first, err := one.DepositAddress(ctx, "BTC")
-	if err != nil || first == "" {
-		return nil // a sub-account may have none: the balances decide
+	if err != nil {
+		return fmt.Errorf("%w. The BTC deposit address cannot be read: %w", errAccountsUnsure, err)
 	}
-	if second, err := two.DepositAddress(ctx, "BTC"); err == nil && second == first {
+	second, err := two.DepositAddress(ctx, "BTC")
+	if err != nil {
+		return fmt.Errorf("%w. The BTC deposit address cannot be read: %w", errAccountsUnsure, err)
+	}
+	if first == "" && second == "" {
+		return fmt.Errorf("%w. Neither account has a BTC deposit address: open the BTC deposit page of one at the exchange", errAccountsUnsure)
+	}
+	if first == second {
 		return errSameAccount
 	}
 	return nil
@@ -337,6 +371,9 @@ func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider
 		return err
 	}
 	if err := ready(ctx); err != nil {
+		return err
+	}
+	if err := m.strategy.storeSelected(ctx, m.GetCurrentProvider()); err != nil {
 		return err
 	}
 	if err := m.strategy.keys.ConfigureExchange(provider, apiKey, apiSecret, false); err != nil {

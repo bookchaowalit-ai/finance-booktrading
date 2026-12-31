@@ -30,7 +30,8 @@ type ExchangeManager struct {
 	binanceTHAdapter *BinanceTHAdapter
 	bitkubClient     *bitkub.Client
 	apiKeys          map[string]*config.ExchangeAPIKey
-	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
+	unread           map[string]*config.ExchangeAPIKey // keys of the environment, not in use while the stored ones are not read
+	fromEnv          map[string]bool                   // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
 	live             *ExchangeManager // what this is a Snapshot of, nil otherwise
 	selectedOnly     bool             // see SelectedOnly
@@ -79,24 +80,72 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 		strategy:        newStrategyAccount(dbRepo),
 	}
 
-	// Initialize adapters from env config keys first
 	for provider, key := range cfg.APIKeys {
 		if key.Enabled && key.APIKey != "" {
 			manager.fromEnv[provider] = true
+		}
+	}
+
+	// The stored keys go before those of the environment. While they cannot be
+	// read neither is used: the ones of the environment may be old, and of the
+	// account the strategy bots have now.
+	var dbKeys []database.ExchangeAPIKey
+	if dbRepo != nil {
+		var err error
+		if dbKeys, err = dbRepo.GetAllAPIKeys(context.Background()); err != nil {
+			logger.Error("The stored API keys cannot be read; no exchange keys are used until they can", "error", err)
+			manager.unread, manager.apiKeys = cfg.APIKeys, map[string]*config.ExchangeAPIKey{}
+			go manager.readKeysLater()
+			return manager
+		}
+	}
+	for provider, key := range cfg.APIKeys {
+		if manager.fromEnv[provider] {
 			manager.setClientLocked(provider, key)
 		}
 	}
+	manager.takeStored(dbKeys)
+	return manager
+}
 
-	// Load API keys from database and override config. When that fails now, the
-	// strategy bots' first request tries again (see ready).
-	if dbRepo != nil {
-		if dbKeys, err := dbRepo.GetAllAPIKeys(context.Background()); err == nil {
-			manager.useStored(dbKeys)
-			manager.strategy.load(dbKeys)
+// keysRetry is how long to wait before the stored keys are read again.
+const keysRetry = 5 * time.Second
+
+// readKeysLater tries until the stored keys are read.
+func (m *ExchangeManager) readKeysLater() {
+	for {
+		time.Sleep(keysRetry)
+		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+		err := m.strategyReady(ctx)
+		cancel()
+		if err == nil {
+			logger.Info("The stored API keys are read now")
+			return
 		}
 	}
+}
 
-	return manager
+// takeStored puts the stored keys in place, and those of the environment that
+// waited for them.
+func (m *ExchangeManager) takeStored(keys []database.ExchangeAPIKey) {
+	stored := map[string]bool{}
+	for _, key := range keys {
+		stored[key.Provider] = true
+	}
+	for provider, key := range m.unread {
+		if m.fromEnv[provider] && !stored[provider] {
+			m.use(provider, key)
+		}
+	}
+	m.unread = nil
+	m.useStored(keys)
+	if selected := m.strategy.load(keys); selected != "" {
+		m.sending.Lock()
+		defer m.sending.Unlock()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.currentProvider = selected
+	}
 }
 
 // useStored puts the stored main keys in place of those of the environment.
@@ -226,6 +275,21 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 
 	m.currentProvider = provider
 	return nil
+}
+
+// SelectProvider is SetCurrentProvider for the user's choice. It outlives a restart
+// once the strategy bots have keys of their own: on the exchange of the
+// environment they would sell other coins for those they hold.
+func (m *ExchangeManager) SelectProvider(ctx context.Context, provider config.ExchangeProvider) error {
+	if !m.HasKeys(provider) {
+		return fmt.Errorf("no API credentials configured for provider: %s", provider)
+	}
+	if m.strategy != nil && m.strategy.hasKeys() {
+		if err := m.strategy.storeSelected(ctx, provider); err != nil {
+			return err
+		}
+	}
+	return m.SetCurrentProvider(provider)
 }
 
 // ConfigureExchange configures API keys for an exchange provider
@@ -361,7 +425,7 @@ func (m *ExchangeManager) GetStoredAPIKeyInfos(ctx context.Context) ([]StoredAPI
 	}
 	result := make([]StoredAPIKeyInfo, 0, len(keys))
 	for _, k := range keys {
-		if strings.HasPrefix(k.Provider, proofRow) {
+		if strings.HasPrefix(k.Provider, proofRow) || k.Provider == selectedRow {
 			continue // no keys
 		}
 		provider, own := strings.CutPrefix(k.Provider, strategyRow)

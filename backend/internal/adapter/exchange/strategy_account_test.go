@@ -3,6 +3,7 @@ package exchange
 import (
 	"context"
 	"errors"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"net/http"
 	"slices"
 	"testing"
@@ -94,7 +95,7 @@ func TestOneDepositAddressIsOneAccount(t *testing.T) {
 			switch {
 			case r.URL.Path == "/api/v1/accountV2":
 				_, _ = w.Write([]byte(`{"balances":[{"asset":"THB","free":"` + thb + `","locked":"0"}]}`))
-			case address == "":
+			case address == "?":
 				w.WriteHeader(http.StatusBadRequest)
 			default:
 				_, _ = w.Write([]byte(`{"address":"` + address + `","coin":"BTC"}`))
@@ -107,7 +108,9 @@ func TestOneDepositAddressIsOneAccount(t *testing.T) {
 	}{
 		"late balances of one account": {on("100", "addr1"), on("70", "addr1"), errSameAccount},
 		"two accounts":                 {on("100", "addr1"), on("70", "addr2"), nil},
-		"no address to read":           {on("100", "addr1"), on("70", ""), nil},
+		"one without an address":       {on("100", "addr1"), on("70", ""), nil},
+		"neither has an address":       {on("100", ""), on("70", ""), errAccountsUnsure},
+		"no address to read":           {on("100", "addr1"), on("70", "?"), errAccountsUnsure},
 	} {
 		if err := separate(context.Background(), c.one, c.two); !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
@@ -174,6 +177,45 @@ func TestStoredMainKeysReplaceThoseOfTheEnvironment(t *testing.T) {
 	m.useStored([]database.ExchangeAPIKey{{Provider: string(th), APIKey: "stored"}, {Provider: strategyRow + string(th), APIKey: "strategy-key"}})
 	if got := m.savedKey(th).APIKey; got != "stored" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// The keys of the environment may be old, and of the strategy bots' account.
+func TestNoKeysAreUsedBeforeTheStoredOnesAreRead(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(), "host=127.0.0.1 port=1 connect_timeout=1 sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	env := map[string]*config.ExchangeAPIKey{
+		string(th): {APIKey: "env-key", APISecret: "dummy", Enabled: true},
+		"bitkub":   {APIKey: "env-bitkub", APISecret: "dummy", Enabled: true},
+	}
+	m := NewExchangeManager(&config.ExchangeConfig{Provider: config.ExchangeBitkub, APIKeys: env}, database.NewAPIKeyRepository(pool))
+	if m.HasKeys(th) || m.HasKeys(config.ExchangeBitkub) || m.binanceTH() != nil {
+		t.Fatal("keys of the environment are used")
+	}
+	if _, _, err := m.StrategyAccount(context.Background(), th); err == nil {
+		t.Fatal("the strategy bots go on without knowing their account")
+	}
+	m.takeStored([]database.ExchangeAPIKey{
+		{Provider: string(th), APIKey: "stored"}, {Provider: strategyRow + string(th), APIKey: "strategy-key"}, {Provider: selectedRow, APIKey: string(th)},
+	})
+	if m.savedKey(th).APIKey != "stored" || m.savedKey(config.ExchangeBitkub).APIKey != "env-bitkub" {
+		t.Fatal("the keys are not in place")
+	}
+	if m.GetCurrentProvider() != th {
+		t.Fatal("the strategy bots' coins are on the exchange that was selected")
+	}
+}
+
+// Without strategy keys the environment says which exchange is used, as before.
+func TestTheSelectedExchangeIsKeptOnlyWithStrategyKeys(t *testing.T) {
+	m := managerWith("main-key")
+	m.strategy.loaded = false
+	m.takeStored([]database.ExchangeAPIKey{{Provider: selectedRow, APIKey: "bitkub"}})
+	if m.GetCurrentProvider() != th || m.strategy.hasKeys() {
+		t.Fatal("changed by an old selection")
 	}
 }
 
@@ -246,7 +288,7 @@ func TestSeparateAccountsIsAboutTheseKeys(t *testing.T) {
 	serve := func(manager *ExchangeManager, balance string) {
 		manager.binanceTHAdapter = newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
 			calls++
-			_, _ = w.Write([]byte(`{"balances":[{"asset":"THB","free":"` + balance + `","locked":"0"}]}`))
+			_, _ = w.Write([]byte(`{"balances":[{"asset":"THB","free":"` + balance + `","locked":"0"}],"address":"of-` + balance + `"}`))
 		})
 	}
 	serve(m, "100")

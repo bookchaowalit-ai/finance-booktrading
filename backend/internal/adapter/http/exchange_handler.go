@@ -313,7 +313,7 @@ func (h *ExchangeHandler) SetExchange(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := h.manager.SetCurrentProvider(provider); err != nil {
+	if err := h.manager.SelectProvider(r.Context(), provider); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{
