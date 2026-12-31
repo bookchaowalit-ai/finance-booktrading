@@ -107,7 +107,8 @@ Authorization: Bearer <token>
 ```
 
 The bot status lists such orders in `unsure_orders`. `filled: true` books the whole
-order, `false` none of it: after a sale the bot may sell those coins again. **Response:** `200 OK`, or `409`
+order, `false` says that none of it filled and that it is not open on the exchange any
+more (cancel it there first): after a sale the bot may sell those coins again. **Response:** `200 OK`, or `409`
 when the bot does not wait for an answer about that order,
 also because the exchange keys changed since.
 

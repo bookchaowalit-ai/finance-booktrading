@@ -30,7 +30,7 @@ export default function UnsureOrders({ orders, onAnswered }: { orders: UnsureOrd
     const next = order.side === 'BUY'
       ? (filled ? 'บอทจะดูแลเหรียญนี้ต่อ' : 'บอทจะไม่นับเหรียญจำนวนนี้')
       : (filled ? 'บอทจะเลิกดูแลเหรียญจำนวนนี้' : 'บอทจะดูแลต่อ และอาจส่งขายใหม่ทันที');
-    if (!window.confirm(filled ? `ยืนยันว่า${verb} ${what} ครบแล้ว? ${next}` : `ยืนยันว่ายังไม่ได้${verb} ${what} เลย? ${next}`)) return;
+    if (!window.confirm(filled ? `ยืนยันว่า${verb} ${what} ครบแล้ว? ${next}` : `ยืนยันว่ายังไม่ได้${verb} ${what} เลย และไม่มีคำสั่งนี้ค้างอยู่ในตลาด? ${next}`)) return;
     setSending(order.client_order_id);
     try {
       const response = await fetch(`${API_BASE_URL}/api/bot/order-answer`, {
@@ -53,7 +53,7 @@ export default function UnsureOrders({ orders, onAnswered }: { orders: UnsureOrd
     <div role="alert" className="px-4 py-3 shrink-0 space-y-2 border-b border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950 text-sm text-red-900 dark:text-red-100">
       <p>
         <strong>บอทไม่รู้ว่าคำสั่งนี้สำเร็จหรือไม่ เหรียญคู่นี้ยังไม่มีตัวตัดขาดทุน</strong>{' '}
-        เปิดแอปของตลาดเพื่อเช็กก่อน แล้วเลือกคำตอบ ถ้าสำเร็จแค่บางส่วน ให้หยุดบอทและดูแลเหรียญที่เหลือเอง
+        เปิดแอปของตลาดเพื่อเช็กก่อน ถ้าคำสั่งยังค้างอยู่ ให้ยกเลิกในแอปก่อน แล้วค่อยเลือกคำตอบ ถ้าสำเร็จแค่บางส่วน ให้หยุดบอทและดูแลเหรียญที่เหลือเอง
       </p>
       {orders.map((order) => (
         <div key={order.client_order_id} className="flex flex-wrap items-center gap-2">
@@ -61,7 +61,7 @@ export default function UnsureOrders({ orders, onAnswered }: { orders: UnsureOrd
             {order.side === 'BUY' ? 'ซื้อ' : 'ขาย'} {order.symbol} {order.quantity} · {order.exchange || 'ไม่ทราบตลาด'} · {new Date(order.submitted_at).toLocaleString('th-TH')}
           </span>
           <Button size="sm" variant="secondary" disabled={sending !== null} onClick={() => answer(order, true)}>{order.side === 'BUY' ? 'ซื้อครบแล้ว' : 'ขายครบแล้ว'}</Button>
-          <Button size="sm" variant="secondary" disabled={sending !== null} onClick={() => answer(order, false)}>{order.side === 'BUY' ? 'ยังไม่ได้ซื้อ' : 'ยังไม่ได้ขาย'}</Button>
+          <Button size="sm" variant="secondary" disabled={sending !== null} onClick={() => answer(order, false)}>{order.side === 'BUY' ? 'ไม่ได้ซื้อ และไม่มีคำสั่งค้าง' : 'ไม่ได้ขาย และไม่มีคำสั่งค้าง'}</Button>
         </div>
       ))}
     </div>

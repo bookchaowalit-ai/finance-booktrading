@@ -124,7 +124,7 @@ func (e *liveGridExchange) sellable(ctx context.Context, provider string, quanti
 
 // exitSize returns the quantity to sell of a position of which fees never
 // reached the account, and the size below which a rest cannot be sold. When
-// the exchange cannot tell, all of it is tried: a refused order is retried, an
+// the exchange cannot tell, a guess is tried: a refused order is retried, an
 // exit that was never sent protects nothing. missing is how much of the
 // position is not on the account any more: sold or moved by someone else.
 func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, position, fees float64, market bool) (quantity, dust, missing float64) {
@@ -136,7 +136,10 @@ func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, pos
 	}
 	qty, smallest, owned, err := sizer.sellable(ctx, provider, position, market)
 	if err != nil {
-		logger.Warn("Exit size not known, trying the whole position", "symbol", symbol, "error", err)
+		logger.Warn("Exit size not known, trying a guess", "symbol", symbol, "size", qty, "error", err)
+		if qty > 0 {
+			return qty, dust, 0
+		}
 		return math.Floor(quantity*1e8+1e-4) / 1e8, dust, 0 // no more decimals than any coin has
 	}
 	if owned >= 0 {

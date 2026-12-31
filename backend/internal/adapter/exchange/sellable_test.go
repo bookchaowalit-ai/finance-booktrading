@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"net/http"
+	"strings"
 	"testing"
 
 	"trading-bot-system/backend/internal/config"
@@ -121,5 +122,34 @@ func TestSellableQuantityOnBinanceTH(t *testing.T) {
 	}
 	if _, _, _, err = m.SellableQuantity(ctx, config.ExchangeBinanceTH, "ETHTHB", 1, true); err == nil {
 		t.Fatal("a symbol without a lot size must be an error")
+	}
+}
+
+// Without lot rules a stop still gets to a size the exchange takes.
+func TestSellableQuantityWithoutExchangeInfo(t *testing.T) {
+	down := true
+	a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		if down || !strings.HasSuffix(r.URL.Path, "/exchangeInfo") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Write([]byte(`{"symbols":[{"symbol":"NOINFOTHB","baseAsset":"NOINFO","filters":[{"filterType":"LOT_SIZE","stepSize":"0.001","minQty":"0.001","maxQty":"100"}]}]}`))
+	})
+	m := &ExchangeManager{binanceTHAdapter: a}
+	size := func() (float64, error) {
+		qty, _, _, err := m.SellableQuantity(context.Background(), config.ExchangeBinanceTH, "NOINFOTHB", 0.9995, true)
+		return qty, err
+	}
+	// Never read: fewer decimals each time, and all over again when none is left.
+	for i, want := range []float64{0.9995, 0.9995, 0.9995, 0.9995, 0.999, 0.99, 0.9, 0.9995, 0.9995} {
+		if qty, err := size(); err == nil || qty != want {
+			t.Fatalf("%d: qty=%v err=%v, want %v", i, qty, err, want)
+		}
+	}
+	// Read once: the rules stay known.
+	for _, down = range []bool{false, true} {
+		if qty, err := size(); err != nil || qty != 0.999 {
+			t.Fatalf("down=%v: qty=%v err=%v", down, qty, err)
+		}
 	}
 }

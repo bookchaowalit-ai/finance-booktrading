@@ -20,12 +20,13 @@ describe('UnsureOrders', () => {
     expect(container.innerHTML).toBe('');
   });
 
-  it.each([['ขายครบแล้ว', 'SELL', true], ['ยังไม่ได้ขาย', 'SELL', false], ['ซื้อครบแล้ว', 'BUY', true], ['ยังไม่ได้ซื้อ', 'BUY', false]])('sends "%s" after a confirmation', async (name, side, filled) => {
+  it.each([['ขายครบแล้ว', 'SELL', true], ['ไม่ได้ขาย และไม่มีคำสั่งค้าง', 'SELL', false], ['ซื้อครบแล้ว', 'BUY', true], ['ไม่ได้ซื้อ และไม่มีคำสั่งค้าง', 'BUY', false]])('sends "%s" after a confirmation', async (name, side, filled) => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     const onAnswered = vi.fn();
     render(<UnsureOrders orders={[{ ...sale, side }]} onAnswered={onAnswered} />);
     fireEvent.click(screen.getByRole('button', { name }));
     expect(confirm).toHaveBeenCalledTimes(1);
+    if (!filled) expect(confirm.mock.calls[0][0]).toContain('ไม่มีคำสั่งนี้ค้างอยู่');
     expect(global.fetch).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name }));

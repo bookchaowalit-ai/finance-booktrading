@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/logger"
@@ -35,6 +37,8 @@ type sellRules struct {
 // locked in another order, an order has a maximum size, and quantities have to
 // be a multiple of the lot step. When the free balance cannot be read, all of
 // quantity counts as free.
+//
+// With an error, sellable is a guess to try (see guessSize).
 func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.ExchangeProvider, symbol string, quantity float64, market bool) (sellable, smallest, owned float64, err error) {
 	m.mu.RLock()
 	executor := m.binanceExecutor
@@ -51,7 +55,7 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 			return 0, 0, -1, fmt.Errorf("Binance order executor not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, executor.httpClient, executor.baseURL+executor.apiRoot()+"/exchangeInfo", symbol, market); err != nil {
-			return 0, 0, -1, err
+			return guessSize(symbol, quantity), 0, -1, err
 		}
 		balances, err = m.getBinanceBalances(ctx)
 	case config.ExchangeBinanceTH:
@@ -59,7 +63,7 @@ func (m *ExchangeManager) SellableQuantity(ctx context.Context, provider config.
 			return 0, 0, -1, fmt.Errorf("Binance TH adapter not initialized")
 		}
 		if rules, err = fetchSellRules(ctx, thAdapter.httpClient, thAdapter.baseURL+"/api/v1/exchangeInfo", symbol, market); err != nil {
-			return 0, 0, -1, err
+			return guessSize(symbol, quantity), 0, -1, err
 		}
 		balances, err = thAdapter.GetBalances(ctx)
 	case config.ExchangeBitkub:
@@ -132,10 +136,45 @@ func commonStep(a, b float64) float64 {
 	return float64(x/g*y) / 1e8
 }
 
-// fetchSellRules reads a symbol's coin and the lot filters a sell has to pass
+// knownRules are the last rules read, by endpoint, symbol and order type. They
+// hardly ever change, and a stop must not wait for exchangeInfo to answer.
+var knownRules sync.Map
+
+// ruleMisses counts, by symbol, how often no rules at all were known.
+var ruleMisses sync.Map
+
+// guessSize rounds quantity down to fewer decimals on every call: the exchange
+// refuses a size that is no multiple of the lot step, and the caller tries again.
+func guessSize(symbol string, quantity float64) float64 {
+	n, _ := ruleMisses.LoadOrStore(symbol, new(atomic.Int64))
+	decimals := []int{8, 6, 5, 4, 3, 2, 1, 0}
+	at := int(n.(*atomic.Int64).Add(1)-1) % len(decimals)
+	if size := floorToStep(quantity, math.Pow10(-decimals[at])); size > 0 {
+		return size
+	}
+	n.(*atomic.Int64).Store(1) // too coarse: from the start again
+	return floorToStep(quantity, 1e-8)
+}
+
+// fetchSellRules is readSellRules, or what it last returned when it fails now.
+func fetchSellRules(ctx context.Context, client *http.Client, endpoint, symbol string, market bool) (sellRules, error) {
+	key := fmt.Sprintf("%s %s %v", endpoint, symbol, market)
+	rules, err := readSellRules(ctx, client, endpoint, symbol, market)
+	if err == nil {
+		knownRules.Store(key, rules)
+		return rules, nil
+	}
+	if known, ok := knownRules.Load(key); ok {
+		logger.Warn("Lot rules not read, using the last known ones", "symbol", symbol, "error", withoutURL(err))
+		return known.(sellRules), nil
+	}
+	return sellRules{}, err
+}
+
+// readSellRules reads a symbol's coin and the lot filters a sell has to pass
 // from a Binance-style exchangeInfo endpoint (public, no key).
 // MARKET_LOT_SIZE applies to market orders only.
-func fetchSellRules(ctx context.Context, client *http.Client, endpoint, symbol string, market bool) (sellRules, error) {
+func readSellRules(ctx context.Context, client *http.Client, endpoint, symbol string, market bool) (sellRules, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?symbol="+url.QueryEscape(symbol), nil)
 	if err != nil {
 		return sellRules{}, err
