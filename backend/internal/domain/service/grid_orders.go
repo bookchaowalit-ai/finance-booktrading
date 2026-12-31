@@ -129,8 +129,12 @@ type gridPendingOrder struct {
 	peak       float64
 }
 
-// note keeps what a report says about the fill so far.
+// note keeps what a report says about the fill so far. A fill never shrinks: a
+// report with less than was seen before is an old one.
 func (o *gridPendingOrder) note(report gridOrderReport) {
+	if report.executedQty < o.executedQty {
+		return
+	}
 	if report.executedQty > 0 {
 		o.executedQty, o.baseFee = report.executedQty, report.baseFee
 	}

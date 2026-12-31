@@ -26,6 +26,8 @@ describe('UnsureOrders', () => {
     render(<UnsureOrders orders={[{ ...sale, side }]} onAnswered={onAnswered} />);
     fireEvent.click(screen.getByRole('button', { name }));
     expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toContain('s-1');
+    expect(screen.getByRole('alert').textContent).toContain('s-1');
     if (!filled) expect(confirm.mock.calls[0][0]).toContain('ไม่มีคำสั่งนี้ค้างอยู่');
     expect(global.fetch).not.toHaveBeenCalled();
 

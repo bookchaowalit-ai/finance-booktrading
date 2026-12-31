@@ -899,7 +899,12 @@ func TestALastAnswerDoesNotLoseAFill(t *testing.T) {
 		ex := newExitExchange()
 		ex.status["o"] = gridOrderReport{state: gridOrderDone}
 		svc, _ := newSignalTestService(model.BotModeGrid)
-		order := &gridPendingOrder{clientOrderID: "o", side: side, quantity: 1, executedQty: 0.4, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+		order := &gridPendingOrder{clientOrderID: "o", side: side, quantity: 1, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+		order.note(gridOrderReport{state: gridOrderOpen, executedQty: 0.4, avgPrice: 90})
+		order.note(gridOrderReport{state: gridOrderOpen, executedQty: 0.2, avgPrice: 80}) // an old answer
+		if order.executedQty != 0.4 || order.fillPrice() != 90 {
+			t.Fatalf("order=%+v", order)
+		}
 		report, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil)
 		if err != nil || report.executedQty != 0.4 || (report.baseFee > 0) != (side == "BUY") {
 			t.Fatalf("%s: report=%+v err=%v", side, report, err)

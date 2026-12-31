@@ -25,7 +25,7 @@ export default function UnsureOrders({ orders, onAnswered }: { orders: UnsureOrd
   const [sending, setSending] = useState<string | null>(null);
 
   const answer = async (order: UnsureOrder, filled: boolean) => {
-    const what = `${order.symbol} จำนวน ${order.quantity}`;
+    const what = `${order.symbol} จำนวน ${order.quantity} (รหัส ${order.client_order_id})`;
     const verb = order.side === 'BUY' ? 'ซื้อ' : 'ขาย';
     const next = order.side === 'BUY'
       ? (filled ? 'บอทจะดูแลเหรียญนี้ต่อ' : 'บอทจะไม่นับเหรียญจำนวนนี้')
@@ -58,7 +58,7 @@ export default function UnsureOrders({ orders, onAnswered }: { orders: UnsureOrd
       {orders.map((order) => (
         <div key={order.client_order_id} className="flex flex-wrap items-center gap-2">
           <span className="min-w-0 break-words">
-            {order.side === 'BUY' ? 'ซื้อ' : 'ขาย'} {order.symbol} {order.quantity} · {order.exchange || 'ไม่ทราบตลาด'} · {new Date(order.submitted_at).toLocaleString('th-TH')}
+            {order.side === 'BUY' ? 'ซื้อ' : 'ขาย'} {order.symbol} {order.quantity} · {order.exchange || 'ไม่ทราบตลาด'} · {new Date(order.submitted_at).toLocaleString('th-TH')} · รหัส <span className="font-mono break-all">{order.client_order_id}</span>
           </span>
           <Button size="sm" variant="secondary" disabled={sending !== null} onClick={() => answer(order, true)}>{order.side === 'BUY' ? 'ซื้อครบแล้ว' : 'ขายครบแล้ว'}</Button>
           <Button size="sm" variant="secondary" disabled={sending !== null} onClick={() => answer(order, false)}>{order.side === 'BUY' ? 'ไม่ได้ซื้อ และไม่มีคำสั่งค้าง' : 'ไม่ได้ขาย และไม่มีคำสั่งค้าง'}</Button>

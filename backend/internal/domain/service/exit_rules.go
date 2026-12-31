@@ -237,7 +237,8 @@ func (s *BotServiceImpl) lookupOrder(ctx context.Context, ex gridExchange, symbo
 	if err == nil && report.state == gridOrderNotFound && order.seen() && !noExitRules(order.provider) {
 		return report, errNotFoundNow
 	}
-	if err == nil && report.state == gridOrderDone && report.executedQty < order.executedQty {
+	if err == nil && report.executedQty < order.executedQty &&
+		(report.state == gridOrderDone || report.state == gridOrderFilled && report.executedQty > 0) {
 		// The last answer can leave out a fill that an earlier one had.
 		report.executedQty, report.avgPrice, report.baseFee = order.executedQty, 0, order.baseFee
 		if order.side == "BUY" {
