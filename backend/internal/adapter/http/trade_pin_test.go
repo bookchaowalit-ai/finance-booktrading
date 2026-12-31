@@ -175,3 +175,18 @@ func TestPlaceOrderRefusesMalformedSymbol(t *testing.T) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
 }
+
+// An order sized by the balance of another account or exchange is not sent.
+func TestPlaceOrderKeepsToTheAccountOfTheBalance(t *testing.T) {
+	h := pinTestHandler()
+	now := h.account(h.manager.GetCurrentProvider())
+	for account, sent := range map[string]bool{now: true, "": true, "bitkub:ab12cd": false, now + "x": false} {
+		recorded := false
+		h.SetTradedSymbolRecorder(func(context.Context, string, string) error { recorded = true; return nil })
+		rec := httptest.NewRecorder()
+		h.PlaceOrder(rec, httptest.NewRequest(http.MethodPost, "/api/trade/order", strings.NewReader(`{"symbol":"BTCUSDT","side":"SELL","quantity":1,"price":100,"account":"`+account+`"}`)))
+		if recorded != sent || !sent && rec.Code != http.StatusConflict {
+			t.Errorf("%q: got on=%v code=%d, want on=%v", account, recorded, rec.Code, sent)
+		}
+	}
+}

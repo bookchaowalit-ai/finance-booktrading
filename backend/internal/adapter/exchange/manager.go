@@ -2,7 +2,12 @@ package exchange
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
+	"maps"
+	"strings"
 	"sync"
 	"time"
 	"trading-bot-system/backend/internal/adapter/database"
@@ -27,6 +32,12 @@ type ExchangeManager struct {
 	apiKeys          map[string]*config.ExchangeAPIKey
 	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
+	live             *ExchangeManager // what this is a Snapshot of, nil otherwise
+	selectedOnly     bool             // see SelectedOnly
+	// sending is held (read) from the last check of keys and exchange until the
+	// order is out; a change of either takes it before mu. After the change no
+	// order goes out with what was before.
+	sending sync.RWMutex
 }
 
 // Balance represents exchange balance
@@ -112,6 +123,89 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 	return manager
 }
 
+// accountTag tells one API key and network from another without holding the key.
+// The bots' client order IDs carry it.
+func accountTag(apiKey string, testnet bool) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%t", apiKey, testnet)))
+	return hex.EncodeToString(sum[:3])
+}
+
+// savedKey is the key, secret and network saved for provider now.
+func (m *ExchangeManager) savedKey(provider config.ExchangeProvider) config.ExchangeAPIKey {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if key := m.apiKeys[string(provider)]; key != nil {
+		return *key
+	}
+	return config.ExchangeAPIKey{}
+}
+
+// Snapshot is a manager with the exchange, keys and clients of this moment. A
+// bot does one round of work with one, so that a change of keys or exchange
+// cannot come between the price, the balance, the lookup and the order.
+func (m *ExchangeManager) Snapshot() *ExchangeManager {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return &ExchangeManager{
+		currentProvider:  m.currentProvider,
+		binanceAdapter:   m.binanceAdapter,
+		binanceExecutor:  m.binanceExecutor,
+		binanceTHAdapter: m.binanceTHAdapter,
+		bitkubClient:     m.bitkubClient,
+		apiKeys:          maps.Clone(m.apiKeys),
+		live:             m,
+	}
+}
+
+// SelectedOnly makes a Snapshot sell only on the selected exchange too, as it
+// buys: for a bot that does not know where the coins are.
+func (m *ExchangeManager) SelectedOnly() {
+	if m != nil {
+		m.selectedOnly = true
+	}
+}
+
+// errNoTestnetTH: the setting would promise play money and trade real money.
+var errNoTestnetTH = errors.New("Binance TH has no test network, its keys always trade real money: save them without the Testnet option")
+
+// AccountTag is the tag of the keys in use on provider, "" without keys.
+func (m *ExchangeManager) AccountTag(provider string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.accountTagLocked(provider)
+}
+
+func (m *ExchangeManager) accountTagLocked(provider string) string {
+	key := m.apiKeys[provider]
+	if key == nil {
+		return ""
+	}
+	return accountTag(key.APIKey, key.UseTestnet)
+}
+
+// OrderAccount is the account tag in a bot's client order ID
+// (kind-run-number-tag), "" without one.
+func OrderAccount(clientOrderID string) string {
+	if parts := strings.Split(clientOrderID, "-"); len(parts) == 4 {
+		return parts[3]
+	}
+	return ""
+}
+
+// ErrOtherKeys: the order belongs to the account of other keys than those in use.
+var ErrOtherKeys = errors.New("the exchange keys are not the ones this order belongs to")
+
+// otherKeysLocked reports whether clientOrderID names other keys than those in
+// use on provider. Read under the lock the client is taken under, so a change
+// of keys cannot come in between.
+func (m *ExchangeManager) otherKeysLocked(provider config.ExchangeProvider, clientOrderID string) bool {
+	account := OrderAccount(clientOrderID)
+	return account != "" && account != m.accountTagLocked(string(provider))
+}
+
 // GetCurrentProvider returns the current exchange provider
 func (m *ExchangeManager) GetCurrentProvider() config.ExchangeProvider {
 	m.mu.RLock()
@@ -121,6 +215,8 @@ func (m *ExchangeManager) GetCurrentProvider() config.ExchangeProvider {
 
 // SetCurrentProvider sets the current exchange provider
 func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) error {
+	m.sending.Lock()
+	defer m.sending.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -135,6 +231,9 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 
 // ConfigureExchange configures API keys for an exchange provider
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
+	if useTestnet && provider == string(config.ExchangeBinanceTH) {
+		return errNoTestnetTH
+	}
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
@@ -147,6 +246,8 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 		}
 	}
 
+	m.sending.Lock()
+	defer m.sending.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -174,6 +275,7 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 
 // DeleteExchange deletes API keys for an exchange provider. The clients that hold them
 // are dropped even when the database fails; the error then says the keys are still stored.
+// A running bot can then do nothing on that exchange until they are saved again.
 func (m *ExchangeManager) DeleteExchange(provider string) error {
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
@@ -196,6 +298,8 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 }
 
 func (m *ExchangeManager) dropClients(provider string) {
+	m.sending.Lock()
+	defer m.sending.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -392,7 +496,25 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
+	otherKeys := m.otherKeysLocked(provider, clientOrderID)
+	key := m.apiKeys[string(provider)]
 	m.mu.RUnlock()
+	if provider == config.ExchangeBinanceTH && key != nil && key.UseTestnet {
+		return nil, errNoTestnetTH
+	}
+	if m.live != nil {
+		m.live.sending.RLock()
+		defer m.live.sending.RUnlock()
+	}
+	// Keys removed or replaced since the snapshot are not used for a new order.
+	if otherKeys || m.live != nil && m.live.savedKey(provider) != m.savedKey(provider) {
+		return nil, ErrOtherKeys // not sent
+	}
+	// Nor is an exchange that is not selected any more used for a new entry.
+	if (side == "BUY" || m.selectedOnly) && m.live != nil && m.live.GetCurrentProvider() != provider {
+		return nil, fmt.Errorf("%s is not the selected exchange any more", provider) // not sent
+	}
+	NoteSent(symbol, clientOrderID, side, quantity)
 
 	switch provider {
 	case config.ExchangeBinance:
@@ -421,7 +543,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		case model.OrderStatusRejected:
 			status = "REJECTED"
 		}
-		return &OrderReport{ClientOrderID: clientOrderID, Status: status, ExecutedQty: placed.Quantity}, nil
+		return &OrderReport{ClientOrderID: clientOrderID, Status: status, ExecutedQty: placed.Quantity, AvgPrice: placed.Price, BaseFee: placed.BaseFee}, nil
 	case config.ExchangeBinanceTH:
 		if thAdapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
@@ -434,7 +556,11 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		if err != nil {
 			return nil, err
 		}
-		return reportFromOrder(placed), nil
+		report := reportFromOrder(placed)
+		if side == "BUY" {
+			report.BaseFee = thAdapter.buyFee(ctx, symbol, placed)
+		}
+		return report, nil
 	case config.ExchangeBitkub:
 		if bk == nil {
 			return nil, fmt.Errorf("Bitkub client not initialized")
@@ -462,33 +588,64 @@ func (m *ExchangeManager) LookupOrderByClientIDSince(ctx context.Context, symbol
 
 // LookupOrderByClientIDOn is LookupOrderByClientIDSince on the given provider:
 // an order is looked up where it was placed, whatever the current provider.
+// Found with other keys than it was placed with, it proves that both are of one
+// account; not found, it proves nothing and that is an error, never
+// ErrOrderNotFound.
 func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider config.ExchangeProvider, symbol, clientOrderID string, since time.Time) (*OrderReport, error) {
 	m.mu.RLock()
+	otherKeys := m.otherKeysLocked(provider, clientOrderID)
 	executor := m.binanceExecutor
 	thAdapter := m.binanceTHAdapter
 	bk := m.bitkubClient
 	m.mu.RUnlock()
 
 	if provider == config.ExchangeBitkub && bk != nil {
-		return lookupBitkubByClientID(ctx, bk, symbol, clientOrderID, since)
+		report, err := lookupBitkubByClientID(ctx, bk, symbol, clientOrderID, since)
+		if otherKeys && errors.Is(err, ErrOrderNotFound) {
+			return nil, ErrOtherKeys
+		}
+		return report, err
 	}
 
 	var (
 		order *Order
 		err   error
+		fee   func(ctx context.Context, symbol string, order *Order) float64
 	)
 	switch {
 	case provider == config.ExchangeBinance && executor != nil:
 		order, err = executor.GetOrderByClientID(ctx, symbol, clientOrderID)
+		if errors.Is(err, ErrOrderNotFound) {
+			order, err = executor.FindOrder(ctx, symbol, clientOrderID, since)
+		}
+		fee = executor.buyFee
 	case provider == config.ExchangeBinanceTH && thAdapter != nil:
 		order, err = thAdapter.GetOrderByClientID(ctx, symbol, clientOrderID)
+		if errors.Is(err, ErrOrderNotFound) {
+			order, err = thAdapter.FindOrder(ctx, symbol, clientOrderID, since)
+		}
+		fee = thAdapter.buyFee
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrReconcileUnsupported, provider)
+	}
+	if err != nil && !otherKeys { // with other keys an answer would prove their account
+		if final, ok := finalOrders.Load(orderIDKey(symbol, clientOrderID)); ok {
+			known := final.(finalOrder).order
+			order, err = &known, nil
+		}
+	}
+	if otherKeys && errors.Is(err, ErrOrderNotFound) {
+		return nil, ErrOtherKeys
+	}
+	if otherKeys && errors.Is(err, ErrMayBeRenamed) {
+		return nil, fmt.Errorf("%w: %w", ErrOtherKeys, err) // it may be of another account
 	}
 	if err != nil {
 		return nil, err
 	}
-	return reportFromOrder(order), nil
+	report := reportFromOrder(order)
+	report.BaseFee = fee(ctx, symbol, order)
+	return report, nil
 }
 
 // CancelOrderByClientID cancels an open order placed with
@@ -731,7 +888,9 @@ func (m *ExchangeManager) GetOrderStatusOn(ctx context.Context, provider config.
 		if adapter == nil {
 			return nil, fmt.Errorf("Binance TH adapter not initialized")
 		}
-		return adapter.GetOrderStatus(ctx, symbol, orderID)
+		order, err := adapter.GetOrderStatus(ctx, symbol, orderID)
+		nameOrder(adapter.baseURL, symbol, order)
+		return order, err
 	default:
 		return nil, fmt.Errorf("order status not supported for exchange: %s", provider)
 	}

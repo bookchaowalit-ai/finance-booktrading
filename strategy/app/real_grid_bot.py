@@ -22,10 +22,11 @@ import os
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Tuple
 
 import httpx
 
+from app.go_bot_coins import held_by_go_bot, pinned
 from app.backend_auth import backend_event_hooks
 
 from app.risk_manager import get_risk_manager
@@ -43,6 +44,10 @@ BACKEND_API_BASE = os.getenv("BACKEND_API_BASE", "http://backend:8080")
 # BINANCE_TH_USE_TESTNET=true (or unset) keeps real trading disabled (safety mode)
 # Real-money orders require an explicit BINANCE_TH_USE_TESTNET=false; unset means safety mode.
 BINANCE_TH_MAINNET = os.getenv("BINANCE_TH_USE_TESTNET", "true").strip().lower() == "false"
+
+# Client order IDs of the Go bot (nextClientOrderID in its grid and signal
+# orders). It may trade the same symbol on the same account.
+GO_BOT_ORDER_PREFIXES = ("grid-", "sig-")
 
 
 @dataclass
@@ -352,6 +357,7 @@ class RealGridBot:
     MAX_ORDER_AGE_SECONDS = 4 * 60 * 60
 
     def __init__(self, configs: Optional[List[RealGridConfig]] = None):
+        self._order_account: Dict[str, Optional[str]] = {}  # account each symbol's balance was read from
         # Read REAL_SYMBOLS from env (e.g., "BTCTHB" or "BTCTHB,ETHTHB")
         real_symbols_str = os.getenv("REAL_SYMBOLS", "BTCTHB")
         real_symbols = [s.strip() for s in real_symbols_str.split(",") if s.strip()]
@@ -411,6 +417,10 @@ class RealGridBot:
         # Size of each SELL as placed or listed; one not known counts as all lots.
         # Order ids are only unique within a symbol, so the key is (symbol, id).
         self._sell_sizes: Dict[tuple, float] = {}
+        self._go_orders: Set[Tuple[str, str]] = set()  # (symbol, order ID) seen that are the Go bot's
+        # Go bot orders a drain cancelled whose fill is not reported yet:
+        # (symbol, id) -> side
+        self._go_cancels: Dict[tuple, str] = {}
         self._unresolved_cancels: Dict[tuple, tuple] = {}  # (symbol, id) -> (side, price, stop lot or None)
         # Order POSTs whose outcome is unknown (timeout, 5xx): the order may
         # still go live, so containment waits them out (UNCERTAIN_GRACE_SEC).
@@ -506,6 +516,24 @@ class RealGridBot:
             logger.debug("Failed to save state to Redis for %s: %s", symbol, e)
             return False
         return True
+
+    async def _save_go_cancels(self):
+        """Go bot orders whose fill a containment still has to report survive a restart."""
+        if self._redis:
+            try:
+                await self._redis.set(
+                    "real_grid:go_cancels", json.dumps([[s, o, side] for (s, o), side in self._go_cancels.items()])
+                )
+            except Exception as e:
+                logger.warning("Failed to save the Go cancels to Redis: %s", e)
+
+    async def _load_go_cancels(self):
+        if self._redis:
+            try:
+                for symbol, order_id, side in json.loads(await self._redis.get("real_grid:go_cancels") or "[]"):
+                    self._go_cancels.setdefault((symbol, order_id), side)
+            except Exception as e:
+                logger.warning("Failed to load the Go cancels from Redis: %s", e)
 
     async def _load_state(self, symbol: str) -> bool:
         """Restore grid state from Redis. Returns True if restored."""
@@ -609,6 +637,7 @@ class RealGridBot:
 
         logger.info("Real Grid Bot v2 started with %d symbol(s)", len(self.configs))
 
+        await self._load_go_cancels()
         for cfg in self.configs:
             self.states[cfg.symbol] = RealGridState(
                 symbol=cfg.symbol,
@@ -1080,6 +1109,21 @@ class RealGridBot:
             logger.warning("Kill: order-status for %s %s failed: %s", symbol, order_id, e)
         return None
 
+    def _drop_go_order(self, symbol: str, order_id: str, known: Optional[Dict]) -> bool:
+        """Forget an unresolved cancel of the Go bot's: that bot books its fill."""
+        if not str((known or {}).get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
+            return False
+        logger.warning("[RealGrid %s] cancelled order %s belongs to the Go bot: not booked here", symbol, order_id)
+        self._untrack_go_order(symbol, order_id)
+        return True
+
+    def _untrack_go_order(self, symbol: str, order_id: str):
+        self._unresolved_cancels.pop((symbol, order_id), None)
+        state = self.states.get(symbol)
+        for tracked in (state.active_buys, state.active_sells) if state else ():
+            for price in [p for p, oid in tracked.items() if oid == order_id]:
+                del tracked[price]
+
     async def _final_executed_qty(self, client, symbol: str, order_id: str):
         """Executed quantity the exchange reports after a cancel, or None."""
         status = await self._order_status(client, symbol, order_id)
@@ -1138,6 +1182,8 @@ class RealGridBot:
         # further before the cancel landed. Only a final status gives the
         # final quantity; a stale live read counts as unknown.
         known = await self._order_status(client, symbol, order_id)
+        if self._drop_go_order(symbol, order_id, known):
+            return None
         executed = None
         if known and known.get("status") in self.FINAL_ORDER_STATUSES:
             try:
@@ -1150,6 +1196,20 @@ class RealGridBot:
             stop_lot = self._stop_lot_for(state, price) if state and side == "SELL" and price > 0 else None
             self._unresolved_cancels[(symbol, order_id)] = (side, price, stop_lot)
         return executed
+
+    async def _report_go_fill(self, client, result: Dict, symbol: str, oid: str, side: str):
+        """Name what a Go bot order had filled when the drain cancelled it: the
+        stopped Go bot may not know the order any more, and nothing watches
+        those coins. Kept for the next containment until its end is known."""
+        order_id = int(oid) if oid.isdigit() else oid
+        executed = await self._final_executed_qty(client, symbol, oid)
+        if executed is None:
+            result["unreconciled"].append({"symbol": symbol, "orderId": order_id})
+            return
+        self._go_cancels.pop((symbol, oid), None)
+        if executed > 0:
+            logger.error("Kill: Go bot order %s %s had filled %s; no stop watches those coins", symbol, order_id, executed)
+            result["partial_fills"].append({"symbol": symbol, "orderId": order_id, "side": side, "executedQty": executed})
 
     async def _resolve_side(self, client, symbol: str, order_id: str, side: str, price: float, executed: float) -> tuple:
         """Side and price of a filled cancelled order, from the exchange when
@@ -1342,6 +1402,8 @@ class RealGridBot:
                         continue
                     side, price, stop_lot = claimed
                     known = await self._order_status(client, symbol, order_id)
+                    if self._drop_go_order(symbol, order_id, known):
+                        continue
                     final = known and known.get("status") in self.FINAL_ORDER_STATUSES
                     if not final:
                         # Live (an earlier cancel failed) or status unknown:
@@ -1383,8 +1445,16 @@ class RealGridBot:
                     ]
                     for order in orders:
                         order_id = order.get("orderId")
+                        of_go_bot = str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES)
+                        if of_go_bot:
+                            self._untrack_go_order(symbol, str(order_id))
+                            self._go_cancels[(symbol, str(order_id))] = order.get("side", "")
+                            await self._save_go_cancels()
                         if not await self._cancel_order(symbol, str(order_id), client=client, close_journal=False):
                             result["failed"].append({"symbol": symbol, "orderId": order_id})
+                            if of_go_bot:
+                                self._untrack_go_order(symbol, str(order_id))
+                                continue  # cancelled again next time, never booked here
                             # The exchange may have cancelled it anyway (lost
                             # response): re-check it on the next attempt.
                             fside = order.get("side", "")
@@ -1400,6 +1470,9 @@ class RealGridBot:
                             result["cancelled"] += 1
                             continue  # already booked from the re-check above
                         result["cancelled"] += 1
+                        if of_go_bot:
+                            self._untrack_go_order(symbol, str(order_id))
+                            continue  # not booked here: the coins are the Go bot's
                         side = order.get("side", "")
                         try:
                             price = float(order.get("price") or 0)
@@ -1428,6 +1501,12 @@ class RealGridBot:
                         executed = await self._kill_cancel_execution(client, result, symbol, order_id, side, price)
                         if executed is not None:
                             executions.append((symbol, order_id, side, executed, price, None))
+
+                go_cancels = list(self._go_cancels.items())
+                for (symbol, order_id), side in go_cancels:
+                    await self._report_go_fill(client, result, symbol, order_id, side)
+                if go_cancels:
+                    await self._save_go_cancels()
 
                 def is_buy(item):
                     symbol, order_id, side = item[:3]
@@ -1999,6 +2078,8 @@ class RealGridBot:
             if sym != symbol or side == "SELL" or order_id in state.active_buys.values():
                 continue
             known = await self._order_status(self._http, symbol, order_id)
+            if self._drop_go_order(symbol, order_id, known):
+                continue
             if not known or known.get("status") not in self.FINAL_ORDER_STATUSES:
                 continue
             try:
@@ -2035,6 +2116,8 @@ class RealGridBot:
             if sym != symbol or side != "SELL" or price <= 0:
                 continue
             known = await self._order_status(self._http, symbol, order_id)
+            if self._drop_go_order(symbol, order_id, known):
+                continue
             # Only a final order can be booked: one whose cancel failed may
             # still be live (and is then still the lot's stop).
             if not known or known.get("status") not in self.FINAL_ORDER_STATUSES:
@@ -2318,6 +2401,11 @@ class RealGridBot:
                     continue
                 if price <= 0 or order_id in cancelled:
                     continue
+                if str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
+                    # The Go bot's own order: it sells those coins itself, and
+                    # booked here as a lot they would be sold a second time.
+                    self._go_orders.add((cfg.symbol, order_id))
+                    continue
 
                 if side == "BUY" and price not in state.active_buys:
                     state.active_buys[price] = order_id
@@ -2327,6 +2415,16 @@ class RealGridBot:
                     # counts toward the cap and is cleaned up by the stale rules.
                 elif side == "SELL" and price not in state.active_sells:
                     state.active_sells[price] = order_id
+
+            # Orders of the Go bot that an earlier version took over.
+            for tracked in (state.active_buys, state.active_sells):
+                for price, oid in list(tracked.items()):
+                    if (cfg.symbol, oid) in self._go_orders:
+                        logger.warning("[RealGrid %s] order %s belongs to the Go bot: no longer tracked here", cfg.symbol, oid)
+                        del tracked[price]
+            for key in [k for k in self._unresolved_cancels if k in self._go_orders]:
+                del self._unresolved_cancels[key]
+            self._go_orders = {o for o in self._go_orders if o[0] != cfg.symbol}
 
         except Exception as e:
             logger.warning("Failed to sync open orders: %s", e)
@@ -2910,7 +3008,12 @@ class RealGridBot:
                 params={"symbol": symbol, "orderId": order_id},
             )
             if resp.status_code == 200:
-                status = (resp.json().get("status") or "").upper()
+                order = resp.json()
+                if str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES):
+                    # Not this grid's to book; the running sync drops it.
+                    self._go_orders.add((symbol, str(order_id)))
+                    return "open"
+                status = (order.get("status") or "").upper()
                 if status == "FILLED":
                     return "filled"
                 if status in ("CANCELED", "CANCELLED", "EXPIRED", "EXPIRED_IN_MATCH", "REJECTED"):
@@ -3231,6 +3334,8 @@ class RealGridBot:
             resp = await self._http.get(f"{BACKEND_API_BASE}/api/trade/balances")
             if resp.status_code == 200:
                 data = resp.json()
+                self._account = data.get("account")
+                self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:
             logger.warning("Failed to fetch balances: %s", e)
@@ -3249,10 +3354,15 @@ class RealGridBot:
         else:
             return 0.0
         balances = await self._fetch_balances()
+        self._order_account[symbol] = getattr(self, "_account", None)
         return balances.get(quote, 0.0) + balances.get(base_asset, 0.0) * price
 
-    async def _can_place_sell(self, symbol: str, qty: float) -> bool:
-        """Check if we have enough base asset to place a SELL order."""
+    async def _can_place_sell(self, symbol: str, qty: float, own_lot: bool = False) -> bool:
+        """Check if we have enough base asset to place a SELL order.
+
+        Coins the Go bot holds are not ours to sell. The exit of a lot this
+        grid booked (``own_lot``) leaves them alone too, because that lot can
+        be gone by now, but goes on when they are not known."""
         # Extract base asset from symbol (e.g., ETHTHB -> ETH, BTCTHB -> BTC)
         for quote in ["THB", "USDT", "BUSD", "BTC"]:
             if symbol.endswith(quote):
@@ -3262,7 +3372,12 @@ class RealGridBot:
             return True  # Unknown symbol format, allow
 
         balances = await self._fetch_balances()
+        self._order_account[symbol] = getattr(self, "_account", None)
         available = balances.get(base_asset, 0.0)
+        if available >= qty:
+            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot, account=self._order_account[symbol])
+            if not (own_lot and math.isinf(held)):
+                available -= held
         if available < qty:
             logger.debug(
                 "[RealGrid %s] Skipping SELL: need %.6f %s but have %.6f",
@@ -3288,6 +3403,7 @@ class RealGridBot:
             return True  # Unknown symbol format, allow
 
         balances = await self._fetch_balances()
+        self._order_account[symbol] = getattr(self, "_account", None)
         available = balances.get(quote_asset, 0.0)
         required = qty * price  # Notional value needed
         
@@ -3384,7 +3500,7 @@ class RealGridBot:
 
         # ── Balance pre-checks ──
         if side == "SELL":
-            if not await self._can_place_sell(cfg.symbol, order_size):
+            if not await self._can_place_sell(cfg.symbol, order_size, own_lot=quantity is not None):
                 logger.info("[RealGrid %s] SELL skipped: insufficient base balance", cfg.symbol)
                 return False
         elif side == "BUY":
@@ -3429,12 +3545,12 @@ class RealGridBot:
         try:
             resp = await self._http.post(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json={
+                json=pinned({
                     "symbol": cfg.symbol,
                     "side": side,
                     "quantity": order_size,
                     "price": price,  # >0 = LIMIT order
-                },
+                }, self._order_account.get(cfg.symbol)),
             )
             if resp.status_code == 201:
                 data = resp.json()

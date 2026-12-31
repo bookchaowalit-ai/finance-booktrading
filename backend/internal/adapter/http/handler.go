@@ -159,7 +159,7 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if reqBody != nil {
-		params = &input.BotStartParams{}
+		params = &input.BotStartParams{StartedBy: getUserIDFromContext(r)}
 
 		if v, ok := reqBody["symbol"].(string); ok {
 			params.Symbol = v
@@ -178,6 +178,13 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 		}
 		if v, ok := reqBody["investment"].(float64); ok {
 			params.Investment = v
+		}
+		if ids, ok := reqBody["checkedOrders"].([]interface{}); ok {
+			for _, id := range ids {
+				if text, ok := id.(string); ok {
+					params.CheckedOrders = append(params.CheckedOrders, text)
+				}
+			}
 		}
 		if v, ok := reqBody["botMode"].(string); ok {
 			params.BotMode = v
@@ -210,6 +217,9 @@ func (h *BotHandler) StartBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.botHandler.Start(r.Context(), params); err != nil {
+		if writeStartConflict(w, err) {
+			return
+		}
 		respondError(w, "Internal server error", err, http.StatusInternalServerError)
 		return
 	}
@@ -236,6 +246,30 @@ func (h *BotHandler) StopBot(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"status": "stopped"})
+}
+
+// AnswerOrder handles POST /api/bot/order-answer: whether an order the
+// exchange does not show went through.
+func (h *BotHandler) AnswerOrder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		ClientOrderID string `json:"clientOrderId"`
+		Filled        *bool  `json:"filled"`
+		// Only when a part of the order filled.
+		FilledQuantity float64 `json:"filledQuantity"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ClientOrderID == "" || req.Filled == nil {
+		http.Error(w, "clientOrderId and filled are required", http.StatusBadRequest)
+		return
+	}
+	if err := h.botHandler.AnswerOrder(req.ClientOrderID, *req.Filled, req.FilledQuantity); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "noted"})
 }
 
 // GetBotStatus handles GET /api/bot/status
@@ -398,6 +432,7 @@ func (r *Router) RegisterBotRoutes(handler *BotHandler) {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
+	r.mux.HandleFunc("/api/bot/order-answer", handler.AnswerOrder)
 	r.mux.HandleFunc("/api/bot/stop", func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			handler.StopBot(w, req)
@@ -1139,4 +1174,27 @@ func Logger(next http.Handler) http.Handler {
 		logger.Info("HTTP request", "method", r.Method, "path", r.URL.Path)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// writeStartConflict answers a start that waits for the user, and reports
+// whether err was one.
+func writeStartConflict(w http.ResponseWriter, err error) bool {
+	var left *input.OrdersLeftError
+	if errors.As(err, &left) {
+		ids := make([]string, len(left.Orders))
+		for i, o := range left.Orders {
+			ids[i] = o.ClientOrderID
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "orders_left", "orders": ids})
+		return true
+	}
+	if errors.Is(err, input.ErrOrderOpen) || errors.Is(err, input.ErrOrderUnread) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "order_open"})
+		return true
+	}
+	if errors.Is(err, input.ErrLateFills) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "code": "late_fills"})
+		return true
+	}
+	return false
 }

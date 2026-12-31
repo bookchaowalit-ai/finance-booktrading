@@ -42,7 +42,42 @@ type BotStartParams struct {
 	Investment   float64
 	BotMode      string       // "GRID", "SIGNAL", "AUTO"
 	SignalConfig SignalConfig // configuration for SIGNAL/AUTO modes
+	// StartedBy is the user whose stop-loss/take-profit rules apply to the run.
+	StartedBy string
+	// CheckedOrders are the client order IDs of orders an earlier run left (see
+	// OrdersLeftError) that the user checked on the exchange; the run starts
+	// without them.
+	CheckedOrders []string
 }
+
+// OrdersLeftError is returned by BotHandler.Start while orders of an earlier run
+// may still be open: the new run would neither know nor protect what they buy.
+type OrdersLeftError struct {
+	Orders []model.UnresolvedOrder
+	Detail string
+}
+
+func (e *OrdersLeftError) Error() string {
+	return "an earlier run left an order that may still be open, or coins this run would not watch; try again in a minute, start the earlier bot on that symbol to go on with its coins, or check both on the exchange and confirm that: " + e.Detail
+}
+
+// ErrOrderOpen is returned by BotHandler.Start while the exchange reports an
+// order of an earlier run as open and does not cancel it.
+var ErrOrderOpen = errors.New("an order of an earlier run is open on the exchange and could not be cancelled; cancel it there, then start again")
+
+// ErrOrderUnread is returned by BotHandler.Start while an order the exchange once
+// had cannot be looked up.
+var ErrOrderUnread = errors.New("the exchange cannot be asked about an order of an earlier run now; try again when it answers, with the exchange keys that run used, or stop the bot to let go of its coins")
+
+// ErrOrderPart is returned by BotHandler.AnswerOrder for a part that cannot be.
+var ErrOrderPart = errors.New("the part that filled must be above zero and at most the order's quantity")
+
+// ErrOrderNotAsked is returned by BotHandler.AnswerOrder for any other order.
+var ErrOrderNotAsked = errors.New("the bot does not wait for an answer about this order with the exchange keys in use")
+
+// ErrLateFills is returned once by BotHandler.Start when an order of an earlier
+// run turned out to have filled.
+var ErrLateFills = errors.New("an order of an earlier run went through and no stop-loss watches it; decide about those coins, then start again")
 
 // SignalConfig holds configuration for signal-driven and auto bot modes
 type SignalConfig struct {
@@ -64,6 +99,9 @@ var ErrBotNotRunning = errors.New("bot is not running")
 type BotHandler interface {
 	Start(ctx context.Context, params *BotStartParams) error
 	Stop(ctx context.Context) error
+	// AnswerOrder takes the user's word on one of BotStatus.UnsureOrders. part is
+	// how much of it filled when that was not all, else 0.
+	AnswerOrder(clientOrderID string, filled bool, part float64) error
 	GetStatus(ctx context.Context) (*model.BotStatus, error)
 }
 

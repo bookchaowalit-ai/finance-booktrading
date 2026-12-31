@@ -12,6 +12,7 @@ Spot-only: can't short, but can sell holdings to avoid bear market losses
 and re-buy at lower prices (swing trading).
 """
 
+import math
 import asyncio
 import json
 import logging
@@ -22,6 +23,7 @@ from typing import Dict, List, Optional
 
 import httpx
 
+from app.go_bot_coins import held_by_go_bot, pinned
 from app.backend_auth import backend_event_hooks
 
 logger = logging.getLogger("trend_bot")
@@ -291,6 +293,7 @@ class TrendFollowingBot:
 
         # Check balance
         balances = await self._fetch_balances()
+        account = getattr(self, "_account", None)
         thb_free = balances.get("THB", 0)
         if thb_free < actual_cost:
             logger.warning("[Trend %s] Insufficient THB: need %.2f, have %.2f", cfg.symbol, actual_cost, thb_free)
@@ -309,7 +312,7 @@ class TrendFollowingBot:
         try:
             resp = await self._http.post(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json={"symbol": cfg.symbol, "side": "BUY", "quantity": qty, "price": rounded_price},
+                json=pinned({"symbol": cfg.symbol, "side": "BUY", "quantity": qty, "price": rounded_price}, account),
             )
             if resp.status_code == 201:
                 data = resp.json()
@@ -351,11 +354,14 @@ class TrendFollowingBot:
 
         base_asset = cfg.symbol.replace("THB", "")
         balances = await self._fetch_balances()
+        account = getattr(self, "_account", None)
         asset_free = balances.get(base_asset, 0)
+        if asset_free > 0:
+            asset_free = max(0.0, asset_free - await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), account=account))
         if asset_free < qty:
             qty = asset_free * 0.95
-            # Re-round after adjustment
-            qty = round(qty / cfg.step_size) * cfg.step_size
+            # Floored: rounded up it could take coins of the Go bot
+            qty = math.floor(qty / cfg.step_size + 1e-9) * cfg.step_size
             qty = float(f"{qty:.10g}")
             if qty * rounded_price < cfg.min_notional_thb:
                 return
@@ -384,7 +390,7 @@ class TrendFollowingBot:
         try:
             resp = await self._http.post(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json={"symbol": cfg.symbol, "side": "SELL", "quantity": qty, "price": rounded_price},
+                json=pinned({"symbol": cfg.symbol, "side": "SELL", "quantity": qty, "price": rounded_price}, account),
             )
             if resp.status_code == 201:
                 data = resp.json()
@@ -441,6 +447,8 @@ class TrendFollowingBot:
             resp = await self._http.get(f"{BACKEND_API_BASE}/api/trade/balances")
             if resp.status_code == 200:
                 data = resp.json()
+                self._account = data.get("account")
+                self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:
             logger.warning("Failed to fetch balances: %s", e)

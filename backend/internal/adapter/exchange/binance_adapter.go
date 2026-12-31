@@ -103,10 +103,16 @@ func (b *BinanceAdapter) GetBalances(ctx context.Context) ([]Balance, error) {
 			Locked string `json:"locked"`
 		} `json:"balances"`
 	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("Binance balances: HTTP %d", resp.StatusCode)
+	}
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("failed to parse response: %w", err)
 	}
 
+	if result.Balances == nil { // not the same as an empty account
+		return nil, fmt.Errorf("Binance balances: none in the answer")
+	}
 	balances := make([]Balance, 0)
 	for _, b := range result.Balances {
 		free, _ := strconv.ParseFloat(b.Free, 64)
@@ -468,6 +474,7 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 	if err != nil {
 		return nil, fmt.Errorf("Binance order: %w", err)
 	}
+	rememberOrderID(b.baseURL, string(order.Symbol), order.ID, placed)
 	binanceResp := BinanceOrderResponse{
 		Symbol:        placed.Symbol,
 		OrderID:       placed.OrderID,
@@ -480,7 +487,7 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 		Type:          placed.Type,
 		Side:          placed.Side,
 		TransactTime:  placed.TransactTime,
-		CumQuoteQty:   placed.CumQuote,
+		CumQuoteQty:   placed.cumQuote(),
 	}
 
 	// Map Binance status to our model status
@@ -499,6 +506,10 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 	if price == 0 {
 		price = order.Price
 	}
+	// A fill can be better than the limit price: report what was really paid.
+	if avg := avgFillPrice(binanceResp.CumQuoteQty, executedQty); avg > 0 {
+		price = avg
+	}
 
 	result := &model.Order{
 		ID:        order.ID,
@@ -510,6 +521,10 @@ func (b *BinanceOrderExecutor) PlaceOrder(ctx context.Context, order *model.Orde
 		Status:    status,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
+	}
+
+	if order.Side == model.SideBuy {
+		result.BaseFee = b.buyFee(ctx, string(order.Symbol), placed)
 	}
 
 	logger.Info("REAL order placed on Binance",
@@ -541,11 +556,21 @@ func (b *BinanceOrderExecutor) GetOrderByClientID(ctx context.Context, symbol, c
 		return nil, fmt.Errorf("invalid client order ID %q", clientOrderID)
 	}
 	req, err := signedGet(ctx, b.baseURL, b.orderEndpoint(), b.apiKey,
-		fmt.Sprintf("symbol=%s&origClientOrderId=%s", symbol, clientOrderID), b.generateSignature)
+		orderQuery(b.baseURL, symbol, clientOrderID), b.generateSignature)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
-	return classifyLookupResponse(b.httpClient.Do(req))
+	order, err := classifyLookupResponse(b.httpClient.Do(req))
+	if err != nil {
+		return nil, err
+	}
+	rememberOrderID(b.baseURL, symbol, clientOrderID, order)
+	return order, nil
+}
+
+// FindOrder searches the order history, see findInHistory.
+func (b *BinanceOrderExecutor) FindOrder(ctx context.Context, symbol, clientOrderID string, since time.Time) (*Order, error) {
+	return findInHistory(ctx, b.httpClient, b.baseURL, "/api/v3/allOrders", b.apiKey, symbol, clientOrderID, since, b.generateSignature)
 }
 
 // CancelOrderByClientID cancels an open order by the client order ID it was
@@ -554,7 +579,9 @@ func (b *BinanceOrderExecutor) CancelOrderByClientID(ctx context.Context, symbol
 	if b.apiKey == "" || b.apiSecret == "" {
 		return fmt.Errorf("Binance API credentials not configured")
 	}
-	return cancelByClientID(ctx, b.httpClient, b.baseURL, b.orderEndpoint(), b.apiKey, symbol, clientOrderID, b.generateSignature)
+	// Without newClientOrderId Binance makes one up and the order answers to
+	// that instead; keep ours, for a lookup after a restart.
+	return cancelByClientID(ctx, b.httpClient, b.baseURL, b.orderEndpoint(), b.apiKey, symbol, clientOrderID, "&newClientOrderId="+clientOrderID, b.generateSignature)
 }
 
 // CancelOrder cancels an order on Binance

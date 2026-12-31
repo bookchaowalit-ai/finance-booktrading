@@ -3,7 +3,7 @@
  */
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslation } from '@/i18n/translations';
 import { useToast } from '@/components/ui/Toast';
@@ -16,6 +16,7 @@ import { Tabs } from '@/components/ui';
 import ExchangeSelector from '@/components/ExchangeSelector';
 import TradingViewChart from '@/components/TradingViewChart';
 import StopLossTakeProfit from '@/components/StopLossTakeProfit';
+import UnsureOrders, { type UnsureOrder } from '@/components/UnsureOrders';
 import PositionSizingCalculator from '@/components/PositionSizingCalculator';
 import OrderTracking from '@/components/OrderTracking';
 import ActivityFeed from '@/components/ActivityFeed';
@@ -66,6 +67,10 @@ export default function TradingPage() {
 
   const [activeTab, setActiveTab] = useState<'overview' | 'config' | 'signal' | 'risk' | 'orders'>('overview');
   const [isRunning, setIsRunning] = useState(false);
+  const [unsureOrders, setUnsureOrders] = useState<UnsureOrder[]>([]);
+  // Symbol of the running bot, null while none runs.
+  const [runningSymbol, setRunningSymbol] = useState<string | null>(null);
+  const statusSeen = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [chartSymbol, setChartSymbol] = useState('BINANCE:BTCUSDT');
   const [chartInterval, setChartInterval] = useState('60');
@@ -173,6 +178,13 @@ export default function TradingPage() {
       const data = await response.json().catch(() => null);
       if (data) {
         setIsRunning(data.is_active);
+        setUnsureOrders(data.unsure_orders ?? []);
+        setRunningSymbol(data.is_active ? data.symbol || null : null);
+        if (!statusSeen.current && data.is_active && data.symbol && data.bot_mode !== 'GRID') {
+          // After a reload: start from the bot's symbol. Auto can hold others, so it stays a choice.
+          setSignalConfig((p) => ({ ...p, symbol: data.symbol }));
+        }
+        if (typeof data.is_active === 'boolean') statusSeen.current = true;
         setBotMode(data.bot_mode || 'AUTO');
         setStartedAt(data.started_at || null);
         setStats({
@@ -294,11 +306,24 @@ export default function TradingPage() {
         };
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/bot/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify(requestBody),
-      });
+      const start = (body: Record<string, unknown>) =>
+        fetch(`${API_BASE_URL}/api/bot/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...authHeaders() },
+          body: JSON.stringify(body),
+        });
+      let response = await start(requestBody);
+      if (response.status === 409) {
+        const data = await response.clone().json().catch(() => null);
+        if (
+          data?.code === 'orders_left' &&
+          window.confirm(
+            `${data.error}\n\nบอทรอบก่อนทิ้งคำสั่งหรือเหรียญที่รอบนี้จะไม่ดูแลไว้ กดตกลงเมื่อเช็กในแอปของตลาดแล้วว่าไม่มีคำสั่งค้าง และจะดูแลเหรียญนั้นเอง ถ้าเคยเปลี่ยนคีย์ ต้องเช็กในบัญชีของคีย์เดิม`
+          )
+        ) {
+          response = await start({ ...requestBody, checkedOrders: data.orders });
+        }
+      }
       if (response.ok) {
         success('✅ เปิดใช้งานบอทเทรดสำเร็จ! บอทกำลังเริ่มต้นระบบ...');
         setIsRunning(true);
@@ -465,6 +490,8 @@ export default function TradingPage() {
           </Button>
         </div>
       </div>
+
+      <UnsureOrders orders={unsureOrders} onAnswered={loadBotStatus} />
 
       {/* ── Tabs ───────────────────────────────────────────────────── */}
       <div className="px-4 pt-2 shrink-0 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800">
@@ -1239,7 +1266,7 @@ export default function TradingPage() {
         {activeTab === 'risk' && (
           <div className="h-full overflow-y-auto p-4">
             <div className="max-w-4xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <StopLossTakeProfit symbol={gridConfig.symbol} entryPrice={gridConfig.lowerPrice} />
+              <StopLossTakeProfit symbol={botMode === 'GRID' ? runningSymbol ?? gridConfig.symbol : signalConfig.symbol} botMode={botMode} />
               <PositionSizingCalculator
                 accountBalance={gridConfig.investmentAmount}
                 entryPrice={gridConfig.lowerPrice}

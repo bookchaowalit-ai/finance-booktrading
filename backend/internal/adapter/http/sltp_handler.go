@@ -4,35 +4,20 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
-	"sync"
+
+	"trading-bot-system/backend/internal/domain/model"
+	"trading-bot-system/backend/internal/domain/repository"
 )
 
-// SLTPConfig represents stop-loss / take-profit configuration for a symbol
-type SLTPConfig struct {
-	UserID              string  `json:"userId"`
-	Symbol              string  `json:"symbol"`
-	StopLossPercent     float64 `json:"stopLossPercent"`
-	TakeProfitPercent   float64 `json:"takeProfitPercent"`
-	StopLossPrice       float64 `json:"stopLossPrice"`
-	TakeProfitPrice     float64 `json:"takeProfitPrice"`
-	TrailingStop        bool    `json:"trailingStop"`
-	TrailingStopPercent float64 `json:"trailingStopPercent"`
-	Enabled             bool    `json:"enabled"`
-}
-
-// SLTPHandler manages stop-loss / take-profit configurations (in-memory with DB
-// persistence via migration 005 tables — full DB wiring left for future sprint).
+// SLTPHandler manages stop-loss / take-profit rules. The bot loops read them
+// from the same store (see service/exit_rules.go).
 type SLTPHandler struct {
-	mu      sync.RWMutex
-	configs map[string]*SLTPConfig // key: userID+":"+symbol
+	store repository.StopLossTakeProfitRepository
 }
 
-func NewSLTPHandler() *SLTPHandler {
-	return &SLTPHandler{configs: make(map[string]*SLTPConfig)}
-}
-
-func sltpKey(userID, symbol string) string {
-	return strings.ToLower(userID + ":" + symbol)
+// NewSLTPHandler creates the handler.
+func NewSLTPHandler(store repository.StopLossTakeProfitRepository) *SLTPHandler {
+	return &SLTPHandler{store: store}
 }
 
 // GetSLTP handles GET /api/sltp/{symbol}
@@ -42,25 +27,25 @@ func (h *SLTPHandler) GetSLTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	symbol := strings.TrimPrefix(r.URL.Path, "/api/sltp/")
+	symbol := model.NormalizeSymbol(strings.TrimPrefix(r.URL.Path, "/api/sltp/"))
 	if symbol == "" {
 		http.Error(w, "Symbol required", http.StatusBadRequest)
 		return
 	}
 
 	userID := getUserIDFromContext(r)
-
-	h.mu.RLock()
-	cfg, ok := h.configs[sltpKey(userID, symbol)]
-	h.mu.RUnlock()
-
-	if !ok {
+	rule, err := h.store.Get(r.Context(), userID, symbol)
+	if err != nil {
+		respondError(w, "Internal server error", err, http.StatusInternalServerError)
+		return
+	}
+	if rule == nil {
 		// Return default (disabled) config
-		cfg = &SLTPConfig{UserID: userID, Symbol: symbol, Enabled: false}
+		rule = &model.StopLossTakeProfit{UserID: userID, Symbol: symbol, Enabled: false}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(cfg)
+	json.NewEncoder(w).Encode(rule)
 }
 
 // SetSLTP handles POST /api/sltp
@@ -70,22 +55,21 @@ func (h *SLTPHandler) SetSLTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var cfg SLTPConfig
-	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
+	var rule model.StopLossTakeProfit
+	if err := json.NewDecoder(r.Body).Decode(&rule); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-
-	if cfg.Symbol == "" {
-		http.Error(w, "Symbol is required", http.StatusBadRequest)
+	rule.UserID = getUserIDFromContext(r)
+	rule.Symbol = model.NormalizeSymbol(rule.Symbol)
+	if err := rule.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	cfg.UserID = getUserIDFromContext(r)
-
-	h.mu.Lock()
-	h.configs[sltpKey(cfg.UserID, cfg.Symbol)] = &cfg
-	h.mu.Unlock()
+	if err := h.store.Save(r.Context(), rule); err != nil {
+		respondError(w, "Internal server error", err, http.StatusInternalServerError)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
@@ -99,17 +83,16 @@ func (h *SLTPHandler) DeleteSLTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	symbol := strings.TrimPrefix(r.URL.Path, "/api/sltp/")
+	symbol := model.NormalizeSymbol(strings.TrimPrefix(r.URL.Path, "/api/sltp/"))
 	if symbol == "" {
 		http.Error(w, "Symbol required", http.StatusBadRequest)
 		return
 	}
 
-	userID := getUserIDFromContext(r)
-
-	h.mu.Lock()
-	delete(h.configs, sltpKey(userID, symbol))
-	h.mu.Unlock()
+	if err := h.store.Delete(r.Context(), getUserIDFromContext(r), symbol); err != nil {
+		respondError(w, "Internal server error", err, http.StatusInternalServerError)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"status": "deleted"})

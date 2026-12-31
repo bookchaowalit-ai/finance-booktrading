@@ -21,6 +21,12 @@ class _FakeHTTP:
         self.posts.append(json)
         return _Resp()
 
+    async def get(self, url):
+        resp = _Resp()
+        resp.status_code = 200
+        resp.json = lambda: {}
+        return resp
+
 
 def _bot(balances):
     bot = DCABot()

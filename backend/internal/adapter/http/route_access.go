@@ -86,6 +86,7 @@ var routeAccess = map[string]routeRule{
 	"/api/orders":            userReadAdmin,
 	"/api/orders/":           userReadAdmin,
 	"/api/bot/start":         userReadAdmin,
+	"/api/bot/order-answer":  userReadAdmin,
 	"/api/bot/stop":          serviceRule, // strategy kill switch stops the Go loop
 	"/api/bot/status":        serviceRule, // kill switch reads the Go bot's symbol
 	"/api/portfolio":         userReadAdmin,

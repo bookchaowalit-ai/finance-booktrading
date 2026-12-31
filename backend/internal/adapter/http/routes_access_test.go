@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"trading-bot-system/backend/internal/domain/model"
 )
 
 // registeredPatterns parses the package sources and cmd/main.go and returns
@@ -281,7 +283,8 @@ func TestServiceTokenScope(t *testing.T) {
 
 // SL/TP configs are keyed by the session user, never a client header.
 func TestSLTPIgnoresSpoofedUserHeader(t *testing.T) {
-	h := NewSLTPHandler()
+	store := &memorySLTP{rules: map[string]model.StopLossTakeProfit{}}
+	h := NewSLTPHandler(store)
 	router := newMatrixRouter(t, nil)
 	router.RegisterSLTPRoutes(h)
 	req := httptest.NewRequest(http.MethodPost, "/api/sltp", strings.NewReader(`{"symbol":"BTCUSDT","stopLossPercent":2,"takeProfitPercent":4}`))
@@ -293,12 +296,10 @@ func TestSLTPIgnoresSpoofedUserHeader(t *testing.T) {
 	if res.Code >= 300 {
 		t.Fatalf("create SL/TP: %d %s", res.Code, res.Body.String())
 	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	if _, ok := h.configs[sltpKey("matrix-admin", "BTCUSDT")]; ok {
+	if _, ok := store.rules["matrix-admin:BTCUSDT"]; ok {
 		t.Fatal("X-User-ID header chose the config owner")
 	}
-	if _, ok := h.configs[sltpKey("matrix-trader", "BTCUSDT")]; !ok {
-		t.Fatalf("config not stored under the session user: %v", h.configs)
+	if _, ok := store.rules["matrix-trader:BTCUSDT"]; !ok {
+		t.Fatalf("config not stored under the session user: %v", store.rules)
 	}
 }

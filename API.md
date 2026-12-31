@@ -97,6 +97,21 @@ Authorization: Bearer <token>
 
 **Response:** `200 OK`
 
+### Answer for an order the exchange does not show
+```http
+POST /api/bot/order-answer
+Content-Type: application/json
+Authorization: Bearer <token>
+
+{ "clientOrderId": "grid-ab12-3-9f0c", "filled": false }
+```
+
+The bot status lists such orders in `unsure_orders`. `filled: true` books the whole
+order, `false` says that none of it filled and that it is not open on the exchange any
+more (cancel it there first): after a sale the bot may sell those coins again. **Response:** `200 OK`, or `409`
+when the bot does not wait for an answer about that order,
+also because the exchange keys changed since.
+
 ### Get Bot Status
 ```http
 GET /api/bot/status

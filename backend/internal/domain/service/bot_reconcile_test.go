@@ -131,7 +131,7 @@ func TestStopReconcilesUnknownGridOrder(t *testing.T) {
 		age     time.Duration
 		pending bool
 	}{
-		{"exchange answers open", &lookupStub{report: gridOrderReport{state: gridOrderOpen}}, 0, false},
+		{"still open after the cancel", &lookupStub{report: gridOrderReport{state: gridOrderOpen}}, 0, true},
 		{"exchange answers filled", &lookupStub{report: gridOrderReport{state: gridOrderFilled}}, 0, false},
 		{"lookup fails", &lookupStub{err: errors.New("timeout")}, 0, true},
 		{"not found, request may be in flight", &lookupStub{report: gridOrderReport{state: gridOrderNotFound}}, 0, true},

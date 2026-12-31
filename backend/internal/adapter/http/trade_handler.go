@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -88,6 +89,14 @@ type RealOrderRequest struct {
 	Side     string  `json:"side"`     // BUY or SELL
 	Quantity float64 `json:"quantity"` // Base asset quantity
 	Price    float64 `json:"price"`    // 0 = MARKET order, >0 = LIMIT order
+	// Account is what GET /api/trade/balances returned with the balances this
+	// order was sized by. The order is refused when it is not the one in use.
+	Account string `json:"account,omitempty"`
+}
+
+// account names the exchange and the keys in use, without telling the keys.
+func (h *TradeHandler) account(provider config.ExchangeProvider) string {
+	return string(provider) + ":" + h.manager.AccountTag(string(provider))
 }
 
 type TradeStatusResponse struct {
@@ -137,6 +146,11 @@ func (h *TradeHandler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 
 	// The provider is read once: the order goes to the exchange recorded.
 	provider := h.manager.GetCurrentProvider()
+	if req.Account != "" && req.Account != h.account(provider) {
+		// 409, not 5xx: the order was definitely not sent.
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "the exchange or its keys changed since the balance was read, order not placed"})
+		return
+	}
 	if h.recordTraded != nil {
 		// A recorded symbol stays in every kill switch drain, so only a
 		// market the exchange lists is recorded.
@@ -189,7 +203,11 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	account := h.account(h.manager.GetCurrentProvider())
 	balances, err := h.manager.GetBalances(r.Context())
+	if err == nil && account != h.account(h.manager.GetCurrentProvider()) {
+		err = errors.New("the exchange or its keys changed, read the balances again")
+	}
 	if err != nil {
 		logger.Error("Failed to get balances", "error", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
@@ -198,6 +216,7 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"balances": balances,
+		"account":  account,
 	})
 }
 

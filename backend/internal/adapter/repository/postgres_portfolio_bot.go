@@ -193,9 +193,9 @@ func (r *PostgresBotStatusRepository) ListTradedSymbols(ctx context.Context) ([]
 // SaveUnresolvedOrder records a submission whose outcome is not known yet.
 func (r *PostgresBotStatusRepository) SaveUnresolvedOrder(ctx context.Context, o model.UnresolvedOrder) error {
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO bot_unresolved_orders (client_order_id, symbol, exchange, submitted_at) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (client_order_id) DO UPDATE SET symbol = EXCLUDED.symbol, exchange = EXCLUDED.exchange, submitted_at = EXCLUDED.submitted_at
-	`, o.ClientOrderID, o.Symbol, o.Exchange, o.SubmittedAt)
+		INSERT INTO bot_unresolved_orders (client_order_id, symbol, exchange, submitted_at, exchange_ref) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (client_order_id) DO UPDATE SET symbol = EXCLUDED.symbol, exchange = EXCLUDED.exchange, submitted_at = EXCLUDED.submitted_at, exchange_ref = EXCLUDED.exchange_ref
+	`, o.ClientOrderID, o.Symbol, o.Exchange, o.SubmittedAt, o.Ref)
 	return err
 }
 
@@ -207,7 +207,7 @@ func (r *PostgresBotStatusRepository) DeleteUnresolvedOrder(ctx context.Context,
 
 // ListUnresolvedOrders returns every submission whose outcome is not known.
 func (r *PostgresBotStatusRepository) ListUnresolvedOrders(ctx context.Context) ([]model.UnresolvedOrder, error) {
-	rows, err := r.pool.Query(ctx, `SELECT client_order_id, symbol, exchange, submitted_at FROM bot_unresolved_orders ORDER BY client_order_id`)
+	rows, err := r.pool.Query(ctx, `SELECT client_order_id, symbol, exchange, submitted_at, exchange_ref FROM bot_unresolved_orders ORDER BY client_order_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -215,10 +215,45 @@ func (r *PostgresBotStatusRepository) ListUnresolvedOrders(ctx context.Context) 
 	var out []model.UnresolvedOrder
 	for rows.Next() {
 		var o model.UnresolvedOrder
-		if err := rows.Scan(&o.ClientOrderID, &o.Symbol, &o.Exchange, &o.SubmittedAt); err != nil {
+		if err := rows.Scan(&o.ClientOrderID, &o.Symbol, &o.Exchange, &o.SubmittedAt, &o.Ref); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// SavePosition stores what the bot holds of a symbol.
+func (r *PostgresBotStatusRepository) SavePosition(ctx context.Context, mode, symbol string, state []byte) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO bot_positions (mode, symbol, state, updated_at) VALUES ($1, $2, $3::jsonb, NOW())
+		ON CONFLICT (mode, symbol) DO UPDATE SET state = EXCLUDED.state, updated_at = EXCLUDED.updated_at
+	`, mode, symbol, string(state))
+	return err
+}
+
+// DeletePosition drops what is stored of a symbol.
+func (r *PostgresBotStatusRepository) DeletePosition(ctx context.Context, mode, symbol string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM bot_positions WHERE mode = $1 AND symbol = $2`, mode, symbol)
+	return err
+}
+
+// ListPositions returns every stored position.
+func (r *PostgresBotStatusRepository) ListPositions(ctx context.Context) ([]model.StoredPosition, error) {
+	rows, err := r.pool.Query(ctx, `SELECT mode, symbol, state::text FROM bot_positions ORDER BY mode, symbol`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.StoredPosition
+	for rows.Next() {
+		var p model.StoredPosition
+		var state string
+		if err := rows.Scan(&p.Mode, &p.Symbol, &state); err != nil {
+			return nil, err
+		}
+		p.State = []byte(state)
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }

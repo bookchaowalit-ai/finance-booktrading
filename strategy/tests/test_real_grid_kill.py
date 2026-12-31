@@ -579,3 +579,68 @@ async def test_unknown_exchange_is_not_contained(monkeypatch):
     result = await bot.kill()
     assert result["contained"] is False
     assert any(f.get("reason") == "other_exchange" for f in result["failed"])
+
+
+@pytest.mark.asyncio
+async def test_kill_never_books_a_go_order_against_python_lots(monkeypatch):
+    # 12 is tracked here too: an earlier version may have adopted it.
+    orders = {
+        "BTCTHB": [
+            {"orderId": 11, "side": "BUY", "price": "2000000", "clientOrderId": "grid-ab12-1-k1"},
+            {"orderId": 12, "side": "SELL", "price": "2100000", "clientOrderId": "sig-ab12-2-k1"},
+        ],
+    }
+    bot, _ = _bot(monkeypatch, open_orders=orders, final_executed={11: 0.5, 12: 0.5, 21: 0})
+    bot._book_kill_cancel = AsyncMock()
+
+    result = await bot.kill()
+
+    booked = [call.args[2] for call in bot._book_kill_cancel.await_args_list]
+    assert "11" not in booked and "12" not in booked
+    state = bot.states["BTCTHB"]
+    assert not state.active_buys and not state.active_sells
+    assert not [key for key in bot._unresolved_cancels if key[0] == "BTCTHB"]
+    assert result["cancelled"] >= 2
+    assert {(f["orderId"], f["executedQty"]) for f in result["partial_fills"]} == {(11, 0.5), (12, 0.5)}
+
+
+@pytest.mark.asyncio
+async def test_kill_reports_a_go_fill_only_when_the_order_has_ended():
+    """A status read right after the cancel can be stale: the fill is asked for
+    again by the next containment."""
+    bot = RealGridBot()
+    bot._go_cancels[("BTCTHB", "11")] = "BUY"
+    answers = [{"status": "NEW", "executedQty": "0"}, {"status": "CANCELED", "executedQty": "0.5"}]
+
+    async def status(client, symbol, order_id):
+        return answers.pop(0)
+
+    bot._order_status = status
+    first = {"unreconciled": [], "partial_fills": []}
+    await bot._report_go_fill(None, first, "BTCTHB", "11", "BUY")
+    assert first["unreconciled"] and not first["partial_fills"]
+    second = {"unreconciled": [], "partial_fills": []}
+    await bot._report_go_fill(None, second, "BTCTHB", "11", "BUY")
+    assert second["partial_fills"][0]["executedQty"] == 0.5 and not bot._go_cancels
+
+
+@pytest.mark.asyncio
+async def test_unreported_go_cancels_survive_a_restart():
+    class Store:
+        saved = None
+
+        async def set(self, key, value):
+            self.saved = (key, value)
+
+        async def get(self, key):
+            return self.saved[1] if self.saved and self.saved[0] == key else None
+
+    store = Store()
+    bot = RealGridBot()
+    bot.set_redis(store)
+    bot._go_cancels[("BTCTHB", "11")] = "BUY"
+    await bot._save_go_cancels()
+    restarted = RealGridBot()
+    restarted.set_redis(store)
+    await restarted._load_go_cancels()
+    assert restarted._go_cancels == {("BTCTHB", "11"): "BUY"}
