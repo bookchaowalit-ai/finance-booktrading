@@ -140,6 +140,9 @@ func exitSize(ctx context.Context, ex gridExchange, provider, symbol string, pos
 		if qty > 0 {
 			return qty, dust, 0
 		}
+		if owned >= 0 {
+			return 0, dust, 0 // all of it is locked now: a sale could only take other coins
+		}
 		return math.Floor(quantity*1e8+1e-4) / 1e8, dust, 0 // no more decimals than any coin has
 	}
 	if owned >= 0 {

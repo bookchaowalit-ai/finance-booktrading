@@ -1028,3 +1028,14 @@ func TestABuyCancelledByAStopIsNotForgottenOnOneMiss(t *testing.T) {
 		t.Fatalf("sells = %+v", s)
 	}
 }
+
+// No lot rules, and the balance says that all coins are locked: nothing is sent.
+func TestAnExitDoesNotGuessWhenAllCoinsAreLocked(t *testing.T) {
+	svc, _, book, ex, _ := exitGrid(stopAt(5))
+	book.position, book.cost, book.provider = 1, 100, "binance"
+	ex.sizeErr, ex.gone = errors.New("exchange info down"), true
+	svc.gridStep(context.Background(), testGrid, book, 80, ex)
+	if len(ex.orders) != 0 || book.position != 1 {
+		t.Fatalf("orders=%v position=%v", ex.orders, book.position)
+	}
+}
