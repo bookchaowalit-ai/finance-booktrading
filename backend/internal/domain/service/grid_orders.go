@@ -153,13 +153,14 @@ func (o *gridPendingOrder) seen() bool { return !o.unknown || o.executedQty > 0 
 // passed. One it did confirm was there: it can leave the open orders before its
 // fill shows in the history, so it must be missing for that long. So must a
 // SELL: taken as never placed, it is sent again, and one late answer after a
-// time without any must not sell twice.
+// time without any must not sell twice. And so must an order a cancel was sent
+// for: it may have been there, and what it filled can show late.
 func (o *gridPendingOrder) gone(now time.Time) bool {
 	if o.missingSince.IsZero() {
 		o.missingSince = now
 	}
 	since := o.submittedAt
-	if !o.unknown || o.side == "SELL" {
+	if !o.unknown || o.side == "SELL" || o.cancelUnsure {
 		since = o.missingSince
 	}
 	return now.Sub(since) >= gridUnknownGrace

@@ -124,7 +124,12 @@ func TestBitkubFindsAnOldOrderByItsID(t *testing.T) {
 	if _, err := m.LookupOrderByClientIDSince(context.Background(), "THB_BTC", id, since); !errors.Is(err, ErrOrderNotFound) {
 		t.Fatalf("err = %v, want ErrOrderNotFound", err)
 	}
-	RestoreOrderRef("THB_BTC", id, "55@"+bitkubRef)
+	// The number of an order on the test network is another order here.
+	RestoreOrderRef("THB_BTC", id, "55@"+bitkubRef(&bitkub.Client{Testnet: true}))
+	if _, err := m.LookupOrderByClientIDSince(context.Background(), "THB_BTC", id, since); !errors.Is(err, ErrOrderNotFound) {
+		t.Fatalf("found by a test network ID: %v", err)
+	}
+	RestoreOrderRef("THB_BTC", id, "55@"+bitkubRef(m.bitkubClient))
 	r, err := m.LookupOrderByClientIDSince(context.Background(), "THB_BTC", id, since)
 	if err != nil || r.Status != "FILLED" || r.OrderID != 55 {
 		t.Fatalf("lookup = %+v, %v", r, err)
