@@ -357,7 +357,7 @@ class TrendFollowingBot:
         account = getattr(self, "_account", None)
         asset_free = balances.get(base_asset, 0)
         if asset_free > 0:
-            asset_free = max(0.0, asset_free - await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), account=account))
+            asset_free = max(0.0, asset_free - await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), account=account, other_keys=getattr(self, "_other_keys", None)))
         if asset_free < qty:
             qty = asset_free * 0.95
             # Floored: rounded up it could take coins of the Go bot
@@ -448,15 +448,16 @@ class TrendFollowingBot:
             if resp.status_code == 200:
                 data = resp.json()
                 self._account = data.get("account")
+                self._other_keys = data.get("other_keys") or None
                 self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:
             logger.warning("Failed to fetch balances: %s", e)
         return {}
 
-    async def _save_state(self, symbol: str):
+    async def _save_state(self, symbol: str) -> bool:
         if not self._redis:
-            return
+            return True
         state = self.states[symbol]
         data = {
             "position_base": state.position_base,
@@ -478,10 +479,13 @@ class TrendFollowingBot:
             })
         except Exception as e:
             logger.warning("Failed to save trend state for %s: %s", symbol, e)
+            return False
+        return True
 
-    async def _load_states(self):
+    async def _load_states(self) -> bool:
         if not self._redis:
-            return
+            return False
+        read = True
         for cfg in self.configs:
             try:
                 data = await self._redis.hgetall(f"trend_bot:{cfg.symbol}:state")
@@ -503,6 +507,8 @@ class TrendFollowingBot:
                                 cfg.symbol, state.total_trades, state.position_base, state.realized_pnl_thb)
             except Exception as e:
                 logger.warning("Failed to load trend state for %s: %s", cfg.symbol, e)
+                read = False
+        return read
 
     def get_status(self) -> Dict:
         result = {}

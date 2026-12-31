@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -94,9 +93,9 @@ type RealOrderRequest struct {
 	Account string `json:"account,omitempty"`
 }
 
-// account names the exchange and the keys in use, without telling the keys.
-func (h *TradeHandler) account(provider config.ExchangeProvider) string {
-	return string(provider) + ":" + h.manager.AccountTag(string(provider))
+// accountName names the exchange and the keys of an account, without telling the keys.
+func accountName(provider config.ExchangeProvider, account *exchange.ExchangeManager) string {
+	return string(provider) + ":" + account.AccountTag(string(provider))
 }
 
 type TradeStatusResponse struct {
@@ -146,7 +145,12 @@ func (h *TradeHandler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 
 	// The provider is read once: the order goes to the exchange recorded.
 	provider := h.manager.GetCurrentProvider()
-	if req.Account != "" && req.Account != h.account(provider) {
+	account, _, err := h.manager.StrategyAccount(r.Context(), provider)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error() + ", order not placed"})
+		return
+	}
+	if req.Account != "" && req.Account != accountName(provider, account) {
 		// 409, not 5xx: the order was definitely not sent.
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "the exchange or its keys changed since the balance was read, order not placed"})
 		return
@@ -170,7 +174,7 @@ func (h *TradeHandler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	result, err := h.manager.PlaceOrderOn(r.Context(), provider, req.Symbol, req.Side, req.Quantity, req.Price)
+	result, err := h.manager.PlaceForStrategy(r.Context(), provider, account.AccountTag(string(provider)), req.Symbol, req.Side, req.Quantity, req.Price)
 	if err != nil {
 		logger.Error("Real trade order failed", "error", err)
 		writeJSON(w, placeOrderErrorStatus(err), map[string]string{
@@ -181,7 +185,7 @@ func (h *TradeHandler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 
 	// Persist trade to database
 	if h.db != nil {
-		h.persistTrade(r.Context(), string(provider), req, result)
+		h.persistTrade(r.Context(), account, string(provider), req, result)
 	}
 
 	logger.Info("Real trade order placed successfully",
@@ -203,10 +207,21 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	account := h.account(h.manager.GetCurrentProvider())
-	balances, err := h.manager.GetBalances(r.Context())
-	if err == nil && account != h.account(h.manager.GetCurrentProvider()) {
-		err = errors.New("the exchange or its keys changed, read the balances again")
+	var (
+		provider = h.manager.GetCurrentProvider()
+		account  *exchange.ExchangeManager
+		own      bool
+		err      error
+	)
+	if r.URL.Query().Get("account") == mainAccount { // to look at, not to trade on
+		account = h.manager.Snapshot()
+		provider = account.GetCurrentProvider()
+	} else {
+		account, own, err = h.manager.StrategyAccount(r.Context(), provider)
+	}
+	var balances []exchange.Balance
+	if err == nil {
+		balances, err = account.GetBalances(r.Context())
 	}
 	if err != nil {
 		logger.Error("Failed to get balances", "error", err)
@@ -214,9 +229,15 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	mainKeys := []string{}
+	if own {
+		mainKeys = h.manager.SeparateAccounts(r.Context(), provider, account)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"balances": balances,
-		"account":  account,
+		"account":  accountName(provider, account),
+		// Coins the Go bot bought with these keys are on another account.
+		"other_keys": mainKeys,
 	})
 }
 
@@ -248,14 +269,20 @@ func (h *TradeHandler) TradeStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provider := string(h.manager.GetCurrentProvider())
+	current := h.manager.GetCurrentProvider()
+	provider := string(current)
+	account, _, err := h.manager.StrategyAccount(r.Context(), current)
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+		return
+	}
 
 	// Check env config keys first (in-memory apiKeys)
 	hasKeys := false
 	testnet := true
 
 	// Check if we have keys configured (from env or DB)
-	exchanges := h.manager.GetSupportedExchanges()
+	exchanges := account.GetSupportedExchanges()
 	for _, ex := range exchanges {
 		if ex.Provider == provider && ex.Connected {
 			hasKeys = true
@@ -341,7 +368,7 @@ func (h *TradeHandler) TradeHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 // persistTrade saves a real trade to the database
-func (h *TradeHandler) persistTrade(ctx context.Context, provider string, req RealOrderRequest, result interface{}) {
+func (h *TradeHandler) persistTrade(ctx context.Context, account *exchange.ExchangeManager, provider string, req RealOrderRequest, result interface{}) {
 	pctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -378,7 +405,7 @@ func (h *TradeHandler) persistTrade(ctx context.Context, provider string, req Re
 	// hardcoding — this table must reflect whether the order actually went
 	// to mainnet or testnet.
 	testnet := true
-	for _, ex := range h.manager.GetSupportedExchanges() {
+	for _, ex := range account.GetSupportedExchanges() {
 		if ex.Provider == provider {
 			testnet = ex.Testnet
 			break
@@ -403,6 +430,8 @@ type CancelOrderRequest struct {
 	OrderID int64  `json:"orderId"`
 	// Exchange, when set, pins the cancel to that provider (see pinnedProvider).
 	Exchange string `json:"exchange,omitempty"`
+	// Account "main" is the main bot's account, see accountOf.
+	Account string `json:"account,omitempty"`
 }
 
 // pinnedProvider is the provider a request names, or the current one. The
@@ -447,7 +476,27 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	orders, err := h.manager.GetOpenOrdersOn(r.Context(), provider, symbol)
+	ctx, cancel := r.Context(), func() {}
+	main := r.URL.Query().Get("account") == mainAccount
+	if main { // unread strategy keys must not hold up the kill switch here
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+	}
+	account, own, err := h.manager.StrategyAccount(ctx, provider)
+	cancel()
+	keysUnread := main && err != nil
+	if main {
+		if err == nil && !own {
+			// One account for all bots: the list without a name has them all.
+			writeJSON(w, http.StatusOK, map[string]any{"symbol": symbol, "orders": []exchange.Order{}, "own_account": false})
+			return
+		}
+		// Also when nobody knows whether there are two: these can be cancelled.
+		account, own, err = h.manager.Snapshot(), true, nil
+	}
+	var orders any
+	if err == nil {
+		orders, err = account.GetOpenOrdersOn(r.Context(), provider, symbol)
+	}
 	if err != nil {
 		logger.Error("Failed to get open orders", "error", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
@@ -455,9 +504,34 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"symbol": symbol,
-		"orders": orders,
+		"symbol":      symbol,
+		"orders":      orders,
+		"own_account": own,
+		"account":     accountName(provider, account),
+		// The stored main keys may be others than those just used: not all is listed.
+		"keys_unread": keysUnread,
 	})
+}
+
+// mainAccount names the main bot's account in a request. Without a name a
+// request is about the strategy bots' account.
+const mainAccount = "main"
+
+// byOrderID reads one order by its ID: on the main account when that
+// is named, else with the strategy bots' keys and, when they have their own and
+// it fails, with the main keys. An exchange knows an ID on one account only.
+func (h *TradeHandler) byOrderID(ctx context.Context, provider config.ExchangeProvider, name string, do func(*exchange.ExchangeManager) error) error {
+	if name == mainAccount {
+		return do(h.manager)
+	}
+	account, own, err := h.manager.StrategyAccount(ctx, provider)
+	if err != nil {
+		return err
+	}
+	if err = do(account); err != nil && own && h.manager.HasKeys(provider) && do(h.manager) == nil {
+		return nil
+	}
+	return err
 }
 
 // GetOrderStatus handles GET /api/trade/order-status?symbol=BTCTHB&orderId=123
@@ -487,7 +561,11 @@ func (h *TradeHandler) GetOrderStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	order, err := h.manager.GetOrderStatusOn(r.Context(), provider, symbol, orderID)
+	var order any
+	err = h.byOrderID(r.Context(), provider, r.URL.Query().Get("account"), func(account *exchange.ExchangeManager) (err error) {
+		order, err = account.GetOrderStatusOn(r.Context(), provider, symbol, orderID)
+		return err
+	})
 	if err != nil {
 		logger.Error("Failed to get order status", "error", err, "symbol", symbol, "orderId", orderID)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
@@ -520,7 +598,16 @@ func (h *TradeHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := h.manager.CancelOrderOn(r.Context(), provider, req.Symbol, req.OrderID); err != nil {
+	// Only on the account that is named: the main bot's order is not cancelled
+	// because the strategy bots' account does not know it.
+	account := h.manager
+	if req.Account != mainAccount {
+		account, _, err = h.manager.StrategyAccount(r.Context(), provider)
+	}
+	if err == nil {
+		err = account.CancelOrderOn(r.Context(), provider, req.Symbol, req.OrderID)
+	}
+	if err != nil {
 		logger.Error("Failed to cancel order", "error", err)
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return

@@ -30,10 +30,13 @@ type ExchangeManager struct {
 	binanceTHAdapter *BinanceTHAdapter
 	bitkubClient     *bitkub.Client
 	apiKeys          map[string]*config.ExchangeAPIKey
-	fromEnv          map[string]bool // providers whose keys the server's settings hold: they load again at each start
+	unread           map[string]*config.ExchangeAPIKey // keys of the environment, not in use while the stored ones are not read
+	fromEnv          map[string]bool                   // providers whose keys the server's settings hold: they load again at each start
 	dbRepo           *database.APIKeyRepository
 	live             *ExchangeManager // what this is a Snapshot of, nil otherwise
 	selectedOnly     bool             // see SelectedOnly
+	rowPrefix        string           // before the provider in the stored keys, see strategyRow
+	strategy         *strategyAccount // the strategy bots' own keys, nil in a Snapshot
 	// sending is held (read) from the last check of keys and exchange until the
 	// order is out; a change of either takes it before mu. After the change no
 	// order goes out with what was before.
@@ -74,53 +77,98 @@ func NewExchangeManager(cfg *config.ExchangeConfig, dbRepo *database.APIKeyRepos
 		apiKeys:         cfg.APIKeys,
 		fromEnv:         map[string]bool{},
 		dbRepo:          dbRepo,
+		strategy:        newStrategyAccount(dbRepo),
 	}
 
-	// Initialize adapters from env config keys first
 	for provider, key := range cfg.APIKeys {
 		if key.Enabled && key.APIKey != "" {
 			manager.fromEnv[provider] = true
-			switch provider {
-			case string(config.ExchangeBinance):
-				manager.binanceAdapter = NewBinanceAdapter(key.APIKey, key.APISecret, key.UseTestnet)
-				manager.binanceExecutor = NewBinanceOrderExecutor(key.APIKey, key.APISecret, key.UseTestnet)
-			case string(config.ExchangeBinanceTH):
-				manager.binanceTHAdapter = NewBinanceTHAdapter(key.APIKey, key.APISecret)
-			case string(config.ExchangeBitkub):
-				manager.bitkubClient = bitkub.NewClient(key.APIKey, key.APISecret, key.UseTestnet)
-			}
 		}
 	}
 
-	// Load API keys from database and override config
-	if dbRepo == nil {
-		return manager
-	}
-	ctx := context.Background()
-	dbKeys, err := dbRepo.GetAllAPIKeys(ctx)
-	if err == nil && len(dbKeys) > 0 {
-		for _, key := range dbKeys {
-			manager.apiKeys[key.Provider] = &config.ExchangeAPIKey{
-				APIKey:     key.APIKey,
-				APISecret:  key.APISecret,
-				UseTestnet: key.UseTestnet,
-				Enabled:    true,
-			}
-
-			// Initialize adapters based on loaded keys (override env config)
-			switch key.Provider {
-			case string(config.ExchangeBinance):
-				manager.binanceAdapter = NewBinanceAdapter(key.APIKey, key.APISecret, key.UseTestnet)
-				manager.binanceExecutor = NewBinanceOrderExecutor(key.APIKey, key.APISecret, key.UseTestnet)
-			case string(config.ExchangeBinanceTH):
-				manager.binanceTHAdapter = NewBinanceTHAdapter(key.APIKey, key.APISecret)
-			case string(config.ExchangeBitkub):
-				manager.bitkubClient = bitkub.NewClient(key.APIKey, key.APISecret, key.UseTestnet)
-			}
+	// The stored keys go before those of the environment. While they cannot be
+	// read neither is used: the ones of the environment may be old, and of the
+	// account the strategy bots have now.
+	var dbKeys []database.ExchangeAPIKey
+	if dbRepo != nil {
+		var err error
+		if dbKeys, err = dbRepo.GetAllAPIKeys(context.Background()); err != nil {
+			logger.Error("The stored API keys cannot be read; no exchange keys are used until they can", "error", err)
+			manager.unread, manager.apiKeys = cfg.APIKeys, map[string]*config.ExchangeAPIKey{}
+			go manager.readKeysLater()
+			return manager
 		}
 	}
-
+	for provider, key := range cfg.APIKeys {
+		if manager.fromEnv[provider] {
+			manager.setClientLocked(provider, key)
+		}
+	}
+	manager.takeStored(dbKeys)
 	return manager
+}
+
+// keysRetry is how long to wait before the stored keys are read again.
+const keysRetry = 5 * time.Second
+
+// readKeysLater tries until the stored keys are read.
+func (m *ExchangeManager) readKeysLater() {
+	for {
+		time.Sleep(keysRetry)
+		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+		err := m.strategyReady(ctx)
+		cancel()
+		if err == nil {
+			logger.Info("The stored API keys are read now")
+			return
+		}
+	}
+}
+
+// takeStored puts the stored keys in place, and those of the environment that
+// waited for them.
+func (m *ExchangeManager) takeStored(keys []database.ExchangeAPIKey) {
+	stored := map[string]bool{}
+	for _, key := range keys {
+		stored[key.Provider] = true
+	}
+	for provider, key := range m.unread {
+		if m.fromEnv[provider] && !stored[provider] {
+			m.use(provider, key)
+		}
+	}
+	m.unread = nil
+	m.useStored(keys)
+	if selected := m.strategy.load(keys); selected != "" {
+		m.sending.Lock()
+		defer m.sending.Unlock()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.currentProvider = selected
+	}
+}
+
+// useStored puts the stored main keys in place of those of the environment.
+func (m *ExchangeManager) useStored(keys []database.ExchangeAPIKey) {
+	for _, key := range keys {
+		if !strings.HasPrefix(key.Provider, strategyRow) {
+			m.use(key.Provider, &config.ExchangeAPIKey{APIKey: key.APIKey, APISecret: key.APISecret, UseTestnet: key.UseTestnet, Enabled: true})
+		}
+	}
+}
+
+// setClientLocked makes the clients of provider from key. The caller holds mu,
+// or is the only one that has m yet.
+func (m *ExchangeManager) setClientLocked(provider string, key *config.ExchangeAPIKey) {
+	switch config.ExchangeProvider(provider) {
+	case config.ExchangeBinance:
+		m.binanceAdapter = NewBinanceAdapter(key.APIKey, key.APISecret, key.UseTestnet)
+		m.binanceExecutor = NewBinanceOrderExecutor(key.APIKey, key.APISecret, key.UseTestnet)
+	case config.ExchangeBinanceTH:
+		m.binanceTHAdapter = NewBinanceTHAdapter(key.APIKey, key.APISecret)
+	case config.ExchangeBitkub:
+		m.bitkubClient = bitkub.NewClient(key.APIKey, key.APISecret, key.UseTestnet)
+	}
 }
 
 // accountTag tells one API key and network from another without holding the key.
@@ -229,10 +277,28 @@ func (m *ExchangeManager) SetCurrentProvider(provider config.ExchangeProvider) e
 	return nil
 }
 
+// SelectProvider is SetCurrentProvider for the user's choice. It outlives a restart
+// once the strategy bots had keys of their own: on the exchange of the
+// environment they would sell other coins for those they hold.
+func (m *ExchangeManager) SelectProvider(ctx context.Context, provider config.ExchangeProvider) error {
+	if !m.HasKeys(provider) {
+		return fmt.Errorf("no API credentials configured for provider: %s", provider)
+	}
+	if m.strategy != nil && m.strategy.keepsSelected() {
+		if err := m.strategy.storeSelected(ctx, provider); err != nil {
+			return err
+		}
+	}
+	return m.SetCurrentProvider(provider)
+}
+
 // ConfigureExchange configures API keys for an exchange provider
 func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, useTestnet bool) error {
 	if useTestnet && provider == string(config.ExchangeBinanceTH) {
 		return errNoTestnetTH
+	}
+	if strings.HasPrefix(provider, strategyRow) {
+		return errStrategyRow
 	}
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
@@ -241,34 +307,17 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 	if m.dbRepo != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
 		defer cancel()
-		if err := m.dbRepo.SaveAPIKey(ctx, provider, apiKey, apiSecret, useTestnet); err != nil {
+		if err := m.dbRepo.SaveAPIKey(ctx, m.rowPrefix+provider, apiKey, apiSecret, useTestnet); err != nil {
 			return fmt.Errorf("failed to save to database: %w", err)
 		}
 	}
 
-	m.sending.Lock()
-	defer m.sending.Unlock()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	// Create or update API key configuration in memory
-	m.apiKeys[provider] = &config.ExchangeAPIKey{
+	m.use(provider, &config.ExchangeAPIKey{
 		APIKey:     apiKey,
 		APISecret:  apiSecret,
 		UseTestnet: useTestnet,
 		Enabled:    true,
-	}
-
-	// Re-initialize the appropriate adapter based on provider
-	switch config.ExchangeProvider(provider) {
-	case config.ExchangeBinance:
-		m.binanceAdapter = NewBinanceAdapter(apiKey, apiSecret, useTestnet)
-		m.binanceExecutor = NewBinanceOrderExecutor(apiKey, apiSecret, useTestnet)
-	case config.ExchangeBinanceTH:
-		m.binanceTHAdapter = NewBinanceTHAdapter(apiKey, apiSecret)
-	case config.ExchangeBitkub:
-		m.bitkubClient = bitkub.NewClient(apiKey, apiSecret, useTestnet)
-	}
+	})
 
 	return nil
 }
@@ -277,6 +326,9 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 // are dropped even when the database fails; the error then says the keys are still stored.
 // A running bot can then do nothing on that exchange until they are saved again.
 func (m *ExchangeManager) DeleteExchange(provider string) error {
+	if strings.HasPrefix(provider, strategyRow) {
+		return errStrategyRow
+	}
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
@@ -286,7 +338,7 @@ func (m *ExchangeManager) DeleteExchange(provider string) error {
 	if m.dbRepo != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
 		defer cancel()
-		if err := m.dbRepo.DeleteAPIKey(ctx, provider); err != nil {
+		if err := m.dbRepo.DeleteAPIKey(ctx, m.rowPrefix+provider); err != nil {
 			logger.Error("Could not delete API key from database", "provider", provider, "error", err)
 			return fmt.Errorf("the keys are out of use now, but still stored and would come back after a restart: try again")
 		}
@@ -346,6 +398,7 @@ func (m *ExchangeManager) bitkub() *bitkub.Client {
 type StoredAPIKeyInfo struct {
 	ID        string `json:"id"`
 	Exchange  string `json:"exchange"`
+	Account   string `json:"account,omitempty"` // "strategy" for the strategy bots' own keys
 	APIKey    string `json:"apiKey"`
 	APISecret string `json:"apiSecret"`
 	Testnet   bool   `json:"testnet"`
@@ -372,9 +425,18 @@ func (m *ExchangeManager) GetStoredAPIKeyInfos(ctx context.Context) ([]StoredAPI
 	}
 	result := make([]StoredAPIKeyInfo, 0, len(keys))
 	for _, k := range keys {
+		if strings.HasPrefix(k.Provider, proofRow) || k.Provider == selectedRow {
+			continue // no keys
+		}
+		provider, own := strings.CutPrefix(k.Provider, strategyRow)
+		account := ""
+		if own {
+			account = "strategy"
+		}
 		result = append(result, StoredAPIKeyInfo{
 			ID:        k.Provider,
-			Exchange:  k.Provider,
+			Exchange:  provider,
+			Account:   account,
 			APIKey:    maskSecret(k.APIKey),
 			APISecret: maskSecret(k.APISecret),
 			Testnet:   k.UseTestnet,

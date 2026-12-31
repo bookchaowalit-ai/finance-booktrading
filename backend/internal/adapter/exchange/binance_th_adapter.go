@@ -335,6 +335,31 @@ func (b *BinanceTHAdapter) GetOrderByClientID(ctx context.Context, symbol, clien
 	return order, nil
 }
 
+// DepositAddress returns where coin is deposited to this account.
+func (b *BinanceTHAdapter) DepositAddress(ctx context.Context, coin string) (string, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	req, err := signedGet(ctx, b.baseURL, "/api/v1/capital/deposit/address", b.apiKey, "coin="+coin, b.generateSignature)
+	if err != nil {
+		return "", err
+	}
+	resp, err := b.httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("deposit address: HTTP %d", resp.StatusCode)
+	}
+	var answer struct {
+		Address string `json:"address"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+		return "", err
+	}
+	return answer.Address, nil
+}
+
 // FindOrder searches the order history, see findInHistory.
 func (b *BinanceTHAdapter) FindOrder(ctx context.Context, symbol, clientOrderID string, since time.Time) (*Order, error) {
 	b.mu.RLock()

@@ -49,6 +49,7 @@ EXPECTED = {
     ("GET", "/api/ai/dashboard"): SERVICE,
     ("GET", "/api/grid/status"): PUBLIC,
     ("GET", "/api/real-grid/status"): PUBLIC,
+    ("POST", "/api/real-grid/account-change"): SERVICE,
     ("GET", "/api/real-grid/preflight"): PUBLIC,
     ("POST", "/api/real-grid/kill"): SERVICE,
     ("POST", "/api/real-grid/enable"): SERVICE,

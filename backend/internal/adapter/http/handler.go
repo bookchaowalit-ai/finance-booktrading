@@ -498,6 +498,7 @@ func (r *Router) RegisterExchangeRoutes(handler *ExchangeHandler) {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
+	r.mux.HandleFunc("/api/exchange/strategy-account", handler.StrategyAccount)
 	r.mux.HandleFunc("/api/exchange/configure", func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodGet {
 			handler.GetConfiguredExchanges(w, req)

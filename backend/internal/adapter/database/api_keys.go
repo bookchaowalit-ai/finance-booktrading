@@ -204,6 +204,9 @@ func (r *APIKeyRepository) GetAllAPIKeys(ctx context.Context) ([]ExchangeAPIKey,
 		}
 		keys = append(keys, key)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read all API keys: %w", err)
+	}
 
 	return keys, nil
 }

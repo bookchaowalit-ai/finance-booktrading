@@ -122,6 +122,7 @@ type BotStatus struct {
 type HeldCoins struct {
 	Symbol   string  `json:"symbol"`
 	Exchange string  `json:"exchange,omitempty"`
+	Keys     string  `json:"keys,omitempty"` // tag of the keys they were bought with, "" when not known
 	Quantity float64 `json:"quantity"`
 	Buying   float64 `json:"buying,omitempty"`
 	Selling  float64 `json:"selling,omitempty"`

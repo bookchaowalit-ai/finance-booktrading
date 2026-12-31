@@ -1472,6 +1472,48 @@ def register_routes(app: FastAPI):
         bot = get_real_grid_bot()
         return bot.get_status()
 
+    @app.post("/api/real-grid/account-change")
+    @auth_required
+    async def strategy_account_change(request: Request):
+        """Asked by the backend before it changes the keys of these bots' account:
+        what they still have there. ``orders_closed`` and ``coins_sold`` in the body
+        are the owner's word on what is settled at the exchange already."""
+        from app.dca_bot import get_dca_bot
+        from app.go_bot_coins import left_positions
+        from app.real_grid_bot import get_real_grid_bot
+        from app.trend_bot import get_trend_bot
+
+        body = await request.json()
+        orders_closed, coins_sold = body.get("orders_closed") is True, body.get("coins_sold") is True
+        grid = get_real_grid_bot()
+        use = await grid.account_change(orders_closed, coins_sold)
+        for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
+            if bot._running:
+                use["busy"].append(f"{name} is on")
+            else:
+                # Not started here: what an earlier run saved was never read.
+                bot._redis = bot._redis or grid._redis
+                if not await bot._load_states():
+                    use["busy"].append(f"{name}: saved coins not read")
+                    continue
+            try:
+                use["holding"] += await left_positions(grid._redis, name.lower(), set(bot.states), coins_sold and not use["busy"])
+            except Exception as e:
+                logger.warning("Saved %s positions not read: %s", name, e)
+                use["busy"].append(f"{name}: saved coins of symbols no longer traded not read")
+            for symbol, state in bot.states.items():
+                held = state.position_base if name == "trend" else state.total_bought_base - state.total_sold_base
+                if held > 1e-9 and coins_sold and not use["busy"]:
+                    if name == "trend":
+                        state.position_base = state.position_cost_thb = state.entry_price = 0.0
+                    else:
+                        state.total_sold_base = state.total_bought_base
+                elif held > 1e-9:
+                    use["holding"].append(f"{name} {symbol}")
+                if not bot._running and not await bot._save_state(symbol):
+                    use["busy"].append(f"{name} {symbol}: not saved")
+        return use
+
     @app.get("/api/real-grid/preflight")
     async def real_grid_preflight(symbols: Optional[str] = None):
         """Run public, read-only readiness checks for one or more symbols."""
@@ -1515,7 +1557,7 @@ def register_routes(app: FastAPI):
         if not bot.enable():
             raise HTTPException(
                 status_code=409,
-                detail="Risk manager is halted: reset it with POST /api/risk/reset first",
+                detail="Risk manager is halted: reset it with POST /api/risk/reset first. Right after a kill or a change of the bots' account, wait a minute and try again",
             )
         return {"status": "enabled", "message": "Real trading resumed"}
 
@@ -1728,18 +1770,20 @@ def register_routes(app: FastAPI):
         risk = get_risk_manager()
         journal = get_trade_journal()
 
-        # Fetch open orders from backend
+        # Fetch open orders from backend. The second list is empty when all bots
+        # share one account; one that cannot be read does not hide the other.
         open_orders = []
-        try:
-            async with _httpx.AsyncClient(timeout=10.0, event_hooks=backend_event_hooks()) as client:
-                resp = await client.get(
-                    f"{BACKEND_API_BASE}/api/trade/open-orders",
-                    params={"symbol": symbol},
-                )
-                if resp.status_code == 200:
-                    open_orders = resp.json().get("orders", [])
-        except Exception:
-            pass
+        for account in ({}, {"account": "main"}):
+            try:
+                async with _httpx.AsyncClient(timeout=10.0, event_hooks=backend_event_hooks()) as client:
+                    resp = await client.get(
+                        f"{BACKEND_API_BASE}/api/trade/open-orders",
+                        params={"symbol": symbol, **account},
+                    )
+                    if resp.status_code == 200:
+                        open_orders += resp.json().get("orders") or []
+            except Exception as e:
+                logger.warning("Daily report: open orders not read: %s", e)
 
         # Fetch filled trades from backend
         filled_trades = []
@@ -2548,7 +2592,7 @@ def register_routes(app: FastAPI):
         try:
             from app.real_grid_bot import BACKEND_API_BASE
             async with httpx.AsyncClient(timeout=10.0, event_hooks=backend_event_hooks()) as client:
-                resp = await client.get(f"{BACKEND_API_BASE}/api/trade/balances")
+                resp = await client.get(f"{BACKEND_API_BASE}/api/trade/balances", params={"account": "main"})
                 if resp.status_code == 200:
                     balances_raw = resp.json().get("balances", [])
         except Exception as e:

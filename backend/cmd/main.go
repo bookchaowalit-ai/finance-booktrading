@@ -464,6 +464,7 @@ func main() {
 		}
 	}
 	strategyToken := os.Getenv("AUTH_TOKEN")
+	exchangeHandler.SetStrategyUse(httpadapter.AskStrategyUse(strategyUpstream, strategyToken))
 	strategyProxy, err := httpadapter.NewStrategyProxy(httpadapter.StrategyProxyConfig{
 		UpstreamURL:  strategyUpstream,
 		ServiceToken: strategyToken,

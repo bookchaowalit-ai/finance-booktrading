@@ -1,8 +1,13 @@
 package http
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +24,190 @@ type ExchangeHandler struct {
 	balanceCache map[string]*cachedBalance
 	cacheMu      sync.RWMutex
 	cacheTTL     time.Duration
+
+	// strategyUse asks the strategy service what its bots still have on their
+	// account; nil refuses every change of it.
+	strategyUse func(ctx context.Context, checked OwnerChecked) (StrategyUse, error)
+	moving      sync.Mutex // one change of keys at a time
+}
+
+// StrategyUse is what stands in the way of moving the strategy bots to
+// another account.
+type StrategyUse struct {
+	Busy    []string `json:"busy"`    // bots that run
+	Orders  []string `json:"orders"`  // orders that may still be open
+	Holding []string `json:"holding"` // coins the bots remember to have
+}
+
+// SetStrategyUse sets how the strategy service is asked.
+func (h *ExchangeHandler) SetStrategyUse(ask func(ctx context.Context, checked OwnerChecked) (StrategyUse, error)) {
+	h.strategyUse = ask
+}
+
+// OwnerChecked is what the owner saw at the exchange. The bots forget the orders
+// and coins it settles: kept, they would be traded on the other account.
+type OwnerChecked struct {
+	OrdersClosed bool `json:"orders_closed"` // no order of these bots is open, and the unsure ones did not fill
+	CoinsSold    bool `json:"coins_sold"`    // the coins these bots held are sold
+}
+
+// AskStrategyUse asks the strategy service at baseURL.
+func AskStrategyUse(baseURL, serviceToken string) func(ctx context.Context, checked OwnerChecked) (StrategyUse, error) {
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	return func(ctx context.Context, checked OwnerChecked) (use StrategyUse, err error) {
+		body, err := json.Marshal(checked)
+		if err != nil {
+			return use, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/real-grid/account-change", bytes.NewReader(body))
+		if err != nil {
+			return use, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if serviceToken != "" {
+			req.Header.Set("Authorization", "Bearer "+serviceToken)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return use, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return use, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		var answer struct {
+			Busy    *[]string `json:"busy"`
+			Orders  *[]string `json:"orders"`
+			Holding *[]string `json:"holding"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+			return use, err
+		}
+		if answer.Busy == nil || answer.Orders == nil || answer.Holding == nil {
+			return use, errors.New("no answer in it")
+		}
+		return StrategyUse{Busy: *answer.Busy, Orders: *answer.Orders, Holding: *answer.Holding}, nil
+	}
+}
+
+// moveTimeout bounds one change of the strategy bots' account, within the server's
+// time to answer.
+const moveTimeout = 25 * time.Second
+
+// StrategyAccountRequest changes the keys only the strategy bots use.
+type StrategyAccountRequest struct {
+	Provider   string `json:"provider"`
+	APIKey     string `json:"api_key"`
+	APISecret  string `json:"api_secret"`
+	UseTestnet bool   `json:"use_testnet"`
+	// What the owner says, for this change only.
+	CoinsMoved bool `json:"coins_moved"` // the coins these bots hold are on the account they get
+	OwnerChecked
+}
+
+// mayMoveStrategy refuses to change the strategy bots' account under a bot that
+// runs, or that may have orders or coins there which the owner did not check: it
+// would leave them behind and trade the same coins on the wrong account.
+func (h *ExchangeHandler) mayMoveStrategy(ctx context.Context, req StrategyAccountRequest) error {
+	if h.strategyUse == nil {
+		return errors.New("the strategy service cannot be asked whether its bots stand still")
+	}
+	use, err := h.strategyUse(ctx, req.OwnerChecked)
+	if err != nil {
+		return fmt.Errorf("nothing changed: the strategy service does not say whether its bots stand still: %w", err)
+	}
+	if len(use.Busy) > 0 {
+		return fmt.Errorf("nothing changed: stop the grid, DCA and trend bots with the kill switch first (%s)", strings.Join(use.Busy, ", "))
+	}
+	if len(use.Orders) > 0 {
+		return fmt.Errorf("nothing changed: orders of these bots may still be open (%s). Use the kill switch again, or check at the exchange that none is open and confirm that", strings.Join(use.Orders, ", "))
+	}
+	if len(use.Holding) > 0 && !req.CoinsMoved {
+		return fmt.Errorf("nothing changed: these bots still count on coins (%s). Sell them or move them to the other account, and confirm which", strings.Join(use.Holding, ", "))
+	}
+	return nil
+}
+
+// mayLeaveExchange refuses to select another exchange while the strategy bots
+// have orders or coins, when they have an account of their own on this one or on
+// the next: they would go on with those on another account.
+func (h *ExchangeHandler) mayLeaveExchange(ctx context.Context, next config.ExchangeProvider) error {
+	current := h.manager.GetCurrentProvider()
+	if next == current {
+		return nil
+	}
+	_, own, err := h.manager.StrategyAccount(ctx, current)
+	if err == nil && !own {
+		_, own, err = h.manager.StrategyAccount(ctx, next)
+	}
+	if err != nil || !own {
+		return err
+	}
+	return h.mayMoveStrategy(ctx, StrategyAccountRequest{})
+}
+
+// StrategyAccount handles POST and DELETE /api/exchange/strategy-account. It has
+// an address of its own: an older backend must not take these for the main keys.
+func (h *ExchangeHandler) StrategyAccount(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+		return
+	}
+	var req StrategyAccountRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Provider == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
+		return
+	}
+	if r.Method == http.MethodPost && (req.APIKey == "" || req.APISecret == "" || strings.Contains(req.APIKey+req.APISecret, "****")) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The full API key and secret are required"})
+		return
+	}
+	if req.UseTestnet {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The strategy bots' own account has no testnet: these keys would trade real money"})
+		return
+	}
+	if req.CoinsMoved && req.CoinsSold { // sold ones are forgotten, moved ones must not be
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nothing changed: say either that the coins were moved or that they were sold, not both"})
+		return
+	}
+	h.moving.Lock()
+	defer h.moving.Unlock()
+	defer h.manager.PauseStrategyOrders()()
+	ctx, cancel := context.WithTimeout(r.Context(), moveTimeout)
+	defer cancel()
+	// Before the bots are told what the owner settled: they forget it for good.
+	_, own, err := h.manager.StrategyAccount(ctx, config.ExchangeProvider(req.Provider))
+	if err == nil && (req.Provider != string(config.ExchangeBinanceTH) || (r.Method == http.MethodDelete && !own)) {
+		err = errors.New("nothing changed: the strategy bots have no account of their own on this exchange")
+	}
+	// What the bots remember is about the exchange in use: the owner's word on
+	// another one must not make them forget it.
+	if err == nil && h.manager.GetCurrentProvider() != config.ExchangeProvider(req.Provider) {
+		err = errors.New("nothing changed: select this exchange first, then change the strategy bots' account on it")
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	ready := func(ctx context.Context) error {
+		if !req.OrdersClosed { // what the bots remember is not enough here: an answer may have been lost
+			return errors.New("nothing changed: check at the exchange that these bots have no open orders, and confirm that")
+		}
+		return h.mayMoveStrategy(ctx, req)
+	}
+	if r.Method == http.MethodPost {
+		// It asks when the new keys are found good: the bots forget what the
+		// owner settled, so not for keys that are refused.
+		err = h.manager.ConfigureStrategyAccount(ctx, req.Provider, req.APIKey, req.APISecret, ready)
+	} else if err = ready(ctx); err == nil {
+		err = h.manager.DeleteStrategyAccount(ctx, req.Provider)
+	}
+	h.invalidateCache()
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "success", "provider": req.Provider})
 }
 
 // cachedBalance stores a cached balance response
@@ -117,7 +306,14 @@ func (h *ExchangeHandler) SetExchange(w http.ResponseWriter, r *http.Request) {
 	}
 
 	provider := config.ExchangeProvider(req.Provider)
-	if err := h.manager.SetCurrentProvider(provider); err != nil {
+	h.moving.Lock()
+	defer h.moving.Unlock()
+	defer h.manager.PauseStrategyOrders()()
+	if err := h.mayLeaveExchange(r.Context(), provider); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if err := h.manager.SelectProvider(r.Context(), provider); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{
@@ -176,7 +372,14 @@ func (h *ExchangeHandler) ConfigureExchange(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Configure the exchange in the manager
-	if err := h.manager.ConfigureExchange(req.Provider, req.APIKey, req.APISecret, req.UseTestnet); err != nil {
+	h.moving.Lock()
+	defer h.moving.Unlock()
+	err := h.manager.CheckMainKeys(r.Context(), req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
+	if err == nil {
+		err = h.manager.ConfigureExchange(req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
+	}
+	h.invalidateCache()
+	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{
@@ -228,7 +431,19 @@ func (h *ExchangeHandler) DeleteExchange(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Delete from the manager
-	if err := h.manager.DeleteExchange(req.Provider); err != nil {
+	h.moving.Lock()
+	defer h.moving.Unlock()
+	// Without them a restart takes the main keys of the environment, which nobody
+	// compared with the strategy bots' account.
+	_, own, err := h.manager.StrategyAccount(r.Context(), config.ExchangeProvider(req.Provider))
+	if err == nil && own {
+		err = errors.New("nothing deleted: the strategy bots have an account of their own here. Replace the main keys, or delete the strategy bots' keys first")
+	}
+	if err == nil {
+		err = h.manager.DeleteExchange(req.Provider)
+	}
+	h.invalidateCache()
+	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{
@@ -325,14 +540,30 @@ func (h *ExchangeHandler) GetAllBalances(w http.ResponseWriter, r *http.Request)
 
 		// On a copy: a bot must never see another provider selected.
 		source := h.manager.Snapshot()
-		err := source.SetCurrentProvider(exchangeProvider)
+		name := key.Exchange
+		var err error
+		counted := true
+		if key.Account != "" {
+			name += " (" + key.Account + ")"
+			var own bool
+			source, own, err = h.manager.StrategyAccount(ctx, exchangeProvider)
+			if err == nil && !own {
+				continue // deleted meanwhile
+			}
+			// Money that may be the main account's is shown but not added twice.
+			counted = err == nil && (!h.manager.HasKeys(exchangeProvider) ||
+				slices.Contains(h.manager.SeparateAccounts(ctx, exchangeProvider, source), h.manager.AccountTag(key.Exchange)))
+		}
+		if err == nil {
+			err = source.SetCurrentProvider(exchangeProvider)
+		}
 		if err == nil {
 			balances, err = source.GetBalances(ctx)
 		}
 
 		if err != nil {
 			logger.Warn("Failed to fetch balances from exchange", "exchange", key.Exchange, "error", err)
-			allBalances[key.Exchange] = map[string]interface{}{
+			allBalances[name] = map[string]interface{}{
 				"connected": false,
 				"error":     err.Error(),
 				"balances":  []exchange.Balance{},
@@ -352,7 +583,7 @@ func (h *ExchangeHandler) GetAllBalances(w http.ResponseWriter, r *http.Request)
 			}
 		}
 
-		allBalances[key.Exchange] = map[string]interface{}{
+		allBalances[name] = map[string]interface{}{
 			"connected":    true,
 			"balances":     balances,
 			"totalTHB":     exchangeTotalTHB,
@@ -360,6 +591,9 @@ func (h *ExchangeHandler) GetAllBalances(w http.ResponseWriter, r *http.Request)
 			"balanceCount": len(balances),
 		}
 
+		if !counted {
+			continue
+		}
 		totalBalanceTHB += exchangeTotalTHB
 		totalBalanceUSD += exchangeTotalUSD
 	}

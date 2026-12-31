@@ -15,6 +15,8 @@ import { Key, Shield, CheckCircle, XCircle, Trash2, ExternalLink, Zap, Eye, EyeO
 interface StoredAPIKey {
   id: string;
   exchange: string;
+  /** 'strategy': keys only the grid, DCA and trend bots use. */
+  account?: string;
   apiKey: string;
   apiSecret: string;
   passphrase?: string;
@@ -24,12 +26,17 @@ interface StoredAPIKey {
   lastUsedAt?: string;
 }
 
+// What the owner confirms about the strategy bots, for one change of their keys.
+const NOTHING_CHECKED = { coins_moved: false, coins_sold: false, orders_closed: false };
+
 export default function APIKeysPage() {
   const { success, error, info } = useToast();
   const [apiKeys, setApiKeys] = useState<StoredAPIKey[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(false);
   const [selectedExchange, setSelectedExchange] = useState('bitkub');
+  const [selectedAccount, setSelectedAccount] = useState('');
+  const [checked, setChecked] = useState(NOTHING_CHECKED);
   const [formData, setFormData] = useState({
     apiKey: '',
     apiSecret: '',
@@ -78,17 +85,19 @@ export default function APIKeysPage() {
   // Save API keys to backend database
   const saveAPIKeys = async (keys: StoredAPIKey[]) => {
     try {
-      const keyToSave = keys.find(k => k.exchange === selectedExchange);
+      const keyToSave = keys.find(k => k.exchange === selectedExchange && (k.account ?? '') === selectedAccount);
 
       if (keyToSave) {
-        const response = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
+        const response = await fetch(`${API_BASE_URL}/api/exchange/${selectedAccount ? 'strategy-account' : 'configure'}`, {
           method: 'POST',
           headers: getAuthHeaders(true),
           body: JSON.stringify({
             provider: selectedExchange,
             api_key: keyToSave.apiKey,
             api_secret: keyToSave.apiSecret,
-            use_testnet: keyToSave.testnet,
+            use_testnet: keyToSave.testnet && !selectedAccount,
+            // Boxes ticked in an open delete question are not about these keys.
+            ...(selectedAccount && (deleteConfirmId ? NOTHING_CHECKED : checked)),
           }),
         });
 
@@ -125,15 +134,16 @@ export default function APIKeysPage() {
     }
 
     // Check if exchange already exists
-    const existingIndex = apiKeys.findIndex(k => k.exchange === selectedExchange);
+    const existingIndex = apiKeys.findIndex(k => k.exchange === selectedExchange && (k.account ?? '') === selectedAccount);
 
     const newKey: StoredAPIKey = {
       id: `key_${Date.now()}`,
       exchange: selectedExchange,
+      account: selectedAccount || undefined,
       apiKey: formData.apiKey,
       apiSecret: formData.apiSecret,
       passphrase: formData.passphrase || undefined,
-      testnet: formData.testnet,
+      testnet: formData.testnet && !selectedAccount,
       isActive: true,
       createdAt: new Date().toISOString(),
     };
@@ -147,6 +157,7 @@ export default function APIKeysPage() {
 
     // Save to backend first, then localStorage
     saveAPIKeys(updatedKeys);
+    setChecked(NOTHING_CHECKED);
     setFormData({ apiKey: '', apiSecret: '', passphrase: '', testnet: false });
   };
 
@@ -193,13 +204,14 @@ export default function APIKeysPage() {
   const handleDeleteKey = async (keyId: string) => {
     const keyToDelete = apiKeys.find(k => k.id === keyId);
 
+    setChecked(NOTHING_CHECKED);
     try {
       // Delete from backend first
       if (keyToDelete) {
-        const res = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
+        const res = await fetch(`${API_BASE_URL}/api/exchange/${keyToDelete.account ? 'strategy-account' : 'configure'}`, {
           method: 'DELETE',
           headers: getAuthHeaders(true),
-          body: JSON.stringify({ provider: keyToDelete.exchange }),
+          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account && checked) }),
         });
         if (!res.ok) {
           // The message says what is still stored; the list then shows what the server uses now.
@@ -233,6 +245,26 @@ export default function APIKeysPage() {
     return EXCHANGE_PROVIDERS[exchange as keyof typeof EXCHANGE_PROVIDERS];
   };
 
+  const checks = (
+    <div className="mt-1 space-y-1">
+      {([
+        ['coins_moved', 'I moved the coins these bots hold to the account they will use now'],
+        ['coins_sold', 'I sold the coins these bots held: they forget them'],
+        ['orders_closed', 'Required: I checked at the exchange that these bots have no open orders, and no fill is missing here'],
+      ] as const).map(([name, text]) => (
+        <label key={name} className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
+          <input
+            type="checkbox"
+            checked={checked[name]}
+            onChange={(e) => setChecked({ ...checked, [name]: e.target.checked })}
+            className="mt-1 w-3 h-3"
+          />
+          {text}
+        </label>
+      ))}
+    </div>
+  );
+
   return (
     <div className="h-full grid grid-cols-2 gap-2">
       {/* Left Column - Add API Key Form */}
@@ -247,15 +279,16 @@ export default function APIKeysPage() {
         <form onSubmit={handleSaveAPIKey} className="space-y-2 flex-1">
           {/* Exchange Selector */}
           <div>
-            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
+            <label htmlFor="key-exchange" className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
               Exchange
             </label>
             <select
+              id="key-exchange"
               value={selectedExchange}
               onChange={(e) => setSelectedExchange(e.target.value)}
               className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
             >
-              {Object.entries(EXCHANGE_PROVIDERS).map(([key, provider]) => (
+              {Object.entries(EXCHANGE_PROVIDERS).filter(([key]) => !selectedAccount || key === 'binance_th').map(([key, provider]) => (
                 <option key={key} value={key}>
                   {provider.name} {provider.thaiExchange && '🇹🇭'}
                 </option>
@@ -263,12 +296,40 @@ export default function APIKeysPage() {
             </select>
           </div>
 
+          {/* Which bots use the keys */}
+          <div>
+            <label htmlFor="key-account" className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
+              Used by
+            </label>
+            <select
+              id="key-account"
+              value={selectedAccount}
+              onChange={(e) => {
+                setSelectedAccount(e.target.value);
+                if (e.target.value) setSelectedExchange('binance_th');
+              }}
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
+            >
+              <option value="">Main bot (and every bot without its own keys)</option>
+              <option value="strategy">Grid, DCA and trend bots only</option>
+            </select>
+            {selectedAccount === 'strategy' && (
+              <p role="note" className="mt-1 text-xs text-yellow-700 dark:text-yellow-400">
+                Use the keys of a separate account or sub-account. First stop these bots with the kill switch, then
+                sell the coins they hold or move them: they will not see the main account any more. Works on Binance TH only.
+              </p>
+            )}
+            {selectedAccount === 'strategy' && !deleteConfirmId && checks}
+          </div>
+
           {/* Testnet Toggle */}
           <div className="flex items-center justify-between">
-            <label className="text-xs text-gray-600 dark:text-gray-400">Testnet</label>
+            <label htmlFor="key-testnet" className="text-xs text-gray-600 dark:text-gray-400">Testnet</label>
             <input
+              id="key-testnet"
               type="checkbox"
-              checked={formData.testnet}
+              checked={formData.testnet && !selectedAccount}
+              disabled={!!selectedAccount}
               onChange={(e) => setFormData({ ...formData, testnet: e.target.checked })}
               className="w-3 h-3"
             />
@@ -337,6 +398,11 @@ export default function APIKeysPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold">{provider.name}</span>
                         {provider.thaiExchange && <span>🇹🇭</span>}
+                        {key.account === 'strategy' && (
+                          <span className="text-xs bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 px-1 rounded">
+                            Grid, DCA, trend
+                          </span>
+                        )}
                         {key.testnet && (
                           <span className="text-xs bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 px-1 rounded">
                             Testnet
@@ -344,13 +410,13 @@ export default function APIKeysPage() {
                         )}
                       </div>
                       <div className="flex gap-1">
-                        <button
+                        {!key.account && <button
                           onClick={() => handleToggleActive(key.id)}
                           className={key.isActive ? 'text-green-600' : 'text-gray-400'}
                           title={key.isActive ? 'Active' : 'Inactive'}
                         >
                           {key.isActive ? <CheckCircle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
-                        </button>
+                        </button>}
                         {deleteConfirmId === key.id ? (
                           <>
                             <button
@@ -361,7 +427,10 @@ export default function APIKeysPage() {
                               Yes
                             </button>
                             <button
-                              onClick={() => setDeleteConfirmId(null)}
+                              onClick={() => {
+                                setChecked(NOTHING_CHECKED);
+                                setDeleteConfirmId(null);
+                              }}
                               className="text-xs text-gray-500 hover:text-gray-700"
                               aria-label="Cancel delete"
                             >
@@ -370,7 +439,10 @@ export default function APIKeysPage() {
                           </>
                         ) : (
                           <button
-                            onClick={() => setDeleteConfirmId(key.id)}
+                            onClick={() => {
+                              setChecked(NOTHING_CHECKED);
+                              setDeleteConfirmId(key.id);
+                            }}
                             className="text-red-600 hover:text-red-700"
                             aria-label="Delete API key"
                             title="Delete"
@@ -380,6 +452,12 @@ export default function APIKeysPage() {
                         )}
                       </div>
                     </div>
+                    {deleteConfirmId === key.id && key.account === 'strategy' && (
+                      <p role="alert" className="mb-1 text-xs text-red-600 dark:text-red-400">
+                        The grid, DCA and trend bots will trade on the main account again. Stop them first.
+                      </p>
+                    )}
+                    {deleteConfirmId === key.id && key.account === 'strategy' && checks}
                     <div className="text-xs text-gray-500 dark:text-gray-400">
                       Key: {key.apiKey.substring(0, 8)}...{key.apiKey.substring(-8)}
                     </div>
