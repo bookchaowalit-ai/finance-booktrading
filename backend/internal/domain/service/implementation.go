@@ -1963,7 +1963,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	currentPrice, err := fetchPriceFor(ctx, book.exiting != "", manager, client, book.holdingProvider(), grid.symbol)
 	if err != nil {
 		logger.Info("Error getting ticker", "error", err)
-		if book.pending == nil && book.exiting == "" {
+		if book.pending == nil && book.exiting == "" && len(book.lost) == 0 {
 			return
 		}
 		// An open order is still looked up and cancelled, and an exit that

@@ -42,8 +42,9 @@ type ExchangeManager struct {
 	// order goes out with what was before.
 	sending sync.RWMutex
 	paused  bool // the main keys are being changed; guarded by sending
-	// unsureAt is when an order last got no clear answer, by provider.
-	unsureAt sync.Map
+	// sentAt is when an order was last sent, unsureAt when one last got no clear
+	// answer, by provider.
+	sentAt, unsureAt sync.Map
 }
 
 // Balance represents exchange balance
@@ -532,7 +533,7 @@ func (m *ExchangeManager) PlaceOrder(ctx context.Context, symbol string, side st
 // PlaceOrderOn places an order on the given provider, so a caller can record
 // the provider it trades on before submitting and never race a provider switch.
 func (m *ExchangeManager) PlaceOrderOn(ctx context.Context, provider config.ExchangeProvider, symbol string, side string, quantity float64, price float64) (placed interface{}, err error) {
-	defer func() { m.noteUnsure(provider, err) }()
+	defer func() { m.noteSent(provider, err) }()
 	switch provider {
 	case config.ExchangeBinance:
 		return m.placeBinanceOrder(ctx, symbol, side, quantity, price)
@@ -584,7 +585,7 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 		return nil, fmt.Errorf("%s is not the selected exchange any more", provider) // not sent
 	}
 	NoteSent(symbol, clientOrderID, side, quantity)
-	defer func() { m.noteUnsure(provider, err) }() // before sending is released
+	defer func() { m.noteSent(provider, err) }() // before sending is released
 
 	switch provider {
 	case config.ExchangeBinance:
@@ -912,24 +913,46 @@ func (m *ExchangeManager) PauseOrders() (resume func()) {
 	return func() { set(false) }
 }
 
-// unsureGrace is how long an order without an answer can still show up.
-const unsureGrace = time.Minute
+// unsureGrace is how long an order without an answer can still show up, lookGrace
+// how long before a change of keys the owner may have looked at the open orders.
+const (
+	unsureGrace = time.Minute
+	lookGrace   = 5 * time.Minute
+)
 
-func (m *ExchangeManager) noteUnsure(provider config.ExchangeProvider, err error) {
-	if !IsOrderStateUnknown(err) {
-		return
-	}
+func (m *ExchangeManager) noteSent(provider config.ExchangeProvider, err error) {
 	if m.live != nil {
 		m = m.live
 	}
-	m.unsureAt.Store(provider, time.Now())
+	m.sentAt.Store(provider, time.Now())
+	if IsOrderStateUnknown(err) {
+		m.unsureAt.Store(provider, time.Now())
+	}
 }
 
-// OrderMayAppear reports whether an order sent a moment ago got no answer, so the
-// list of open orders may not show it yet. Call it with the orders paused.
+// NoteStart is called when the server starts: what was sent before is not known,
+// so an order may have been sent a moment ago on every exchange.
+func (m *ExchangeManager) NoteStart() {
+	for _, provider := range []config.ExchangeProvider{config.ExchangeBinance, config.ExchangeBinanceTH, config.ExchangeBitkub} {
+		m.noteSent(provider, ErrOrderStateUnknown)
+	}
+}
+
+func since(times *sync.Map, provider config.ExchangeProvider, grace time.Duration) bool {
+	at, ok := times.Load(provider)
+	return ok && time.Since(at.(time.Time)) < grace
+}
+
+// OrderMayAppear reports whether an order sent a moment ago may have got no answer, so
+// the list of open orders may not show it yet. Call it with the orders paused.
 func (m *ExchangeManager) OrderMayAppear(provider config.ExchangeProvider) bool {
-	at, ok := m.unsureAt.Load(provider)
-	return ok && time.Since(at.(time.Time)) < unsureGrace
+	return since(&m.unsureAt, provider, unsureGrace)
+}
+
+// OrderSentLately reports whether an order was sent since the owner may have
+// looked at the open orders. Call it with the orders paused.
+func (m *ExchangeManager) OrderSentLately(provider config.ExchangeProvider) bool {
+	return since(&m.sentAt, provider, lookGrace)
 }
 
 // SameMainKey reports whether these are the main keys in use on provider.

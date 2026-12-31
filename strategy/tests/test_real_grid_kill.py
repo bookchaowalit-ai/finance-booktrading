@@ -871,3 +871,14 @@ async def test_kill_goes_on_without_a_bot_that_cannot_be_made(monkeypatch):
     assert result["go_bot_stopped"] is True
     assert result["contained"] is True
     assert bot._containing == 0
+
+
+@pytest.mark.asyncio
+async def test_unsure_order_is_known_for_the_change_of_keys(monkeypatch):
+    bot, _ = _bot(monkeypatch)
+    dca = _other_bot(monkeypatch, bot)
+    dca._http.post = AsyncMock(return_value=_response(502))
+    await dca._send_order("http://backend/api/trade/order", ORDER)
+    dca.halt()
+    assert [o["symbol"] for o in dca.unsure_orders(bot.UNCERTAIN_GRACE_SEC)] == ["BTCTHB"]
+    assert dca.unsure_orders(0) == []

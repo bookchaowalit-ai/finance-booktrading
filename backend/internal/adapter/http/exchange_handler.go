@@ -42,33 +42,35 @@ func (h *ExchangeHandler) SetTradedSymbols(list func(ctx context.Context, exchan
 
 // mayLeaveMainKeys refuses to take the main keys out of use while orders are open
 // with them, or while that cannot be read: the kill switch could never cancel
-// those again. The owner can look at the exchange and say that none is.
+// those again. Where it cannot be read, the owner can look at the exchange and
+// say that none is. Call it with the orders paused.
 func (h *ExchangeHandler) mayLeaveMainKeys(ctx context.Context, provider config.ExchangeProvider, ordersClosed bool) error {
 	if !h.manager.HasKeys(provider) {
 		return nil
 	}
 	if h.manager.OrderMayAppear(provider) { // nor can the owner see it yet
-		return errors.New("nothing changed: an order sent a moment ago with the keys in use got no answer and may still open. Try again in a minute")
+		return errors.New("nothing changed: an order sent a moment ago with the keys in use may have got no answer and may still open. Try again in a minute")
 	}
-	if ordersClosed {
-		return nil
-	}
-	const confirm = "Cancel them, or check at the exchange that no order of the bots is open and confirm that"
-	if h.traded == nil {
-		return errors.New("nothing changed: it cannot be told whether orders are open with the keys in use. " + confirm)
-	}
-	symbols, err := h.traded(ctx, string(provider))
-	if err != nil {
-		return fmt.Errorf("nothing changed: it cannot be told whether orders are open with the keys in use: %w. %s", err, confirm)
+	unread := errors.New("the symbols that were traded are not known")
+	var symbols []string
+	if h.traded != nil {
+		symbols, unread = h.traded(ctx, string(provider))
 	}
 	for _, symbol := range symbols {
 		open, err := h.manager.OpenOrderCount(ctx, provider, symbol)
 		if err != nil {
-			return fmt.Errorf("nothing changed: the open orders of %s cannot be read with the keys in use: %w. %s", symbol, err, confirm)
+			unread = fmt.Errorf("%s: %w", symbol, err)
+		} else if open > 0 {
+			return fmt.Errorf("nothing changed: %d orders of %s are open with the keys in use, and the kill switch could not cancel them with others. Cancel them first", open, symbol)
 		}
-		if open > 0 {
-			return fmt.Errorf("nothing changed: %d orders of %s are open with the keys in use, and the kill switch could not cancel them with others. %s", open, symbol, confirm)
-		}
+	}
+	switch {
+	case unread == nil:
+		return nil
+	case !ordersClosed:
+		return fmt.Errorf("nothing changed: the open orders cannot be read with the keys in use: %w. Check at the exchange that no order of the bots is open and confirm that", unread)
+	case h.manager.OrderSentLately(provider):
+		return errors.New("nothing changed: a bot sent an order with the keys in use within the last 5 minutes, maybe after you checked. Stop the bots, wait 5 minutes and check again")
 	}
 	return nil
 }

@@ -414,7 +414,7 @@ func TestTwoKeysOfOneAccountHaveOneReference(t *testing.T) {
 func TestAnOrderWithoutAnAnswerMayStillAppear(t *testing.T) {
 	m, _ := strategyPair(t, "unsure", "100", "addr-main")
 	_, _ = m.Snapshot().PlaceOrderWithClientIDOn(context.Background(), th, "BTCTHB", "SELL", 1, 100, "grid-u-1")
-	if m.OrderMayAppear(th) {
+	if m.OrderMayAppear(th) || !m.OrderSentLately(th) {
 		t.Fatal("this one was answered")
 	}
 	m.binanceTHAdapter = newTestTHAdapter(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
@@ -425,5 +425,13 @@ func TestAnOrderWithoutAnAnswerMayStillAppear(t *testing.T) {
 	m.unsureAt.Store(th, time.Now().Add(-unsureGrace))
 	if m.OrderMayAppear(th) {
 		t.Fatal("by now the list shows it")
+	}
+}
+
+func TestAfterAStartAnOrderMayHaveBeenSentBefore(t *testing.T) {
+	m := managerWith("main-start")
+	m.NoteStart()
+	if !m.OrderMayAppear(th) || !m.OrderSentLately(config.ExchangeBitkub) {
+		t.Fatal("the restart forgot the orders of a moment ago")
 	}
 }

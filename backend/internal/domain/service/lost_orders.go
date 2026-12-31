@@ -19,10 +19,12 @@ import (
 const lostRetry = 30 * time.Second
 
 // followLost looks for lost buys once and returns those to go on with. An open one is
-// cancelled. book puts a fill into the position, save stores that.
-func (s *BotServiceImpl) followLost(ctx context.Context, symbol string, lost []*gridPendingOrder, now time.Time, ex gridExchange, proof *buyProof, book func(*gridPendingOrder, float64), save func() error) (left []*gridPendingOrder) {
+// cancelled. provider is where the position is held ("" = none): the coins of
+// another exchange cannot join it and wait until it is closed. book puts a fill
+// into the position, save stores that.
+func (s *BotServiceImpl) followLost(ctx context.Context, symbol, provider string, lost []*gridPendingOrder, now time.Time, ex gridExchange, proof *buyProof, book func(*gridPendingOrder, float64), save func() error) (left []*gridPendingOrder) {
 	for _, order := range lost {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !order.booked && provider != "" && order.provider != provider {
 			left = append(left, order)
 			continue
 		}
@@ -30,8 +32,10 @@ func (s *BotServiceImpl) followLost(ctx context.Context, symbol string, lost []*
 			left = append(left, order)
 			continue
 		}
+		if order.booked {
+			provider = order.provider
+		}
 		if err := save(); err != nil {
-			order.booked = true
 			left = append(left, order) // its record goes when the fill is stored, not before
 			continue
 		}
@@ -74,6 +78,7 @@ func (s *BotServiceImpl) findLost(ctx context.Context, symbol string, order *gri
 	message, level := "ended without a fill", "info"
 	if quantity > 0 {
 		book(order, quantity)
+		order.booked = true
 		message, level = fmt.Sprintf("had bought %.8f; the exit rules watch those coins now", quantity), "warning"
 	}
 	logger.Warn("Lost buy found", "symbol", symbol, "clientOrderId", order.clientOrderID, "quantity", quantity)
@@ -87,32 +92,17 @@ func (s *BotServiceImpl) findLost(ctx context.Context, symbol string, order *gri
 	return true
 }
 
-// onOneExchange splits lost into those whose coins can join a position held on
-// provider ("" = none held), and the others: they wait until that is closed.
-func onOneExchange(lost []*gridPendingOrder, provider string) (mine, others []*gridPendingOrder) {
-	for _, order := range lost {
-		if provider == "" || order.provider == provider {
-			mine = append(mine, order)
-		} else {
-			others = append(others, order)
-		}
-	}
-	return mine, others
-}
-
 func (s *BotServiceImpl) followLostGrid(ctx context.Context, grid gridParams, book *gridBook, ex gridExchange) {
 	if len(book.lost) == 0 {
 		return
 	}
-	mine, others := onOneExchange(book.lost, book.holdingProvider())
-	left := s.followLost(ctx, grid.symbol, mine, book.now(), ex, book.heldProof(), func(order *gridPendingOrder, quantity float64) {
+	book.lost = s.followLost(ctx, grid.symbol, book.holdingProvider(), book.lost, book.now(), ex, book.heldProof(), func(order *gridPendingOrder, quantity float64) {
 		s.recordGridFill(grid, book, order, quantity)
 		if book.exiting == "" && book.stoppedBy != "" {
 			// It was bought before the stop that closed the rest.
 			book.exiting, book.exitRetryAt = book.stoppedBy, time.Time{}
 		}
 	}, func() error { return s.saveGrid(grid.symbol, book, book.pending) })
-	book.lost = append(left, others...)
 }
 
 func (s *BotServiceImpl) followLostAuto(ctx context.Context, orders *signalOrderBook, symbol string, ex gridExchange) {
@@ -126,15 +116,14 @@ func (s *BotServiceImpl) followLostAuto(ctx context.Context, orders *signalOrder
 		held, provider, proof = true, pos.provider, &known
 	}
 	s.runningMu.RUnlock()
-	mine, others := onOneExchange(orders.lost[symbol], provider)
-	left := s.followLost(ctx, symbol, mine, orders.now(), ex, proof, func(order *gridPendingOrder, quantity float64) {
+	left := s.followLost(ctx, symbol, provider, orders.lost[symbol], orders.now(), ex, proof, func(order *gridPendingOrder, quantity float64) {
 		if held {
 			order.stopReason = "" // the stop of an earlier position must not sell this one
 		}
 		s.recordSignalFill(ctx, orders, symbol, order, quantity)
 		held = true
 	}, func() error { return s.saveAuto(symbol, orders.pending[symbol]) })
-	if left = append(left, others...); len(left) == 0 {
+	if len(left) == 0 {
 		delete(orders.lost, symbol)
 	} else {
 		orders.lost[symbol] = left

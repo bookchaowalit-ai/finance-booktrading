@@ -1490,6 +1490,8 @@ def register_routes(app: FastAPI):
         for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
             if bot._running or bot._sending:
                 use["busy"].append(f"{name} is on")
+            elif bot.unsure_orders(grid.UNCERTAIN_GRACE_SEC):
+                use["busy"].append(f"{name}: an order sent a moment ago got no answer, try again in a minute")
             else:
                 # Not started here: what an earlier run saved was never read.
                 bot._redis = bot._redis or grid._redis

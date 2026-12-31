@@ -181,3 +181,25 @@ func TestALostAutoBuyWaitsForAnOpenBuyElsewhere(t *testing.T) {
 		t.Fatalf("position=%+v", svc.positions["BTCUSDT"])
 	}
 }
+
+// Two lost buys that filled on two exchanges are two positions, one after the other.
+func TestLostBuysOfTwoExchangesDoNotMix(t *testing.T) {
+	svc, book, ex, tick := lostGrid(t)
+	other := lostBuy(time.Now())
+	other.clientOrderID, other.provider = "c", "binance_th"
+	book.lost = append(book.lost, other)
+	ex.status["b"] = gridOrderReport{state: gridOrderDone, executedQty: 0.4}
+	ex.status["c"] = gridOrderReport{state: gridOrderDone, executedQty: 0.7}
+	tick()
+	if book.position != 0.4 || book.provider != "binance" || len(book.lost) != 1 || book.lost[0] != other {
+		t.Fatalf("position=%v on %s lost=%v", book.position, book.provider, book.lost)
+	}
+	for range 4 {
+		tick()
+	}
+	s := ex.sells()
+	if len(s) != 3 || s[1].quantity != 0.4 || s[1].provider != "binance" || s[2].quantity != 0.7 || s[2].provider != "binance_th" || book.position != 0 {
+		t.Fatalf("sells=%+v", s)
+	}
+	_ = svc
+}

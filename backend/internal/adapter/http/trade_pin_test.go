@@ -424,3 +424,19 @@ func TestMainKeysStayWhileOrdersMayBeOpen(t *testing.T) {
 		}
 	}
 }
+
+// The owner's word does not cover an order a bot sent after they looked.
+func TestTheOwnersWordIsNotForLaterOrders(t *testing.T) {
+	m := pinTestHandler().manager
+	if err := m.ConfigureExchange("bitkub", "main-one", "dummy", false); err != nil {
+		t.Fatal(err)
+	}
+	h := NewExchangeHandler(m)
+	h.SetTradedSymbols(func(context.Context, string) ([]string, error) { return []string{"BTCTHB"}, nil })
+	m.NoteStart()
+	rec := httptest.NewRecorder()
+	h.ConfigureExchange(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/configure", strings.NewReader(`{"provider":"bitkub","api_key":"next-one","api_secret":"dummy","orders_closed":true}`)))
+	if rec.Code == http.StatusOK {
+		t.Fatalf("changed: %s", rec.Body)
+	}
+}
