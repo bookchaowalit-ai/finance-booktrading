@@ -95,6 +95,7 @@ def _still_grid():
     bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
     bot.states["BTCTHB"] = state = RealGridState(symbol="BTCTHB")
     bot._enabled = False
+    bot._redis = AsyncMock()
     return bot, state
 
 
@@ -134,3 +135,9 @@ def test_what_was_settled_must_be_saved_before_the_account_changes():
     for _ in range(2):  # asked again without the owner's word: still not saved
         assert asyncio.run(bot.account_change(orders_closed=True, coins_sold=True))["busy"]
         assert asyncio.run(bot.account_change())["busy"]
+
+
+def test_the_account_stays_when_the_saved_lots_were_not_read():
+    bot, _ = _still_grid()
+    bot._redis = None
+    assert asyncio.run(bot.account_change(orders_closed=True, coins_sold=True))["busy"]

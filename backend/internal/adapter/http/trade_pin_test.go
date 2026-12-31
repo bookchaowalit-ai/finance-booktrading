@@ -265,7 +265,7 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 		h.StrategyAccount(rec, httptest.NewRequest(http.MethodDelete, "/api/exchange/strategy-account", strings.NewReader(body)))
 		return rec.Code, rec.Body.String()
 	}
-	const plain, moved = `{"provider":"binance_th"}`, `{"provider":"binance_th","coins_moved":true}`
+	const plain, moved = `{"provider":"binance_th","orders_closed":true}`, `{"provider":"binance_th","orders_closed":true,"coins_moved":true}`
 	own := func() bool {
 		_, own, _ := m.StrategyAccount(context.Background(), config.ExchangeBinanceTH)
 		return own
@@ -280,13 +280,14 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	if code, _ := del(moved); code != http.StatusBadRequest || !own() {
 		t.Error("changed without asking the strategy service")
 	}
+	refused("orders not looked at", `{"provider":"binance_th","coins_moved":true}`, StrategyUse{}, nil)
 	refused("no answer", moved, StrategyUse{}, errors.New("down"))
 	refused("running", moved, StrategyUse{Busy: []string{"grid is on"}}, nil)
 	refused("open orders", moved, StrategyUse{Orders: []string{"grid BTCTHB: open orders"}}, nil)
 	refused("holding coins", plain, StrategyUse{Holding: []string{"grid BTCTHB"}}, nil)
 	if code := func() int {
 		rec := httptest.NewRecorder()
-		h.StrategyAccount(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/strategy-account", strings.NewReader(`{"provider":"binance_th","api_key":"new-key","api_secret":"dummy"}`)))
+		h.StrategyAccount(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/strategy-account", strings.NewReader(`{"provider":"binance_th","api_key":"new-key","api_secret":"dummy","orders_closed":true}`)))
 		return rec.Code
 	}(); code != http.StatusBadRequest {
 		t.Errorf("replaced while holding coins: %d", code)

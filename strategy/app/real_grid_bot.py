@@ -697,7 +697,9 @@ class RealGridBot:
         busy, orders, holding = [], [], []
         if self._enabled:
             busy.append("grid is on")
-        if self._containment_running() or getattr(self, "_inflight_orders", 0) or self._tick_lock.locked():
+        if not self._redis:
+            busy.append("the grid's saved lots cannot be read, restart it with Redis running")
+        if getattr(self, "_resyncing", False) or self._containment_running() or getattr(self, "_inflight_orders", 0) or self._tick_lock.locked():
             busy.append("grid is stopping")
         if not busy:
             async with self._tick_lock:
@@ -1359,9 +1361,10 @@ class RealGridBot:
                 else:
                     result["unreconciled"].append({"symbol": sym, "orderId": oid, "reason": "uncertain_cancel"})
 
-    async def _drain_main_account(self, client, result: Dict, symbols: List[str]):
+    async def _drain_main_account(self, client, result: Dict, symbols: List[str]) -> bool:
         """Cancel every open order on the main bot's account when these bots have
-        one of their own. Nothing there is booked as the grid's."""
+        one of their own. Nothing there is booked as the grid's. False when all
+        bots share one account: the drain itself lists it then."""
         accounts = set()
         for symbol in symbols:
             try:
@@ -1372,7 +1375,7 @@ class RealGridBot:
                 resp.raise_for_status()
                 listed = resp.json()
                 if listed.get("own_account") is not True:
-                    return  # one account: the drain itself lists it
+                    return False
                 accounts.add(listed.get("account"))
                 if len(accounts) > 1:
                     logger.error("Kill: the main account changed during containment")
@@ -1391,6 +1394,7 @@ class RealGridBot:
                     result["cancelled"] += 1
                 else:
                     result["failed"].append({"symbol": symbol, "orderId": order.get("orderId")})
+        return True
 
     async def contain(self) -> Dict:
         """Stop the Go bot loop, then cancel every open exchange order.
@@ -1510,7 +1514,7 @@ class RealGridBot:
                 symbols = [cfg.symbol for cfg in self.configs]
                 symbols += sorted(sym for sym in go_symbols if sym not in symbols)
                 # At the same time as this account: neither waits for the other.
-                accounts = set()
+                accounts, own_account = set(), False
                 main_drain = asyncio.ensure_future(self._drain_main_account(client, result, list(symbols)))
 
                 for symbol in symbols:
@@ -1523,6 +1527,7 @@ class RealGridBot:
                         listed = resp.json()
                         orders = listed.get("orders") or []
                         accounts.add(listed.get("account"))
+                        own_account = own_account or listed.get("own_account") is True
                         if len(accounts) > 1:
                             logger.error("Kill: the account changed during containment")
                             result["failed"].append({"symbol": symbol, "orderId": None, "reason": "account_changed"})
@@ -1595,7 +1600,9 @@ class RealGridBot:
                         if executed is not None:
                             executions.append((symbol, order_id, side, executed, price, None))
 
-                await main_drain
+                if not await main_drain and own_account:
+                    logger.error("Kill: these bots got their own account during containment; the main one was not listed")
+                    result["failed"].append({"symbol": None, "orderId": None, "reason": "account_changed"})
                 go_cancels = list(self._go_cancels.items())
                 for (symbol, order_id), side in go_cancels:
                     await self._report_go_fill(client, result, symbol, order_id, side)
@@ -3925,6 +3932,7 @@ class RealGridBot:
         Returns True if restart was successful.
         """
         logger.warning("Force restarting Real Grid Bot")
+        self._resyncing = True  # no change of account meanwhile
         try:
             # Clear stuck detection state
             self._last_tick_time.clear()
@@ -3938,6 +3946,8 @@ class RealGridBot:
         except Exception as e:
             logger.error("Force restart failed: %s", e)
             return False
+        finally:
+            self._resyncing = False
 
     def get_notifications(self, limit: int = 20) -> List[dict]:
         """Get recent notifications (most recent first)."""

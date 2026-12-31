@@ -167,7 +167,12 @@ func (h *ExchangeHandler) StrategyAccount(w http.ResponseWriter, r *http.Request
 	defer h.manager.PauseStrategyOrders()()
 	ctx, cancel := context.WithTimeout(r.Context(), moveTimeout)
 	defer cancel()
-	ready := func(ctx context.Context) error { return h.mayMoveStrategy(ctx, req) }
+	ready := func(ctx context.Context) error {
+		if !req.OrdersClosed { // what the bots remember is not enough here: an answer may have been lost
+			return errors.New("nothing changed: check at the exchange that these bots have no open orders, and confirm that")
+		}
+		return h.mayMoveStrategy(ctx, req)
+	}
 	err := ready(ctx)
 	if err == nil {
 		if r.Method == http.MethodPost {

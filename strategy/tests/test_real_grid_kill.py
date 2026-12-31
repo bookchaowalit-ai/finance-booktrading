@@ -686,3 +686,20 @@ async def test_an_unread_main_account_does_not_stop_the_other_cancels(monkeypatc
     assert [b for u, b in posted if u.endswith("/api/trade/cancel-order")], "nothing cancelled"
     assert result["contained"] is False
     assert any(f.get("reason") == "main_account" for f in result["failed"])
+
+
+@pytest.mark.asyncio
+async def test_an_account_split_during_the_kill_is_not_contained(monkeypatch):
+    bot, _ = _bot(monkeypatch)
+    _with_main_account(bot, lambda symbol: _response(200, {"own_account": False, "orders": []}))
+    orig_get = bot._http.get.side_effect
+
+    async def get(url, params=None):
+        if url.endswith("/api/trade/open-orders") and params.get("account") != "main":
+            return _response(200, {"own_account": True, "account": "binance_th:new", "orders": []})
+        return await orig_get(url, params=params)
+
+    bot._http.get = AsyncMock(side_effect=get)
+    result = await bot.kill()
+    assert result["contained"] is False
+    assert any(f.get("reason") == "account_changed" for f in result["failed"])

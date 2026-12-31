@@ -250,7 +250,7 @@ export default function APIKeysPage() {
       {([
         ['coins_moved', 'I moved the coins these bots hold to the account they will use now'],
         ['coins_sold', 'I sold the coins these bots held: they forget them'],
-        ['orders_closed', 'I checked at the exchange: these bots have no open orders and the unsure ones did not fill'],
+        ['orders_closed', 'Required: I checked at the exchange that these bots have no open orders, and no fill is missing here'],
       ] as const).map(([name, text]) => (
         <label key={name} className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
           <input

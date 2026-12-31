@@ -82,7 +82,9 @@ func (m *ExchangeManager) strategyReady(ctx context.Context) error {
 	if loaded {
 		return nil
 	}
-	m.keysMu.Lock() // no key is saved between the read and its use
+	if !m.keysMu.TryLock() { // nor may a slow read hold up the other account's requests
+		return errors.New("the strategy bots' keys are being read, try again")
+	}
 	defer m.keysMu.Unlock()
 	keys, err := s.keys.dbRepo.GetAllAPIKeys(ctx)
 	if err != nil {
@@ -293,7 +295,18 @@ func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider
 	if err := ready(ctx); err != nil {
 		return err
 	}
-	return m.strategy.keys.ConfigureExchange(provider, apiKey, apiSecret, false)
+	if err := m.strategy.keys.ConfigureExchange(provider, apiKey, apiSecret, false); err != nil {
+		return err
+	}
+	m.strategy.prove(accountPair{name, main.AccountTag(provider), accountTag(apiKey, false)})
+	return nil
+}
+
+// prove keeps that the two keys were seen to be of different accounts.
+func (s *strategyAccount) prove(pair accountPair) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.proven[pair] = true
 }
 
 // CheckMainKeys refuses main keys that are not shown to be of another account
@@ -311,6 +324,7 @@ func (m *ExchangeManager) CheckMainKeys(ctx context.Context, provider, apiKey, a
 	if err != nil {
 		return fmt.Errorf("the strategy bots have an account of their own; use other keys here, or delete theirs first: %w", err)
 	}
+	m.strategy.prove(accountPair{name, accountTag(apiKey, useTestnet), strategy.AccountTag(provider)})
 	return nil
 }
 
