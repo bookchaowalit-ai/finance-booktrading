@@ -882,3 +882,17 @@ async def test_unsure_order_is_known_for_the_change_of_keys(monkeypatch):
     dca.halt()
     assert [o["symbol"] for o in dca.unsure_orders(bot.UNCERTAIN_GRACE_SEC)] == ["BTCTHB"]
     assert dca.unsure_orders(0) == []
+
+
+@pytest.mark.asyncio
+async def test_a_bot_is_mid_trade_until_its_loop_saved_the_order(monkeypatch):
+    bot, _ = _bot(monkeypatch)
+    dca = _other_bot(monkeypatch, bot)
+    dca.halt()
+    assert dca.mid_trade is False
+    dca._running = True
+    await dca._send_order("http://backend/api/trade/order", ORDER)
+    dca.halt()
+    assert dca.mid_trade is True
+    dca._unsaved -= {"BTCTHB"}  # what the loop does after its save
+    assert dca.mid_trade is False

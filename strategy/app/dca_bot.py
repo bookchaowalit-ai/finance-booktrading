@@ -183,6 +183,7 @@ class DCABot(StopsWithKill):
 
                 # Save state and log
                 await self._save_state(cfg.symbol)
+                self._unsaved -= {cfg.symbol}
                 logger.info(
                     "[DCA %s] price=%.2f avg=%.2f diff=%+.1f%% holdings=%.6f "
                     "realized=%.2f unrealized=%.2f trades=%d",

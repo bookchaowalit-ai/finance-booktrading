@@ -15,6 +15,8 @@ class BotHalted(RuntimeError):
 class StopsWithKill:
     _running = False
     _sending = 0
+    # Symbols of orders whose result the loop has not saved yet.
+    _unsaved: frozenset = frozenset()
     # Orders without a clear answer: they may show up at the exchange later.
     _unsure_orders: tuple = ()
 
@@ -29,6 +31,7 @@ class StopsWithKill:
         if not self._running:
             raise BotHalted("the bot was stopped, order not sent")
         self._sending += 1
+        self._unsaved |= {order["symbol"]}
         clear = False
         try:
             resp = await self._http.post(url, json=order)
@@ -38,6 +41,11 @@ class StopsWithKill:
             self._sending -= 1
             if not clear:
                 self._unsure_orders = (*self._unsure_orders, {"symbol": order["symbol"], "side": order["side"], "at": time.time()})
+
+    @property
+    def mid_trade(self) -> bool:
+        """The loop may still change and save its books."""
+        return bool(self._running or self._sending or self._unsaved)
 
     async def orders_sent(self, timeout: float) -> bool:
         """Wait until no order is on its way. False on timeout."""

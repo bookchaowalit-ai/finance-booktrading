@@ -1957,6 +1957,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 
 	ex := s.liveExchange(ctx, grid.symbol, manager, client)
 	if proof := book.heldProof(); proof != nil && !s.confirmAccount(ctx, grid.symbol, book.holdingProvider(), proof, ex) {
+		s.followLostGrid(ctx, grid, book, ex) // one that is open is cancelled all the same
 		return
 	}
 	s.refreshExitRule(ctx, grid.symbol, book)
@@ -1973,8 +1974,12 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	}
 
 	before, _ := book.held()
-	s.gridStep(ctx, grid, book, currentPrice, ex)
+	// First: a late fill may be the very buy the grid would send now. Its coins are
+	// judged by a new price below, and the grid goes on with the next tick.
 	s.followLostGrid(ctx, grid, book, ex)
+	if held, _ := book.held(); held <= before+positionEpsilon {
+		s.gridStep(ctx, grid, book, currentPrice, ex)
+	}
 	if held, _ := book.held(); held > before+positionEpsilon && ctx.Err() == nil {
 		// currentPrice is from before that buy filled: judge it by a new one.
 		if price, err := fetchPriceOn(ctx, manager, client, book.holdingProvider(), grid.symbol); err == nil {
