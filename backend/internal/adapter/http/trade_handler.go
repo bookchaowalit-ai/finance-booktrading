@@ -29,6 +29,8 @@ type TradeHandler struct {
 	// recorded; knownMarkets keeps the "provider|symbol" pairs it accepted.
 	marketExists func(ctx context.Context, provider config.ExchangeProvider, symbol string) error
 	knownMarkets sync.Map
+	// onMain keeps the orders the kill switch saw on the main account.
+	onMain sync.Map
 }
 
 // SetTradedSymbolRecorder makes PlaceOrder record each order's symbol and
@@ -174,7 +176,7 @@ func (h *TradeHandler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	result, err := account.PlaceOrderOn(r.Context(), provider, req.Symbol, req.Side, req.Quantity, req.Price)
+	result, err := h.manager.PlaceForStrategy(r.Context(), provider, account.AccountTag(string(provider)), req.Symbol, req.Side, req.Quantity, req.Price)
 	if err != nil {
 		logger.Error("Real trade order failed", "error", err)
 		writeJSON(w, placeOrderErrorStatus(err), map[string]string{
@@ -209,6 +211,9 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 
 	provider := h.manager.GetCurrentProvider()
 	account, own, err := h.manager.StrategyAccount(r.Context(), provider)
+	if r.URL.Query().Get("account") == "main" { // to look at, not to trade on
+		account, own, err = h.manager.Snapshot(), false, nil
+	}
 	var balances []exchange.Balance
 	if err == nil {
 		balances, err = account.GetBalances(r.Context())
@@ -222,8 +227,9 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"balances": balances,
 		"account":  accountName(provider, account),
-		// The Go bot's coins are on another account: none of these are its.
-		"separate": own && h.manager.SeparateAccounts(r.Context(), provider, account),
+		// The coins the Go bot bought with the keys main_keys are on another account.
+		"separate":  own && h.manager.SeparateAccounts(r.Context(), provider, account),
+		"main_keys": h.manager.AccountTag(string(provider)),
 	})
 }
 
@@ -462,17 +468,40 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 	}
 	account, own, err := h.manager.StrategyAccount(r.Context(), provider)
 	var orders any
-	if err == nil {
-		orders, err = account.GetOpenOrdersOn(r.Context(), provider, symbol)
-	}
+	other, unread := []int64{}, []string{}
 	// The kill switch asks for all=1: the Go bot's account too. The orders
-	// there are named in other_account.
-	other := []int64{}
-	if err == nil && own && r.URL.Query().Get("all") == "1" && h.manager.HasKeys(provider) {
-		var main any
-		if main, err = h.manager.GetOpenOrdersOn(r.Context(), provider, symbol); err == nil {
+	// there are named in other_account. An account that cannot be read is named
+	// in unread and does not hide the orders of the other one.
+	if r.URL.Query().Get("all") == "1" && (err != nil || own) && h.manager.HasKeys(provider) {
+		var (
+			main    any
+			mainErr error
+			wait    sync.WaitGroup
+		)
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			main, mainErr = h.manager.GetOpenOrdersOn(r.Context(), provider, symbol)
+		}()
+		if err == nil {
+			orders, err = account.GetOpenOrdersOn(r.Context(), provider, symbol)
+		}
+		wait.Wait()
+		if err != nil {
+			unread, orders = append(unread, "strategy"), []exchange.Order{}
+		}
+		if mainErr != nil {
+			unread, main = append(unread, "main"), []exchange.Order{}
+		}
+		if len(unread) < 2 {
+			logger.Warn("Open orders for the kill switch", "unread", unread, "strategy_error", err, "main_error", mainErr)
 			orders, other, err = mergeOrders(orders, main)
 		}
+		for _, id := range other {
+			h.onMain.Store(orderKey(provider, symbol, id), true)
+		}
+	} else if err == nil {
+		orders, err = account.GetOpenOrdersOn(r.Context(), provider, symbol)
 	}
 	if err != nil {
 		logger.Error("Failed to get open orders", "error", err)
@@ -484,6 +513,7 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 		"symbol":        symbol,
 		"orders":        orders,
 		"other_account": other,
+		"unread":        unread,
 	})
 }
 
@@ -508,16 +538,38 @@ func mergeOrders(strategy, main any) (all []exchange.Order, other []int64, err e
 	return all, other, nil
 }
 
+func orderKey(provider config.ExchangeProvider, symbol string, orderID int64) string {
+	return fmt.Sprintf("%s|%s|%d", provider, symbol, orderID)
+}
+
 // onEitherAccount does an action on one order by its ID with the strategy bots'
 // keys and, when they have their own and it fails, with the main keys: an
-// exchange knows an ID on one account only.
-func (h *TradeHandler) onEitherAccount(ctx context.Context, provider config.ExchangeProvider, do func(*exchange.ExchangeManager) error) error {
+// exchange knows an ID on one account only. An order listed on the main
+// account is tried there first.
+func (h *TradeHandler) onEitherAccount(ctx context.Context, provider config.ExchangeProvider, symbol string, orderID int64, do func(*exchange.ExchangeManager) error) error {
 	account, own, err := h.manager.StrategyAccount(ctx, provider)
-	if err != nil {
-		return err
+	if err == nil && !own {
+		return do(account)
 	}
-	if err = do(account); err != nil && own && h.manager.HasKeys(provider) && do(h.manager) == nil {
-		return nil
+	accounts := []*exchange.ExchangeManager{}
+	if err == nil {
+		accounts = append(accounts, account)
+	}
+	if h.manager.HasKeys(provider) {
+		if _, listed := h.onMain.Load(orderKey(provider, symbol, orderID)); listed {
+			accounts = append([]*exchange.ExchangeManager{h.manager}, accounts...)
+		} else {
+			accounts = append(accounts, h.manager)
+		}
+	}
+	for _, a := range accounts {
+		failed := do(a)
+		if failed == nil {
+			return nil
+		}
+		if err == nil {
+			err = failed
+		}
 	}
 	return err
 }
@@ -550,7 +602,7 @@ func (h *TradeHandler) GetOrderStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var order any
-	err = h.onEitherAccount(r.Context(), provider, func(account *exchange.ExchangeManager) (err error) {
+	err = h.onEitherAccount(r.Context(), provider, symbol, orderID, func(account *exchange.ExchangeManager) (err error) {
 		order, err = account.GetOrderStatusOn(r.Context(), provider, symbol, orderID)
 		return err
 	})
@@ -586,7 +638,7 @@ func (h *TradeHandler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := h.onEitherAccount(r.Context(), provider, func(account *exchange.ExchangeManager) error {
+	if err := h.onEitherAccount(r.Context(), provider, req.Symbol, req.OrderID, func(account *exchange.ExchangeManager) error {
 		return account.CancelOrderOn(r.Context(), provider, req.Symbol, req.OrderID)
 	}); err != nil {
 		logger.Error("Failed to cancel order", "error", err)

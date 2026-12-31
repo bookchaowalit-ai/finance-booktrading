@@ -29,7 +29,7 @@ it('saves keys for the strategy bots apart from the main ones', async () => {
   fireEvent.change(screen.getByPlaceholderText('Enter API secret'), { target: { value: 'dummy-value-2' } });
   fireEvent.submit(screen.getByPlaceholderText('Enter API key').closest('form')!);
   await waitFor(() => expect(calls).toHaveLength(1));
-  expect(calls[0].body).toMatchObject({ provider: 'bitkub', account: 'strategy' });
+  expect(calls[0].body).toMatchObject({ provider: 'bitkub', account: 'strategy', coins_moved: false });
 });
 
 it('deletes only the keys of the strategy bots, after a warning', async () => {
@@ -37,6 +37,7 @@ it('deletes only the keys of the strategy bots, after a warning', async () => {
   await screen.findByText('Grid, DCA, trend');
   fireEvent.click(screen.getAllByLabelText('Delete API key')[1]);
   expect(screen.getByRole('alert').textContent).toMatch(/Stop them first/);
+  fireEvent.click(screen.getByLabelText(/I moved the coins/));
   fireEvent.click(screen.getByLabelText('Confirm delete'));
-  await waitFor(() => expect(calls).toEqual([{ method: 'DELETE', body: { provider: 'binance_th', account: 'strategy' } }]));
+  await waitFor(() => expect(calls).toEqual([{ method: 'DELETE', body: { provider: 'binance_th', account: 'strategy', coins_moved: true } }]));
 });

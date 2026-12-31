@@ -378,8 +378,12 @@ func (s *BotServiceImpl) heldCoins(ctx context.Context) ([]model.HeldCoins, erro
 				provider = o.Provider
 			}
 		}
+		keys := st.ProofKeys
+		if o := st.Pending; o != nil && keys == "" {
+			keys = exchange.OrderAccount(o.ClientOrderID)
+		}
 		if held = math.Max(0, held); held+buying > positionEpsilon {
-			out = append(out, model.HeldCoins{Symbol: row.Symbol, Exchange: provider, Quantity: held, Buying: buying, Selling: math.Min(selling, held)})
+			out = append(out, model.HeldCoins{Symbol: row.Symbol, Exchange: provider, Keys: keys, Quantity: held, Buying: buying, Selling: math.Min(selling, held)})
 		}
 	}
 	return out, nil

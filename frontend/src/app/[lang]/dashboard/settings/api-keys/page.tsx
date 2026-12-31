@@ -33,6 +33,7 @@ export default function APIKeysPage() {
   const [authError, setAuthError] = useState(false);
   const [selectedExchange, setSelectedExchange] = useState('bitkub');
   const [selectedAccount, setSelectedAccount] = useState('');
+  const [coinsMoved, setCoinsMoved] = useState(false);
   const [formData, setFormData] = useState({
     apiKey: '',
     apiSecret: '',
@@ -92,7 +93,7 @@ export default function APIKeysPage() {
             api_key: keyToSave.apiKey,
             api_secret: keyToSave.apiSecret,
             use_testnet: keyToSave.testnet,
-            ...(selectedAccount && { account: selectedAccount }),
+            ...(selectedAccount && { account: selectedAccount, coins_moved: coinsMoved }),
           }),
         });
 
@@ -206,7 +207,7 @@ export default function APIKeysPage() {
         const res = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
           method: 'DELETE',
           headers: getAuthHeaders(true),
-          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account && { account: keyToDelete.account }) }),
+          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account && { account: keyToDelete.account, coins_moved: coinsMoved }) }),
         });
         if (!res.ok) {
           // The message says what is still stored; the list then shows what the server uses now.
@@ -239,6 +240,13 @@ export default function APIKeysPage() {
   const getExchangeProvider = (exchange: string) => {
     return EXCHANGE_PROVIDERS[exchange as keyof typeof EXCHANGE_PROVIDERS];
   };
+
+  const movedBox = (
+    <label className="mt-1 flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
+      <input type="checkbox" checked={coinsMoved} onChange={(e) => setCoinsMoved(e.target.checked)} className="mt-1 w-3 h-3" />
+      I moved the coins these bots hold to the account they will use now
+    </label>
+  );
 
   return (
     <div className="h-full grid grid-cols-2 gap-2">
@@ -286,10 +294,11 @@ export default function APIKeysPage() {
             </select>
             {selectedAccount === 'strategy' && (
               <p role="note" className="mt-1 text-xs text-yellow-700 dark:text-yellow-400">
-                Use the keys of a separate account or sub-account. First stop these bots, cancel their open orders
-                and settle or move the coins they hold: they will not see the main account any more.
+                Use the keys of a separate account or sub-account. First stop these bots with the kill switch, then
+                sell the coins they hold or move them: they will not see the main account any more.
               </p>
             )}
+            {selectedAccount === 'strategy' && movedBox}
           </div>
 
           {/* Testnet Toggle */}
@@ -378,13 +387,13 @@ export default function APIKeysPage() {
                         )}
                       </div>
                       <div className="flex gap-1">
-                        <button
+                        {!key.account && <button
                           onClick={() => handleToggleActive(key.id)}
                           className={key.isActive ? 'text-green-600' : 'text-gray-400'}
                           title={key.isActive ? 'Active' : 'Inactive'}
                         >
                           {key.isActive ? <CheckCircle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
-                        </button>
+                        </button>}
                         {deleteConfirmId === key.id ? (
                           <>
                             <button
@@ -419,6 +428,7 @@ export default function APIKeysPage() {
                         The grid, DCA and trend bots will trade on the main account again. Stop them first.
                       </p>
                     )}
+                    {deleteConfirmId === key.id && key.account === 'strategy' && movedBox}
                     <div className="text-xs text-gray-500 dark:text-gray-400">
                       Key: {key.apiKey.substring(0, 8)}...{key.apiKey.substring(-8)}
                     </div>

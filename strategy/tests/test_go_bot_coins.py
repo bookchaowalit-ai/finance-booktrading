@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from app.go_bot_coins import held_by_go_bot, pinned
-from app.real_grid_bot import RealGridBot, RealGridConfig
+from app.real_grid_bot import RealGridBot, RealGridConfig, RealGridState
 
 HELD = {
     "exchange": "binance_th",
@@ -75,15 +75,30 @@ def test_grid_remembers_the_account_of_each_symbols_balance():
     assert bot._order_account["BTCTHB"] == "binance_th:ab12cd"
 
 
-def test_no_coin_is_the_go_bots_on_a_separate_account():
-    # Its status is not even read: a backend hiccup must not stop these bots.
-    assert asyncio.run(held_by_go_bot(_http(500, {}), "http://backend", "BTC", separate=True)) == 0.0
+def test_only_coins_bought_with_the_other_accounts_keys_are_elsewhere():
+    held = {"symbol": "BTCTHB", "exchange": "binance_th", "quantity": 1.0}
+    for keys, here in (("main01", 0.0), ("old001", 1.0), ("", 1.0)):
+        status = {"exchange": "binance_th", "held_coins": [{**held, "keys": keys}]}
+        assert asyncio.run(held_by_go_bot(_http(200, status), "http://backend", "BTC", other_keys="main01")) == here
 
 
 def test_grid_sells_freely_only_when_the_account_is_proven_separate():
-    balances = {"account": "binance_th:ab12cd", "balances": [{"currency": "BTC", "free": 1, "locked": 0}]}
-    status = {"exchange": "binance_th", "held_coins": [{"symbol": "BTCTHB", "exchange": "binance_th", "quantity": 1.0}]}
+    balances = {"account": "binance_th:ab12cd", "main_keys": "main01", "balances": [{"currency": "BTC", "free": 1, "locked": 0}]}
+    status = {"exchange": "binance_th", "held_coins": [{"symbol": "BTCTHB", "exchange": "binance_th", "keys": "main01", "quantity": 1.0}]}
     for separate, sells in ((True, True), (False, False), (None, False)):
         bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
         bot._http = _http(200, {**status, **balances, "separate": separate})
         assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0)) is sells
+
+
+def test_account_use_names_what_is_in_the_way():
+    bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
+    bot.states["BTCTHB"] = state = RealGridState(symbol="BTCTHB")
+    assert bot.account_use() == {"busy": ["grid is on"], "holding": []}
+    bot._enabled = False
+    assert bot.account_use() == {"busy": [], "holding": []}
+    state.filled_buy_prices[100] = 0
+    assert bot.account_use() == {"busy": [], "holding": ["grid BTCTHB"]}
+    state.active_sells[110] = "5"
+    bot._uncertain_submissions.append({"symbol": "BTCTHB", "side": "BUY", "price": 1.0, "at": 0})
+    assert len(bot.account_use()["busy"]) == 2

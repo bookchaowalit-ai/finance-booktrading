@@ -115,9 +115,29 @@ func (m *ExchangeManager) HasKeys(provider config.ExchangeProvider) bool {
 }
 
 var (
-	errSameAccount    = errors.New("these keys belong to the account the main bot trades on: make a separate account (sub-account) for the strategy bots and use its keys")
+	errSameAccount    = errors.New("these keys belong to the account the main bot trades on: make a separate account (sub-account) for the strategy bots and use its keys. If they are of two accounts that hold exactly the same amounts, change one amount a little and try again")
+	errStrategyRow    = errors.New("these are the strategy bots' keys: name them with account \"strategy\"")
 	errAccountsUnsure = errors.New("the two accounts cannot be told apart yet")
 )
+
+// PlaceForStrategy sends an order of a strategy bot on the account named by tag,
+// or not at all: no change of keys can come between the check and the order.
+func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.ExchangeProvider, tag, symbol, side string, quantity, price float64) (any, error) {
+	m.sending.RLock()
+	defer m.sending.RUnlock()
+	if m.strategy != nil {
+		m.strategy.keys.sending.RLock()
+		defer m.strategy.keys.sending.RUnlock()
+	}
+	account, _, err := m.StrategyAccount(ctx, provider)
+	if err != nil {
+		return nil, err
+	}
+	if account.AccountTag(string(provider)) != tag {
+		return nil, ErrOtherKeys // not sent
+	}
+	return account.PlaceOrderOn(ctx, provider, symbol, side, quantity, price)
+}
 
 // SeparateAccounts reports whether the strategy keys are known to be of another
 // account than the main keys. Two keys can be of one account, so the balances
@@ -209,18 +229,20 @@ func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider
 	if err := m.strategy.ready(ctx); err != nil {
 		return "", err
 	}
-	if main := m.on(name); main.HasKeys(name) {
-		if main.savedKey(name).APIKey == apiKey {
-			return "", errSameAccount
-		}
-		trial := &ExchangeManager{currentProvider: name, apiKeys: map[string]*config.ExchangeAPIKey{}}
-		trial.use(provider, &config.ExchangeAPIKey{APIKey: apiKey, APISecret: apiSecret, UseTestnet: useTestnet, Enabled: true})
-		switch err := differentAccounts(ctx, main.GetBalances, trial.GetBalances); {
-		case errors.Is(err, errSameAccount):
-			return "", err
-		case err != nil:
-			warning = "Saved, but it is not proven yet that this is another account than the main bot's. Until then the strategy bots leave the main bot's coins alone, as before."
-		}
+	main := m.on(name)
+	if !main.HasKeys(name) {
+		return "", errors.New("save the main bot's keys for this exchange first")
+	}
+	if main.savedKey(name).APIKey == apiKey {
+		return "", errSameAccount
+	}
+	trial := &ExchangeManager{currentProvider: name, apiKeys: map[string]*config.ExchangeAPIKey{}}
+	trial.use(provider, &config.ExchangeAPIKey{APIKey: apiKey, APISecret: apiSecret, UseTestnet: useTestnet, Enabled: true})
+	switch err := differentAccounts(ctx, main.GetBalances, trial.GetBalances); {
+	case errors.Is(err, errSameAccount):
+		return "", err
+	case err != nil:
+		warning = "Saved, but it is not proven yet that this is another account than the main bot's. Until then the strategy bots leave the main bot's coins alone, as before."
 	}
 	return warning, m.strategy.keys.ConfigureExchange(provider, apiKey, apiSecret, useTestnet)
 }
@@ -234,5 +256,18 @@ func (m *ExchangeManager) DeleteStrategyAccount(ctx context.Context, provider st
 	if err := m.strategy.ready(ctx); err != nil {
 		return err
 	}
-	return m.strategy.keys.DeleteExchange(provider)
+	keys := m.strategy.keys
+	keys.keysMu.Lock()
+	defer keys.keysMu.Unlock()
+	// Stored keys first: while they stay stored they stay in use, or the bots
+	// would trade on the main account until the next restart.
+	if keys.dbRepo != nil {
+		ctx, cancel := context.WithTimeout(ctx, keysTimeout)
+		defer cancel()
+		if err := keys.dbRepo.DeleteAPIKey(ctx, strategyRow+provider); err != nil {
+			return fmt.Errorf("the keys could not be deleted and are still in use, try again: %w", err)
+		}
+	}
+	keys.dropClients(provider)
+	return nil
 }

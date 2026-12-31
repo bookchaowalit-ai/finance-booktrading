@@ -672,3 +672,23 @@ async def test_kill_cancels_on_the_go_bots_own_account_without_booking_it(monkey
     assert set(asked) == {"1"}
     assert [b["orderId"] for u, b in posted if u.endswith("/api/trade/cancel-order")] == [77]
     assert result["cancelled"] == 1
+
+
+@pytest.mark.asyncio
+async def test_one_unread_account_does_not_stop_the_cancels_on_the_other(monkeypatch):
+    bot, posted = _bot(monkeypatch)
+    orig_get = bot._http.get.side_effect
+
+    async def get(url, params=None):
+        resp = await orig_get(url, params=params)
+        if url.endswith("/api/trade/open-orders"):
+            return _response(200, {**resp.json(), "unread": ["strategy"]})
+        return resp
+
+    bot._http.get = AsyncMock(side_effect=get)
+    bot._uncertain_submissions.append({"symbol": "BTCTHB", "side": "BUY", "price": 1.0, "at": time.time() - 3600})
+    result = await bot.kill()
+    assert [b for u, b in posted if u.endswith("/api/trade/cancel-order")], "nothing cancelled"
+    assert result["contained"] is False
+    assert any(f.get("reason") == "account_unread" for f in result["failed"])
+    assert bot._uncertain_submissions, "forgotten although its account was not read"

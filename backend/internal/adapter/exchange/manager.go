@@ -238,6 +238,9 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 	if useTestnet && provider == string(config.ExchangeBinanceTH) {
 		return errNoTestnetTH
 	}
+	if strings.HasPrefix(provider, strategyRow) {
+		return errStrategyRow
+	}
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 
@@ -264,6 +267,9 @@ func (m *ExchangeManager) ConfigureExchange(provider, apiKey, apiSecret string, 
 // are dropped even when the database fails; the error then says the keys are still stored.
 // A running bot can then do nothing on that exchange until they are saved again.
 func (m *ExchangeManager) DeleteExchange(provider string) error {
+	if strings.HasPrefix(provider, strategyRow) {
+		return errStrategyRow
+	}
 	m.keysMu.Lock()
 	defer m.keysMu.Unlock()
 

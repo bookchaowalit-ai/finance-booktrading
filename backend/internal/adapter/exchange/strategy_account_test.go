@@ -140,3 +140,27 @@ func TestSeparateAccountsIsAboutTheseKeys(t *testing.T) {
 		t.Fatal("two keys of one account taken for two accounts")
 	}
 }
+
+func TestStrategyOrderIsSentOnlyWithTheKeysItWasSizedFor(t *testing.T) {
+	m := managerWith("main-key")
+	sent := 0
+	m.binanceTHAdapter = newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) { sent++ })
+	tag := m.AccountTag(string(th))
+	m.strategy.keys.use(string(th), &config.ExchangeAPIKey{APIKey: "strategy-key", APISecret: "dummy", Enabled: true})
+	if _, err := m.PlaceForStrategy(context.Background(), th, tag, "BTCTHB", "SELL", 1, 100); !errors.Is(err, ErrOtherKeys) || sent != 0 {
+		t.Fatalf("sent=%d err=%v", sent, err)
+	}
+}
+
+func TestMainKeysCannotTouchTheStoredStrategyKeys(t *testing.T) {
+	m := managerWith("main-key")
+	if err := m.ConfigureExchange("strategy:binance_th", "some-key", "dummy", false); !errors.Is(err, errStrategyRow) {
+		t.Fatalf("save: %v", err)
+	}
+	if err := m.DeleteExchange("strategy:binance_th"); !errors.Is(err, errStrategyRow) {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := managerWith("").ConfigureStrategyAccount(context.Background(), string(th), "some-key", "dummy", false); err == nil {
+		t.Fatal("saved without main keys: the exchange could not be selected")
+	}
+}

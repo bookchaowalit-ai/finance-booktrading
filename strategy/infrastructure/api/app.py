@@ -1472,6 +1472,27 @@ def register_routes(app: FastAPI):
         bot = get_real_grid_bot()
         return bot.get_status()
 
+    @app.get("/api/real-grid/account-use")
+    @auth_required
+    async def strategy_account_use(request: Request):
+        """What the grid, DCA and trend bots still have on their exchange account.
+
+        The backend changes the keys of that account only when ``busy`` is empty.
+        """
+        from app.dca_bot import get_dca_bot
+        from app.real_grid_bot import get_real_grid_bot
+        from app.trend_bot import get_trend_bot
+
+        use = get_real_grid_bot().account_use()
+        for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
+            if bot._running:
+                use["busy"].append(f"{name} is on")
+            for symbol, state in bot.states.items():
+                held = state.position_base if name == "trend" else state.total_bought_base - state.total_sold_base
+                if held > 1e-9:
+                    use["holding"].append(f"{name} {symbol}")
+        return use
+
     @app.get("/api/real-grid/preflight")
     async def real_grid_preflight(symbols: Optional[str] = None):
         """Run public, read-only readiness checks for one or more symbols."""
@@ -2548,7 +2569,7 @@ def register_routes(app: FastAPI):
         try:
             from app.real_grid_bot import BACKEND_API_BASE
             async with httpx.AsyncClient(timeout=10.0, event_hooks=backend_event_hooks()) as client:
-                resp = await client.get(f"{BACKEND_API_BASE}/api/trade/balances")
+                resp = await client.get(f"{BACKEND_API_BASE}/api/trade/balances", params={"account": "main"})
                 if resp.status_code == 200:
                     balances_raw = resp.json().get("balances", [])
         except Exception as e:

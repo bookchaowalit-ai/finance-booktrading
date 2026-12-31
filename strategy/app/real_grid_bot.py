@@ -684,6 +684,23 @@ class RealGridBot:
         if self._http:
             await self._http.aclose()
 
+    def account_use(self) -> Dict[str, List[str]]:
+        """What stands in the way of moving this bot to another account."""
+        busy, holding = [], []
+        if self._enabled:
+            busy.append("grid is on")
+        if self._containment_running() or getattr(self, "_inflight_orders", 0):
+            busy.append("grid is stopping")
+        unsure = {u["symbol"] for u in self._uncertain_submissions} | {sym for sym, _ in self._unresolved_cancels}
+        unsure |= {sym for sym, ids in self._uncertain_buy_cancels.items() if ids}
+        busy += [f"grid {sym}: order of unknown outcome" for sym in sorted(unsure)]
+        for symbol, state in self.states.items():
+            if state.active_buys or state.active_sells:
+                busy.append(f"grid {symbol}: open orders")
+            if state.filled_buy_prices or state.buy_fill_prices:
+                holding.append(f"grid {symbol}")
+        return {"busy": busy, "holding": holding}
+
     def _containment_running(self) -> bool:
         task = getattr(self, "_contain_task", None)
         return getattr(self, "_containing", 0) > 0 or (task is not None and not task.done())
@@ -1436,6 +1453,10 @@ class RealGridBot:
                         orders = listed.get("orders") or []
                         # Orders on the Go bot's own account, when it has one.
                         elsewhere = {str(oid) for oid in listed.get("other_account") or []}
+                        unread = listed.get("unread") or []
+                        for account in unread:
+                            logger.error("Kill: open orders of the %s account for %s unavailable", account, symbol)
+                            result["failed"].append({"symbol": symbol, "orderId": None, "reason": "account_unread", "account": account})
                     except Exception as e:
                         logger.error("Kill: open orders for %s unavailable: %s", symbol, e)
                         result["failed"].append({"symbol": symbol, "orderId": None})
@@ -1444,7 +1465,7 @@ class RealGridBot:
                     # in this listing if it went live, and is cancelled below.
                     self._uncertain_submissions = [
                         u for u in self._uncertain_submissions
-                        if u["symbol"] != symbol or u["at"] > listed_at - self.UNCERTAIN_GRACE_SEC
+                        if unread or u["symbol"] != symbol or u["at"] > listed_at - self.UNCERTAIN_GRACE_SEC
                     ]
                     for order in orders:
                         order_id = order.get("orderId")
@@ -3338,7 +3359,7 @@ class RealGridBot:
             if resp.status_code == 200:
                 data = resp.json()
                 self._account = data.get("account")
-                self._separate = data.get("separate") is True
+                self._other_keys = data.get("main_keys") if data.get("separate") is True else None
                 self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:
@@ -3379,7 +3400,7 @@ class RealGridBot:
         self._order_account[symbol] = getattr(self, "_account", None)
         available = balances.get(base_asset, 0.0)
         if available >= qty:
-            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot, account=self._order_account[symbol], separate=getattr(self, "_separate", False))
+            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot, account=self._order_account[symbol], other_keys=getattr(self, "_other_keys", None))
             if not (own_lot and math.isinf(held)):
                 available -= held
         if available < qty:

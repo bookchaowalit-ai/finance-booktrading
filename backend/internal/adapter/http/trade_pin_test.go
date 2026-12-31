@@ -191,24 +191,57 @@ func TestPlaceOrderKeepsToTheAccountOfTheBalance(t *testing.T) {
 	}
 }
 
-// With keys of their own for the strategy bots, an order sized by the main
-// account's balance is refused, and the other way round.
-func TestStrategyOrdersGoToTheirOwnAccount(t *testing.T) {
+// ownAccountHandler has main and strategy keys. The balances of made-up keys
+// cannot be read, so the accounts stay unproven.
+func ownAccountHandler(t *testing.T) *TradeHandler {
+	t.Helper()
 	h := pinTestHandler()
-	main := accountName(config.ExchangeBinanceTH, h.manager)
-	if _, err := h.manager.ConfigureStrategyAccount(context.Background(), "binance_th", "strategy-key", "dummy", false); err != nil {
+	if err := h.manager.ConfigureExchange("binance_th", "main-key", "dummy", false); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // no request leaves the test
+	if warning, err := h.manager.ConfigureStrategyAccount(ctx, "binance_th", "strategy-key", "dummy", false); err != nil || warning == "" {
+		t.Fatalf("warning=%q err=%v", warning, err)
+	}
+	return h
+}
+
+// With keys of their own for the strategy bots, an order sized by the main
+// account's balance is refused.
+func TestStrategyOrdersGoToTheirOwnAccount(t *testing.T) {
+	h := ownAccountHandler(t)
 	account, own, err := h.manager.StrategyAccount(context.Background(), config.ExchangeBinanceTH)
 	if err != nil || !own {
 		t.Fatalf("own=%v err=%v", own, err)
 	}
 	h.SetTradedSymbolRecorder(func(context.Context, string, string) error { return errors.New("stop here") })
-	for name, wantRecord := range map[string]bool{main: false, accountName(config.ExchangeBinanceTH, account): true} {
+	for name, wantRecord := range map[string]bool{
+		accountName(config.ExchangeBinanceTH, h.manager): false,
+		accountName(config.ExchangeBinanceTH, account):   true,
+	} {
 		rec := httptest.NewRecorder()
 		h.PlaceOrder(rec, httptest.NewRequest(http.MethodPost, "/api/trade/order", strings.NewReader(`{"symbol":"BTCTHB","side":"SELL","quantity":1,"price":100,"account":"`+name+`"}`)))
 		if got := strings.Contains(errorOf(t, rec), "not recorded"); got != wantRecord || rec.Code != http.StatusConflict {
 			t.Errorf("%q: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+// An order seen on the main account is asked for there first; any other on the
+// strategy bots' account first. The other account is tried when that fails.
+func TestAnOrderIsTriedOnItsOwnAccountFirst(t *testing.T) {
+	h := ownAccountHandler(t)
+	h.onMain.Store(orderKey(config.ExchangeBinanceTH, "BTCTHB", 7), true)
+	main := h.manager.AccountTag("binance_th")
+	for id, mainFirst := range map[int64]bool{7: true, 8: false} {
+		var tried []bool
+		err := h.onEitherAccount(context.Background(), config.ExchangeBinanceTH, "BTCTHB", id, func(a *exchange.ExchangeManager) error {
+			tried = append(tried, a.AccountTag("binance_th") == main)
+			return errors.New("no such order")
+		})
+		if err == nil || len(tried) != 2 || tried[0] != mainFirst || tried[1] == mainFirst {
+			t.Errorf("order %d: tried main %v, err %v", id, tried, err)
 		}
 	}
 }
@@ -223,32 +256,58 @@ func TestOrdersOfBothAccountsAreListedOnce(t *testing.T) {
 	}
 }
 
-func TestExchangeKeysAreSavedForTheNamedBots(t *testing.T) {
-	m := pinTestHandler().manager
+func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
+	m := ownAccountHandler(t).manager
 	h := NewExchangeHandler(m)
-	save := func(method, body string) int {
+	del := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(method, "/api/exchange/configure", strings.NewReader(body))
-		if method == http.MethodDelete {
-			h.DeleteExchange(rec, req)
-		} else {
-			h.ConfigureExchange(rec, req)
+		h.DeleteExchange(rec, httptest.NewRequest(http.MethodDelete, "/api/exchange/configure", strings.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+	const plain, moved = `{"provider":"binance_th","account":"strategy"}`, `{"provider":"binance_th","account":"strategy","coins_moved":true}`
+	own := func() bool {
+		_, own, _ := m.StrategyAccount(context.Background(), config.ExchangeBinanceTH)
+		return own
+	}
+	refused := func(name, body string, use StrategyUse, err error) {
+		t.Helper()
+		h.SetStrategyUse(func(context.Context) (StrategyUse, error) { return use, err })
+		if code, answer := del(body); code != http.StatusBadRequest || !own() {
+			t.Errorf("%s: %d %s, own=%v", name, code, answer, own())
 		}
+	}
+	if code, _ := del(moved); code != http.StatusBadRequest || !own() {
+		t.Error("changed without asking the strategy service")
+	}
+	refused("no answer", moved, StrategyUse{}, errors.New("down"))
+	refused("running", moved, StrategyUse{Busy: []string{"grid is on"}}, nil)
+	refused("holding coins", plain, StrategyUse{Holding: []string{"grid BTCTHB"}}, nil)
+	if code := func() int {
+		rec := httptest.NewRecorder()
+		h.ConfigureExchange(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/configure", strings.NewReader(`{"provider":"binance_th","api_key":"new-key","api_secret":"dummy","account":"strategy"}`)))
 		return rec.Code
+	}(); code != http.StatusBadRequest {
+		t.Errorf("replaced while holding coins: %d", code)
 	}
-	if code := save(http.MethodPost, `{"provider":"binance_th","api_key":"strategy-key","api_secret":"dummy","account":"strategy"}`); code != http.StatusOK {
-		t.Fatalf("got %d", code)
+	if code, answer := del(moved); code != http.StatusOK || own() {
+		t.Errorf("coins moved: %d %s", code, answer)
 	}
-	if m.HasKeys(config.ExchangeBinanceTH) {
-		t.Fatal("the strategy bots' keys became the main ones")
+	if !m.HasKeys(config.ExchangeBinanceTH) {
+		t.Error("the main keys went too")
 	}
-	if code := save(http.MethodPost, `{"provider":"binance_th","api_key":"some-key","api_secret":"dummy","account":"typo"}`); code != http.StatusBadRequest || m.HasKeys(config.ExchangeBinanceTH) {
-		t.Fatalf("unknown account: got %d", code)
-	}
-	if code := save(http.MethodDelete, `{"provider":"binance_th","account":"strategy"}`); code != http.StatusOK {
-		t.Fatalf("got %d", code)
-	}
-	if _, own, _ := m.StrategyAccount(context.Background(), config.ExchangeBinanceTH); own {
-		t.Fatal("deleted keys are still used")
+}
+
+func TestTheStrategyServiceMustAnswerInFull(t *testing.T) {
+	for body, ok := range map[string]bool{`{"busy":[],"holding":["grid BTCTHB"]}`: true, `{}`: false, `{"busy":[]}`: false, `nope`: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/real-grid/account-use" {
+				w.WriteHeader(http.StatusNotFound)
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		if _, err := AskStrategyUse(srv.URL, "")(context.Background()); (err == nil) != ok {
+			t.Errorf("%s: %v", body, err)
+		}
+		srv.Close()
 	}
 }
