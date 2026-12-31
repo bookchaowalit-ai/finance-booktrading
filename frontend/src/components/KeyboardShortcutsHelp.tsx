@@ -55,7 +55,7 @@ export default function KeyboardShortcutsHelp() {
         title="Keyboard shortcuts (?)"
       >
         <Keyboard className="w-3.5 h-3.5" />
-        <span className="hidden sm:inline">Shortcuts</span>
+        <span className="sr-only xl:not-sr-only">Shortcuts</span>
         <kbd className="px-1.5 py-0.5 text-[10px] bg-gray-200 dark:bg-gray-600 rounded">?</kbd>
       </button>
 

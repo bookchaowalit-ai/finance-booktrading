@@ -167,7 +167,7 @@ export default function DashboardLayout({
                 </button>
 
                 {/* Page Title */}
-                <div className="hidden lg:block">
+                <div className="hidden shrink-0 whitespace-nowrap lg:block">
                   <h2 className="text-sm font-semibold text-gray-950 dark:text-white">
                     {t('brand.name')}
                   </h2>
@@ -187,7 +187,7 @@ export default function DashboardLayout({
 
                   {/* Language Switcher */}
                   <div className="flex items-center gap-2">
-                    <Globe className="hidden w-4 h-4 text-gray-500 sm:block" />
+                    <Globe className="hidden w-4 h-4 text-gray-500 xl:block" />
                     <Dropdown
                       options={[
                         { value: 'en', label: '🇬🇧 English' },
@@ -209,8 +209,9 @@ export default function DashboardLayout({
                     title="Find view (Ctrl+K)"
                   >
                     <Command className="w-3.5 h-3.5" />
-                    <span>Find</span>
-                    <kbd className="px-1.5 py-0.5 text-xs bg-gray-100 dark:bg-gray-800 rounded">
+                    {/* Next to the sidebar there is room for these from xl on. */}
+                    <span className="sr-only xl:not-sr-only">Find</span>
+                    <kbd className="hidden xl:inline px-1.5 py-0.5 text-xs bg-gray-100 dark:bg-gray-800 rounded">
                       Ctrl+K
                     </kbd>
                   </button>
@@ -237,7 +238,7 @@ export default function DashboardLayout({
                       onClick={handleLogout}
                       className="flex items-center gap-2 text-gray-500 hover:text-gray-700 dark:text-gray-400 text-sm font-medium"
                     >
-                      <span className="hidden sm:inline">Logout</span>
+                      <span className="sr-only sm:not-sr-only">Logout</span>
                       <LogOut className="w-4 h-4" />
                     </button>
                   </div>
