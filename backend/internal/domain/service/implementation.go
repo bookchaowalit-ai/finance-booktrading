@@ -1063,6 +1063,15 @@ func (s *BotServiceImpl) settleSubmission(symbol string, o *gridPendingOrder, un
 	}
 }
 
+// endSubmission drops the record of an order the loop is done with, but keeps
+// that of a lost one (see giveUp).
+func (s *BotServiceImpl) endSubmission(symbol string, o *gridPendingOrder) {
+	if o.lost {
+		s.parkUnknownOrders(symbol, o)
+	}
+	s.settleSubmission(symbol, o, o.lost)
+}
+
 // unsureShift marks a stored record as CancelUnsure without another column: its
 // submission time is moved this far ahead, twice as far for a sale.
 // storedUnresolved undoes it.

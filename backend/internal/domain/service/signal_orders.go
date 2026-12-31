@@ -268,7 +268,7 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 	}
 	filledSide, final = s.applySignalReport(ctx, book, symbol, order, report)
 	if final && s.saveAuto(symbol, book.pending[symbol]) == nil {
-		s.settleSubmission(symbol, order, false)
+		s.endSubmission(symbol, order)
 	}
 	if !final && report.state == gridOrderOpen {
 		s.cancelStaleSignalOrder(ctx, book, symbol, order, ex)
@@ -317,12 +317,13 @@ func (s *BotServiceImpl) applySignalReport(ctx context.Context, book *signalOrde
 			s.recordSignalFill(ctx, book, symbol, order, order.executedQty)
 			return "", true
 		}
+		message, level := order.giveUp()
 		s.broadcaster.BroadcastBotActivity(&model.BotActivity{
 			Timestamp: time.Now(),
 			Activity:  "ORDER_FAILED",
 			Symbol:    symbol,
-			Message:   fmt.Sprintf("Signal %s %s was not found on the exchange", order.side, order.clientOrderID),
-			Level:     "warning",
+			Message:   fmt.Sprintf("Signal %s %s %s", order.side, order.clientOrderID, message),
+			Level:     level,
 		})
 		return "", true
 

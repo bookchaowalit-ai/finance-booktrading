@@ -1029,6 +1029,30 @@ func TestABuyCancelledByAStopIsNotForgottenOnOneMiss(t *testing.T) {
 	}
 }
 
+// Given up at last, it does not hold up the stop, but it stays on record.
+func TestABuyLostAfterItsCancelStaysOnRecord(t *testing.T) {
+	ex := newExitExchange()
+	ex.status["b"] = gridOrderReport{state: gridOrderNotFound}
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	book := newGridBook(testGrid)
+	now := time.Now()
+	book.now = func() time.Time { return now }
+	book.position, book.cost, book.provider, book.rule = 1, 100, "binance", stopAt(5)
+	order := &gridPendingOrder{clientOrderID: "b", side: "BUY", unknown: true, cancelUnsure: true, quantity: 1, price: 95, provider: "binance", submittedAt: now.Add(-time.Hour)}
+	book.pending = order
+	for range 3 {
+		svc.gridStep(context.Background(), testGrid, book, 80, ex)
+		now = now.Add(gridUnknownGrace)
+	}
+	if s := ex.sells(); len(s) != 1 || s[0].quantity != 1 {
+		t.Fatalf("the stop of the known coins waits: %+v", s)
+	}
+	left, err := svc.unresolvedOrderList(context.Background())
+	if err != nil || len(left) != 1 || left[0].ClientOrderID != "b" || !left[0].CancelUnsure {
+		t.Fatalf("forgotten: %+v %v", left, err)
+	}
+}
+
 // No lot rules, and the balance says that all coins are locked: nothing is sent.
 func TestAnExitDoesNotGuessWhenAllCoinsAreLocked(t *testing.T) {
 	svc, _, book, ex, _ := exitGrid(stopAt(5))
