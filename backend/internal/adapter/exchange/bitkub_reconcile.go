@@ -37,7 +37,30 @@ func placeBitkubWithClientID(ctx context.Context, c *bitkub.Client, symbol, side
 		}
 		return nil, err
 	}
-	return bitkubReport(st, clientOrderID), nil
+	report := bitkubReport(st, clientOrderID)
+	rememberOrderID(bitkubRef, symbol, clientOrderID, &Order{OrderID: report.OrderID})
+	return report, nil
+}
+
+// bitkubRef marks the order IDs of Bitkub (see knownOrderID).
+const bitkubRef = "bitkub"
+
+// bitkubByID reads the order by Bitkub's own ID of it, when that is known: the
+// history goes back only so far. nil when these keys do not find it.
+func bitkubByID(ctx context.Context, c *bitkub.Client, symbol, clientOrderID string) *bitkub.OrderState {
+	known, ok := exchangeOrderIDs.Load(orderIDKey(symbol, clientOrderID))
+	if !ok || known.(knownOrderID).baseURL != bitkubRef {
+		return nil
+	}
+	side := "buy" // what proves an account (see service.buyProof)
+	if sent, ok := sentOrders.Load(orderIDKey(symbol, clientOrderID)); ok {
+		side = strings.ToLower(sent.(sentOrder).side)
+	}
+	st, err := c.OrderInfo(ctx, symbol, strconv.FormatInt(known.(knownOrderID).id, 10), side)
+	if err != nil {
+		return nil
+	}
+	return st
 }
 
 // lookupBitkubByClientID maps bitkub.FindOrderByClientID onto the
@@ -48,13 +71,20 @@ func lookupBitkubByClientID(ctx context.Context, c *bitkub.Client, symbol, clien
 		return nil, fmt.Errorf("Bitkub lookup of %s needs the submission time", clientOrderID)
 	}
 	st, err := c.FindOrderByClientID(ctx, symbol, clientOrderID, since)
+	if errors.Is(err, bitkub.ErrNotFound) || errors.Is(err, bitkub.ErrAmbiguous) {
+		if byID := bitkubByID(ctx, c, symbol, clientOrderID); byID != nil {
+			st, err = byID, nil
+		}
+	}
 	if errors.Is(err, bitkub.ErrNotFound) {
 		return nil, ErrOrderNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	return bitkubReport(st, clientOrderID), nil
+	report := bitkubReport(st, clientOrderID)
+	rememberOrderID(bitkubRef, symbol, clientOrderID, &Order{OrderID: report.OrderID})
+	return report, nil
 }
 
 // cancelBitkubByClientID cancels the open Bitkub order with clientOrderID.

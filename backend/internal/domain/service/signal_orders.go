@@ -353,7 +353,7 @@ func (s *BotServiceImpl) cancelStaleSignalOrder(ctx context.Context, book *signa
 	}
 	order.cancelRequestedAt = now
 	s.noteCancel(symbol, order)
-	if s.saveAuto(symbol, order) != nil {
+	if !order.mayCancel(s.saveAuto(symbol, order), now) {
 		order.cancelRequestedAt = time.Time{} // see cancelStaleGridOrder
 		return
 	}

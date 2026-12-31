@@ -543,3 +543,26 @@ func TestAnOrderWithoutAConnectionWasNotSent(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 }
+
+// What a cancel answered is enough when the order cannot be read afterwards.
+func TestACancelAnswerOutlivesAFailedLookup(t *testing.T) {
+	a := newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.Write([]byte(`{"orderId":77,"status":"CANCELED","side":"SELL","executedQty":"0.4"}`))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	m := &ExchangeManager{binanceTHAdapter: a}
+	const id = "grid-final-1"
+	if _, err := m.LookupOrderByClientIDOn(context.Background(), config.ExchangeBinanceTH, "FINTHB", id, time.Now()); err == nil {
+		t.Fatal("found")
+	}
+	if err := m.CancelOrderByClientIDOn(context.Background(), config.ExchangeBinanceTH, "FINTHB", id, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	report, err := m.LookupOrderByClientIDOn(context.Background(), config.ExchangeBinanceTH, "FINTHB", id, time.Now())
+	if err != nil || report.Status != "CANCELED" || report.ExecutedQty != 0.4 {
+		t.Fatalf("report=%+v err=%v", report, err)
+	}
+}

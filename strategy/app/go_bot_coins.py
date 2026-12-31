@@ -20,11 +20,14 @@ def _base(symbol: str) -> str:
     return symbol
 
 
-async def held_by_go_bot(http, backend: str, base_asset: str, buying: bool = True) -> float:
-    """How much of ``base_asset`` the Go bot needs; infinity when not known, so
+async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.0, buying: bool = True) -> float:
+    """How much of the free ``base_asset`` is the Go bot's; infinity when not known, so
     that the caller sells nothing now. ``buying`` counts what its open buys may
     still bring. Read the balances BEFORE this: a buy that
-    fills in between is then in neither, or in both."""
+    fills in between is then in neither, or in both.
+
+    ``locked`` is what the same balance read shows as locked: a sell of the Go
+    bot has its coins there, until the exchange ends that order."""
     try:
         resp = await http.get(f"{backend}/api/bot/status")
         if resp.status_code != 200:
@@ -33,11 +36,13 @@ async def held_by_go_bot(http, backend: str, base_asset: str, buying: bool = Tru
         if status.get("held_unknown"):
             raise RuntimeError("the backend cannot read its positions")
         exchange = status.get("exchange")
-        return sum(
-            float(held["quantity"]) + (float(held.get("buying") or 0) if buying else 0.0)
+        mine = [
+            held
             for held in status.get("held_coins") or []
             if _base(held["symbol"]) == base_asset and held.get("exchange") in (None, "", exchange)
-        )
+        ]
+        total = sum(float(held["quantity"]) + (float(held.get("buying") or 0) if buying else 0.0) for held in mine)
+        return total - min(locked, sum(float(held.get("selling") or 0) for held in mine))
     except Exception as e:
         logger.warning("Coins of the Go bot not known, no %s is sold now: %s", base_asset, e)
         return math.inf

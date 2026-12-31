@@ -3333,6 +3333,7 @@ class RealGridBot:
             resp = await self._http.get(f"{BACKEND_API_BASE}/api/trade/balances")
             if resp.status_code == 200:
                 data = resp.json()
+                self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:
             logger.warning("Failed to fetch balances: %s", e)
@@ -3370,7 +3371,7 @@ class RealGridBot:
         balances = await self._fetch_balances()
         available = balances.get(base_asset, 0.0)
         if available >= qty:
-            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, buying=not own_lot)
+            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot)
             if not (own_lot and math.isinf(held)):
                 available -= held
         if available < qty:

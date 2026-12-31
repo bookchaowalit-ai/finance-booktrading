@@ -343,9 +343,8 @@ func (s *BotServiceImpl) loadStates(ctx context.Context) (map[stateKey]storedSta
 	return out, nil
 }
 
-// heldCoins lists the coins the stored positions need free on the account. An open
-// sell has locked its coins, but only until a cancel is asked for (saved before it
-// is sent). What an open buy may still bring is listed apart.
+// heldCoins lists the coins the stored positions need on the account, with how
+// many of them an open sell should have locked, and what an open buy may bring.
 func (s *BotServiceImpl) heldCoins(ctx context.Context) ([]model.HeldCoins, error) {
 	store, ok := s.botStatusRepo.(repository.PositionStore)
 	if !ok {
@@ -363,20 +362,21 @@ func (s *BotServiceImpl) heldCoins(ctx context.Context) ([]model.HeldCoins, erro
 		if err := json.Unmarshal(row.State, &st); err != nil {
 			return nil, fmt.Errorf("the stored position of %s cannot be read: %w", row.Symbol, err)
 		}
-		held, buying, provider := st.Quantity-st.Fees, 0.0, st.Provider
+		held, buying, selling, provider := st.Quantity-st.Fees, 0.0, 0.0, st.Provider
 		if o := st.Pending; o != nil {
 			if o.Side == "BUY" {
 				held += o.ExecutedQty
 				buying = math.Max(0, o.Quantity-o.ExecutedQty)
-			} else if !o.Unknown && !o.CancelUnsure && !o.Exit && st.Exiting == "" {
-				held -= o.Quantity
+			} else {
+				held -= o.ExecutedQty
+				selling = math.Max(0, o.Quantity-o.ExecutedQty)
 			}
 			if provider == "" {
 				provider = o.Provider
 			}
 		}
 		if held = math.Max(0, held); held+buying > positionEpsilon {
-			out = append(out, model.HeldCoins{Symbol: row.Symbol, Exchange: provider, Quantity: held, Buying: buying})
+			out = append(out, model.HeldCoins{Symbol: row.Symbol, Exchange: provider, Quantity: held, Buying: buying, Selling: math.Min(selling, held)})
 		}
 	}
 	return out, nil

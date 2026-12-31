@@ -115,3 +115,18 @@ func TestBitkubCancelByClientID(t *testing.T) {
 		t.Fatal("a Bitkub cancel without a window must fail")
 	}
 }
+
+// Bitkub's own ID of a buy finds it when the history does not go back that far.
+func TestBitkubFindsAnOldOrderByItsID(t *testing.T) {
+	m, _ := fakeBitkubServer(t, true)
+	since := time.Now().Add(-time.Hour)
+	const id = "grid-bk-old"
+	if _, err := m.LookupOrderByClientIDSince(context.Background(), "THB_BTC", id, since); !errors.Is(err, ErrOrderNotFound) {
+		t.Fatalf("err = %v, want ErrOrderNotFound", err)
+	}
+	RestoreOrderRef("THB_BTC", id, "55@"+bitkubRef)
+	r, err := m.LookupOrderByClientIDSince(context.Background(), "THB_BTC", id, since)
+	if err != nil || r.Status != "FILLED" || r.OrderID != 55 {
+		t.Fatalf("lookup = %+v, %v", r, err)
+	}
+}

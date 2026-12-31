@@ -163,6 +163,25 @@ func (sent sentOrder) mayBe(order *Order, since time.Time) bool {
 	return err == nil && math.Abs(quantity-sent.quantity) <= sent.quantity*1e-6 && time.UnixMilli(order.Time).Sub(since).Abs() <= renamedWindow
 }
 
+// finalOrders is what a cancel answered: symbol|client order ID -> finalOrder.
+// A lookup that fails falls back on it, so that a stop does not have to wait.
+var finalOrders sync.Map
+
+type finalOrder struct {
+	order Order
+	seen  time.Time
+}
+
+func noteFinal(symbol, clientOrderID string, order Order) {
+	finalOrders.Store(orderIDKey(symbol, clientOrderID), finalOrder{order, time.Now()})
+	finalOrders.Range(func(key, value any) bool {
+		if time.Since(value.(finalOrder).seen) > 24*time.Hour {
+			finalOrders.Delete(key)
+		}
+		return true
+	})
+}
+
 func orderIDKey(symbol, clientOrderID string) string { return symbol + "|" + clientOrderID }
 
 // OrderRef is what is known of the exchange's own ID of an order, "" when
@@ -429,6 +448,9 @@ func cancelByClientID(ctx context.Context, client *http.Client, baseURL, path, a
 		var cancelled Order
 		if json.Unmarshal(body, &cancelled) == nil {
 			rememberOrderID(baseURL, symbol, clientOrderID, &cancelled)
+			if cancelled.Status == "CANCELED" && cancelled.ExecutedQty != "" {
+				noteFinal(symbol, clientOrderID, cancelled)
+			}
 		}
 		return nil
 	}

@@ -628,6 +628,12 @@ func (m *ExchangeManager) LookupOrderByClientIDOn(ctx context.Context, provider 
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrReconcileUnsupported, provider)
 	}
+	if err != nil {
+		if final, ok := finalOrders.Load(orderIDKey(symbol, clientOrderID)); ok {
+			known := final.(finalOrder).order
+			order, err = &known, nil
+		}
+	}
 	if otherKeys && errors.Is(err, ErrOrderNotFound) {
 		return nil, ErrOtherKeys
 	}

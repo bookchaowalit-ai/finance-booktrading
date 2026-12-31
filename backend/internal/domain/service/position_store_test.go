@@ -494,6 +494,15 @@ func TestNoCancelWithoutItsStopStored(t *testing.T) {
 	if len(ex.cancels) != 0 {
 		t.Fatal("cancelled without storing the stop")
 	}
+	// Not for ever with a buy, which adds to the position.
+	for _, side := range []string{"BUY", "SELL"} {
+		late, open := newExitExchange(), *order
+		open.side, open.unstoredSince = side, time.Now().Add(-time.Minute)
+		svc.cancelStaleGridOrder(context.Background(), testGrid, book, &open, late)
+		if (len(late.cancels) == 1) != (side == "BUY") {
+			t.Fatalf("%s: cancels=%v", side, late.cancels)
+		}
+	}
 	repo.saveErr = nil
 	svc.cancelStaleGridOrder(context.Background(), testGrid, book, order, ex)
 	if len(ex.cancels) != 1 {
@@ -523,13 +532,8 @@ func TestStatusListsTheCoinsTheBotHolds(t *testing.T) {
 	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
 	for symbol, st := range map[string]storedState{
 		"BTCTHB": {Quantity: 1, Fees: 0.1, Provider: "binance_th", Pending: &storedOrder{Side: "BUY", Quantity: 0.5, ExecutedQty: 0.1}},
-		"ETHTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 0.25}},
-		"BNBTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 1, Unknown: true}},
+		"ETHTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 0.75, ExecutedQty: 0.25}},
 		"SOLTHB": {Pending: &storedOrder{Side: "BUY", Quantity: 2, Provider: "binance_th"}},
-		// A cancel asked for frees the coins before the bot hears of it.
-		"ADATHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 1, CancelUnsure: true}},
-		"DOTTHB": {Quantity: 1, Provider: "binance_th", Exiting: "STOP_LOSS", Pending: &storedOrder{Side: "SELL", Quantity: 1}},
-		"XRPTHB": {Quantity: 1, Pending: &storedOrder{Side: "SELL", Quantity: 1}},
 	} {
 		if err := svc.saveState(model.BotModeAuto, symbol, st); err != nil {
 			t.Fatal(err)
@@ -539,17 +543,15 @@ func TestStatusListsTheCoinsTheBotHolds(t *testing.T) {
 	if err != nil || status.HeldUnknown {
 		t.Fatalf("status=%+v err=%v", status, err)
 	}
-	got := map[string]float64{}
+	got := map[string]model.HeldCoins{}
 	for _, h := range status.HeldCoins {
-		if h.Exchange != "binance_th" {
-			t.Fatalf("held=%+v", h)
-		}
-		got[h.Symbol] = h.Quantity
-		if h.Buying > 0 {
-			got["buying "+h.Symbol] = h.Buying
-		}
+		got[h.Symbol] = h
 	}
-	if want := map[string]float64{"BTCTHB": 1, "buying BTCTHB": 0.4, "ETHTHB": 0.75, "BNBTHB": 1, "SOLTHB": 0, "buying SOLTHB": 2, "ADATHB": 1, "DOTTHB": 1}; !maps.Equal(got, want) {
+	if want := map[string]model.HeldCoins{
+		"BTCTHB": {Symbol: "BTCTHB", Exchange: "binance_th", Quantity: 1, Buying: 0.4},
+		"ETHTHB": {Symbol: "ETHTHB", Exchange: "binance_th", Quantity: 0.75, Selling: 0.5},
+		"SOLTHB": {Symbol: "SOLTHB", Exchange: "binance_th", Buying: 2},
+	}; !maps.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }

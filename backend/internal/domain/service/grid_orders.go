@@ -112,6 +112,8 @@ type gridPendingOrder struct {
 	// cancelUnsure is set once a cancel was asked for: Binance TH gives a
 	// cancelled order another ID, so to a later run a miss proves nothing.
 	cancelUnsure bool
+	// unstoredSince is since when the cancel could not be stored.
+	unstoredSince time.Time
 	// exit marks a stop-loss/take-profit order: it is sent as a MARKET order
 	// (price is only the last price seen, for the record). dust is the
 	// smallest quantity the exchange sells: a rest below it is written off.
@@ -191,6 +193,24 @@ func (o *gridPendingOrder) cancelRetry() time.Duration {
 		return exitRetryDelay
 	}
 	return gridCancelRetry
+}
+
+// cancelUnstored is how long the cancel of a buy waits to be stored first.
+const cancelUnstored = 30 * time.Second
+
+// mayCancel reports whether the cancel can be sent, given the outcome of storing
+// it. The stop that asks for it must survive a crash, so it is stored first and
+// tried again on the next tick. A buy does not wait for ever: left open it adds
+// to the position.
+func (o *gridPendingOrder) mayCancel(saveErr error, now time.Time) bool {
+	if saveErr == nil {
+		o.unstoredSince = time.Time{}
+		return true
+	}
+	if o.unstoredSince.IsZero() {
+		o.unstoredSince = now
+	}
+	return o.side == "BUY" && now.Sub(o.unstoredSince) >= cancelUnstored
 }
 
 // nextClientOrderID returns a new client order ID for this run.
@@ -441,9 +461,7 @@ func (s *BotServiceImpl) cancelStaleGridOrder(ctx context.Context, grid gridPara
 	}
 	order.cancelRequestedAt = now
 	s.noteCancel(grid.symbol, order)
-	if s.saveGrid(grid.symbol, book, order) != nil {
-		// The stop that asks for this cancel must survive a crash: tried again
-		// on the next tick.
+	if !order.mayCancel(s.saveGrid(grid.symbol, book, order), now) {
 		order.cancelRequestedAt = time.Time{}
 		return
 	}

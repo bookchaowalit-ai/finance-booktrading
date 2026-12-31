@@ -51,3 +51,10 @@ def test_grid_sell_leaves_the_go_bots_coins(free, own_lot, status, want):
     bot._http = _http(status, HELD)
     bot._fetch_balances = AsyncMock(return_value={"BTC": free})
     assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0, own_lot=own_lot)) is want
+
+
+@pytest.mark.parametrize("locked, want", [(0.5, 0.25), (9.0, 0.25), (0.0, 0.75), (0.2, 0.55)])
+def test_coins_of_an_open_go_sell_count_once_they_are_unlocked(locked, want):
+    payload = {"held_coins": [{"symbol": "BTCTHB", "quantity": 0.75, "selling": 0.5}]}
+    got = asyncio.run(held_by_go_bot(_http(200, payload), "http://backend", "BTC", locked))
+    assert got == pytest.approx(want)

@@ -116,13 +116,15 @@ type BotStatus struct {
 	RunSeq uint64 `json:"run_seq"`
 }
 
-// HeldCoins is how much of a symbol the bot needs free on the account to sell.
-// Buying is what an open buy may still add.
+// HeldCoins is how much of a symbol on the account is the bot's. Buying is what an
+// open buy may still add. Selling is the part an open sell has locked, unless the
+// exchange has ended that order already.
 type HeldCoins struct {
 	Symbol   string  `json:"symbol"`
 	Exchange string  `json:"exchange,omitempty"`
 	Quantity float64 `json:"quantity"`
 	Buying   float64 `json:"buying,omitempty"`
+	Selling  float64 `json:"selling,omitempty"`
 }
 
 // UnsureOrder is an order that got no answer and that the exchange does not show.
