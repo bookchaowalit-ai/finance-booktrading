@@ -400,7 +400,7 @@ func (s *BotServiceImpl) reportNothingSellable(symbol, reason string, position f
 		Timestamp: time.Now(),
 		Activity:  "ORDER_FAILED",
 		Symbol:    symbol,
-		Message:   fmt.Sprintf("%s: the exchange can sell nothing of the position of %.8f now; will retry", reason, position),
+		Message:   fmt.Sprintf("%s: the exchange can sell nothing of the position of %.8f at market now (locked, or too small for a market order); it stays watched and is tried again unless it is too small for any order. You can sell it by hand", reason, position),
 		Level:     "error",
 	})
 }
