@@ -22,10 +22,15 @@ export default function TradingViewChart({
   const container = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!container.current) return;
+    const host = container.current;
+    if (!host) return;
 
-    // Clean up previous widget
-    container.current.innerHTML = '';
+    // Each chart gets a box of its own, so closing it takes away the box and
+    // never the script alone: the script reads its parent element when it runs.
+    const box = document.createElement('div');
+    box.className = 'tradingview-widget-container';
+    box.style.height = `${height}px`;
+    box.style.width = '100%';
 
     const script = document.createElement('script');
     script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
@@ -48,25 +53,18 @@ export default function TradingViewChart({
       include_in_homepage: false,
     });
 
-    container.current.appendChild(script);
+    box.appendChild(script);
+    host.appendChild(box);
 
+    // The script can still be loading when the chart is replaced or closed, and
+    // a removed script runs all the same. Browsers skip one that has moved to
+    // another document, so the box goes to an empty one.
     return () => {
-      if (container.current) {
-        container.current.innerHTML = '';
-      }
+      document.implementation.createHTMLDocument('').adoptNode(box);
     };
-  }, [symbol, interval, theme]);
+  }, [symbol, interval, theme, height]);
 
-  return (
-    <div
-      ref={container}
-      className="tradingview-widget-container"
-      style={{ height: `${height}px`, width: '100%' }}
-    >
-      <div
-        id="tradingview_chart"
-        style={{ height: 'calc(100% - 32px)', width: '100%' }}
-      />
-    </div>
-  );
+  // No box of its own here: once loaded, the script sets the chart's height to
+  // 100%, which has to mean the height of the element around this component.
+  return <div ref={container} style={{ display: 'contents' }} />;
 }
