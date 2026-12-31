@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from app.go_bot_coins import held_by_go_bot
+from app.go_bot_coins import held_by_go_bot, pinned
 from app.real_grid_bot import RealGridBot, RealGridConfig
 
 HELD = {
@@ -58,3 +58,18 @@ def test_coins_of_an_open_go_sell_count_once_they_are_unlocked(locked, want):
     payload = {"held_coins": [{"symbol": "BTCTHB", "quantity": 0.75, "selling": 0.5}]}
     got = asyncio.run(held_by_go_bot(_http(200, payload), "http://backend", "BTC", locked))
     assert got == pytest.approx(want)
+
+
+def test_the_coins_and_the_order_follow_the_account_of_the_balance():
+    # The exchange was switched after the balance was read.
+    payload = {"exchange": "bitkub", "held_coins": [{"symbol": "BTCTHB", "exchange": "binance_th", "quantity": 1.0}]}
+    assert asyncio.run(held_by_go_bot(_http(200, payload), "http://backend", "BTC", account="binance_th:ab12cd")) == 1.0
+    assert pinned({"side": "SELL"}, "binance_th:ab12cd") == {"side": "SELL", "account": "binance_th:ab12cd"}
+    assert pinned({"side": "SELL"}, None) == {"side": "SELL"}
+
+
+def test_grid_remembers_the_account_of_each_symbols_balance():
+    bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
+    bot._http = _http(200, {"account": "binance_th:ab12cd", "balances": [{"currency": "BTC", "free": 5, "locked": 0}]})
+    assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0)) is True
+    assert bot._order_account["BTCTHB"] == "binance_th:ab12cd"

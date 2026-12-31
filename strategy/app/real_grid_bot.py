@@ -26,7 +26,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import httpx
 
-from app.go_bot_coins import held_by_go_bot
+from app.go_bot_coins import held_by_go_bot, pinned
 from app.backend_auth import backend_event_hooks
 
 from app.risk_manager import get_risk_manager
@@ -357,6 +357,7 @@ class RealGridBot:
     MAX_ORDER_AGE_SECONDS = 4 * 60 * 60
 
     def __init__(self, configs: Optional[List[RealGridConfig]] = None):
+        self._order_account: Dict[str, Optional[str]] = {}  # account each symbol's balance was read from
         # Read REAL_SYMBOLS from env (e.g., "BTCTHB" or "BTCTHB,ETHTHB")
         real_symbols_str = os.getenv("REAL_SYMBOLS", "BTCTHB")
         real_symbols = [s.strip() for s in real_symbols_str.split(",") if s.strip()]
@@ -3333,6 +3334,7 @@ class RealGridBot:
             resp = await self._http.get(f"{BACKEND_API_BASE}/api/trade/balances")
             if resp.status_code == 200:
                 data = resp.json()
+                self._account = data.get("account")
                 self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:
@@ -3352,6 +3354,7 @@ class RealGridBot:
         else:
             return 0.0
         balances = await self._fetch_balances()
+        self._order_account[symbol] = getattr(self, "_account", None)
         return balances.get(quote, 0.0) + balances.get(base_asset, 0.0) * price
 
     async def _can_place_sell(self, symbol: str, qty: float, own_lot: bool = False) -> bool:
@@ -3369,9 +3372,10 @@ class RealGridBot:
             return True  # Unknown symbol format, allow
 
         balances = await self._fetch_balances()
+        self._order_account[symbol] = getattr(self, "_account", None)
         available = balances.get(base_asset, 0.0)
         if available >= qty:
-            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot)
+            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot, account=self._order_account[symbol])
             if not (own_lot and math.isinf(held)):
                 available -= held
         if available < qty:
@@ -3399,6 +3403,7 @@ class RealGridBot:
             return True  # Unknown symbol format, allow
 
         balances = await self._fetch_balances()
+        self._order_account[symbol] = getattr(self, "_account", None)
         available = balances.get(quote_asset, 0.0)
         required = qty * price  # Notional value needed
         
@@ -3540,12 +3545,12 @@ class RealGridBot:
         try:
             resp = await self._http.post(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json={
+                json=pinned({
                     "symbol": cfg.symbol,
                     "side": side,
                     "quantity": order_size,
                     "price": price,  # >0 = LIMIT order
-                },
+                }, self._order_account.get(cfg.symbol)),
             )
             if resp.status_code == 201:
                 data = resp.json()

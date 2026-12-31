@@ -20,14 +20,21 @@ def _base(symbol: str) -> str:
     return symbol
 
 
-async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.0, buying: bool = True) -> float:
+def pinned(order: dict, account: str | None) -> dict:
+    """``order`` for the account its balance was read from: the backend refuses
+    it when the exchange or its keys changed since."""
+    return {**order, "account": account} if account else order
+
+
+async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.0, buying: bool = True, account: str | None = None) -> float:
     """How much of the free ``base_asset`` is the Go bot's; infinity when not known, so
     that the caller sells nothing now. ``buying`` counts what its open buys may
     still bring. Read the balances BEFORE this: a buy that
     fills in between is then in neither, or in both.
 
     ``locked`` is what the same balance read shows as locked: a sell of the Go
-    bot has its coins there, until the exchange ends that order."""
+    bot has its coins there, until the exchange ends that order. ``account`` is
+    the account of that read (exchange:keys)."""
     try:
         resp = await http.get(f"{backend}/api/bot/status")
         if resp.status_code != 200:
@@ -35,7 +42,7 @@ async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.
         status = resp.json()
         if status.get("held_unknown"):
             raise RuntimeError("the backend cannot read its positions")
-        exchange = status.get("exchange")
+        exchange = account.split(":")[0] if account else status.get("exchange")
         mine = [
             held
             for held in status.get("held_coins") or []
