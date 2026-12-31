@@ -237,6 +237,13 @@ func (s *BotServiceImpl) lookupOrder(ctx context.Context, ex gridExchange, symbo
 	if err == nil && report.state == gridOrderNotFound && order.seen() && !noExitRules(order.provider) {
 		return report, errNotFoundNow
 	}
+	if err == nil && report.state == gridOrderDone && report.executedQty < order.executedQty {
+		// The last answer can leave out a fill that an earlier one had.
+		report.executedQty, report.avgPrice, report.baseFee = order.executedQty, 0, order.baseFee
+		if order.side == "BUY" {
+			report.baseFee = math.Max(order.baseFee, order.executedQty*exchange.AssumedFeeRate)
+		}
+	}
 	if unsureOrder(order, report, err) {
 		return s.askAboutOrder(symbol, order, accountOf(ex, order.provider))
 	}

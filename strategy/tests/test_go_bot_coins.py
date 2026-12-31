@@ -13,7 +13,7 @@ from app.real_grid_bot import RealGridBot, RealGridConfig
 HELD = {
     "exchange": "binance_th",
     "held_coins": [
-        {"symbol": "BTCTHB", "exchange": "binance_th", "quantity": 1.0},
+        {"symbol": "BTCTHB", "exchange": "binance_th", "quantity": 0.75, "buying": 0.25},
         {"symbol": "BTCUSDT", "quantity": 0.5},
         {"symbol": "BTCUSDT", "exchange": "binance", "quantity": 7.0},
         {"symbol": "ETHTHB", "exchange": "binance_th", "quantity": 9.0},
@@ -35,11 +35,19 @@ def test_held_by_go_bot(status, payload, want):
 
 
 @pytest.mark.parametrize(
-    "free, own_lot, want",
-    [(1.5, False, False), (2.0, False, False), (2.5, False, True), (1.0, True, True), (0.5, True, False)],
+    "free, own_lot, status, want",
+    [
+        (2.25, False, 200, False),
+        (2.5, False, 200, True),
+        (2.0, True, 200, False),
+        (2.25, True, 200, True),  # an open buy of the Go bot does not hold up a stop
+        (9.0, False, 502, False),
+        (1.0, True, 502, True),
+        (0.5, True, 502, False),
+    ],
 )
-def test_grid_sell_leaves_the_go_bots_coins(free, own_lot, want):
+def test_grid_sell_leaves_the_go_bots_coins(free, own_lot, status, want):
     bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
-    bot._http = _http(200, HELD)
+    bot._http = _http(status, HELD)
     bot._fetch_balances = AsyncMock(return_value={"BTC": free})
     assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0, own_lot=own_lot)) is want

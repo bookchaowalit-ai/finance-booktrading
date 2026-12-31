@@ -3357,7 +3357,8 @@ class RealGridBot:
         """Check if we have enough base asset to place a SELL order.
 
         Coins the Go bot holds are not ours to sell. The exit of a lot this
-        grid bought (``own_lot``) does not wait for that check."""
+        grid booked (``own_lot``) leaves them alone too, because that lot can
+        be gone by now, but goes on when they are not known."""
         # Extract base asset from symbol (e.g., ETHTHB -> ETH, BTCTHB -> BTC)
         for quote in ["THB", "USDT", "BUSD", "BTC"]:
             if symbol.endswith(quote):
@@ -3368,8 +3369,10 @@ class RealGridBot:
 
         balances = await self._fetch_balances()
         available = balances.get(base_asset, 0.0)
-        if available >= qty and not own_lot:
-            available -= await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset)
+        if available >= qty:
+            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, buying=not own_lot)
+            if not (own_lot and math.isinf(held)):
+                available -= held
         if available < qty:
             logger.debug(
                 "[RealGrid %s] Skipping SELL: need %.6f %s but have %.6f",

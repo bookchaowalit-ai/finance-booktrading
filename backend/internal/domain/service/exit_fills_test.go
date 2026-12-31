@@ -892,3 +892,17 @@ func TestALookalikeOfAnotherAccountAsksNothing(t *testing.T) {
 		svc.asked = nil
 	}
 }
+
+// The last answer about an order can leave out the fill an earlier one had.
+func TestALastAnswerDoesNotLoseAFill(t *testing.T) {
+	for _, side := range []string{"SELL", "BUY"} {
+		ex := newExitExchange()
+		ex.status["o"] = gridOrderReport{state: gridOrderDone}
+		svc, _ := newSignalTestService(model.BotModeGrid)
+		order := &gridPendingOrder{clientOrderID: "o", side: side, quantity: 1, executedQty: 0.4, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+		report, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil)
+		if err != nil || report.executedQty != 0.4 || (report.baseFee > 0) != (side == "BUY") {
+			t.Fatalf("%s: report=%+v err=%v", side, report, err)
+		}
+	}
+}

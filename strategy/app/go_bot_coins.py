@@ -20,9 +20,10 @@ def _base(symbol: str) -> str:
     return symbol
 
 
-async def held_by_go_bot(http, backend: str, base_asset: str) -> float:
+async def held_by_go_bot(http, backend: str, base_asset: str, buying: bool = True) -> float:
     """How much of ``base_asset`` the Go bot needs; infinity when not known, so
-    that the caller sells nothing now. Read the balances BEFORE this: a buy that
+    that the caller sells nothing now. ``buying`` counts what its open buys may
+    still bring. Read the balances BEFORE this: a buy that
     fills in between is then in neither, or in both."""
     try:
         resp = await http.get(f"{backend}/api/bot/status")
@@ -33,7 +34,7 @@ async def held_by_go_bot(http, backend: str, base_asset: str) -> float:
             raise RuntimeError("the backend cannot read its positions")
         exchange = status.get("exchange")
         return sum(
-            float(held["quantity"])
+            float(held["quantity"]) + (float(held.get("buying") or 0) if buying else 0.0)
             for held in status.get("held_coins") or []
             if _base(held["symbol"]) == base_asset and held.get("exchange") in (None, "", exchange)
         )

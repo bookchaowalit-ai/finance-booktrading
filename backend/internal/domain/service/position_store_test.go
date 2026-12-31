@@ -522,10 +522,13 @@ func TestStatusListsTheCoinsTheBotHolds(t *testing.T) {
 	repo := &positionStoreRepo{}
 	svc := NewBotService(repo, &MockRedisPublisher{}, &MockWebSocketBroadcaster{})
 	for symbol, st := range map[string]storedState{
-		"BTCTHB": {Quantity: 1, Fees: 0.1, Provider: "binance_th", Pending: &storedOrder{Side: "BUY", Quantity: 0.5}},
+		"BTCTHB": {Quantity: 1, Fees: 0.1, Provider: "binance_th", Pending: &storedOrder{Side: "BUY", Quantity: 0.5, ExecutedQty: 0.1}},
 		"ETHTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 0.25}},
 		"BNBTHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 1, Unknown: true}},
 		"SOLTHB": {Pending: &storedOrder{Side: "BUY", Quantity: 2, Provider: "binance_th"}},
+		// A cancel asked for frees the coins before the bot hears of it.
+		"ADATHB": {Quantity: 1, Provider: "binance_th", Pending: &storedOrder{Side: "SELL", Quantity: 1, CancelUnsure: true}},
+		"DOTTHB": {Quantity: 1, Provider: "binance_th", Exiting: "STOP_LOSS", Pending: &storedOrder{Side: "SELL", Quantity: 1}},
 		"XRPTHB": {Quantity: 1, Pending: &storedOrder{Side: "SELL", Quantity: 1}},
 	} {
 		if err := svc.saveState(model.BotModeAuto, symbol, st); err != nil {
@@ -542,8 +545,11 @@ func TestStatusListsTheCoinsTheBotHolds(t *testing.T) {
 			t.Fatalf("held=%+v", h)
 		}
 		got[h.Symbol] = h.Quantity
+		if h.Buying > 0 {
+			got["buying "+h.Symbol] = h.Buying
+		}
 	}
-	if want := map[string]float64{"BTCTHB": 1.4, "ETHTHB": 0.75, "BNBTHB": 1, "SOLTHB": 2}; !maps.Equal(got, want) {
+	if want := map[string]float64{"BTCTHB": 1, "buying BTCTHB": 0.4, "ETHTHB": 0.75, "BNBTHB": 1, "SOLTHB": 0, "buying SOLTHB": 2, "ADATHB": 1, "DOTTHB": 1}; !maps.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }

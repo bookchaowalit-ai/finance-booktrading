@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"trading-bot-system/backend/internal/config"
 	"trading-bot-system/backend/internal/logger"
@@ -159,12 +160,19 @@ func guessSize(symbol string, quantity float64) float64 {
 // fetchSellRules is readSellRules, or what it last returned when it fails now.
 func fetchSellRules(ctx context.Context, client *http.Client, endpoint, symbol string, market bool) (sellRules, error) {
 	key := fmt.Sprintf("%s %s %v", endpoint, symbol, market)
+	known, ok := knownRules.Load(key)
+	if ok {
+		// A stop that has rules to go by does not wait long for newer ones.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+	}
 	rules, err := readSellRules(ctx, client, endpoint, symbol, market)
 	if err == nil {
 		knownRules.Store(key, rules)
 		return rules, nil
 	}
-	if known, ok := knownRules.Load(key); ok {
+	if ok {
 		logger.Warn("Lot rules not read, using the last known ones", "symbol", symbol, "error", withoutURL(err))
 		return known.(sellRules), nil
 	}
