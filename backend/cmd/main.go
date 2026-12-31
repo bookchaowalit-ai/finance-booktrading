@@ -422,6 +422,7 @@ func main() {
 	// Register real trade routes
 	tradeHandler := httpadapter.NewTradeHandler(exchangeManager, db.Pool)
 	tradeHandler.SetTradedSymbolRecorder(botService.RecordTradedSymbol)
+	exchangeHandler.SetTradedSymbols(botService.TradedSymbolsOn)
 	tradeHandler.RegisterRoutes(router.Mux())
 
 	// Register DCA bot routes

@@ -26,6 +26,7 @@ import httpx
 
 from app.go_bot_coins import held_by_go_bot, pinned
 from app.backend_auth import backend_event_hooks
+from app.stop_with_kill import StopsWithKill
 
 logger = logging.getLogger("dca_bot")
 
@@ -95,7 +96,7 @@ class DCAState:
     halted: bool = False
 
 
-class DCABot:
+class DCABot(StopsWithKill):
     """DCA Accumulation Bot — buys dips, takes profits on spikes."""
 
     def __init__(self):
@@ -244,9 +245,9 @@ class DCABot:
             return
 
         try:
-            resp = await self._http.post(
+            resp = await self._send_order(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json=pinned({
+                pinned({
                     "symbol": cfg.symbol,
                     "side": "BUY",
                     "quantity": qty,
@@ -321,9 +322,9 @@ class DCABot:
             return
 
         try:
-            resp = await self._http.post(
+            resp = await self._send_order(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json=pinned({
+                pinned({
                     "symbol": cfg.symbol,
                     "side": "SELL",
                     "quantity": qty,

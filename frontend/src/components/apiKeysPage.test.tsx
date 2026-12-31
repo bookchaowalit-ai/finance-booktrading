@@ -43,3 +43,22 @@ it('deletes only the keys of the strategy bots, after a warning', async () => {
     { method: 'DELETE', path: 'strategy-account', body: { provider: 'binance_th', coins_moved: true, coins_sold: false, orders_closed: false } },
   ]));
 });
+
+it('asks about open orders before main keys are replaced or deleted', async () => {
+  show();
+  await screen.findByText('Grid, DCA, trend');
+  expect(screen.queryByLabelText(/no order of the bots is open/)).toBeNull(); // no Bitkub keys yet
+  fireEvent.change(screen.getByLabelText('Exchange'), { target: { value: 'binance_th' } });
+  fireEvent.click(screen.getByLabelText(/no order of the bots is open/));
+  fireEvent.change(screen.getByPlaceholderText('Enter API key'), { target: { value: 'dummy-value-1' } });
+  fireEvent.change(screen.getByPlaceholderText('Enter API secret'), { target: { value: 'dummy-value-2' } });
+  fireEvent.submit(screen.getByPlaceholderText('Enter API key').closest('form')!);
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({ path: 'configure', body: { provider: 'binance_th', orders_closed: true } });
+
+  fireEvent.click(screen.getAllByLabelText('Delete API key')[0]);
+  expect((screen.getByLabelText(/no order of the bots is open/) as HTMLInputElement).checked).toBe(false);
+  fireEvent.click(screen.getByLabelText('Confirm delete'));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1]).toEqual({ method: 'DELETE', path: 'configure', body: { provider: 'binance_th', orders_closed: false } });
+});

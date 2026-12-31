@@ -97,7 +97,9 @@ export default function APIKeysPage() {
             api_secret: keyToSave.apiSecret,
             use_testnet: keyToSave.testnet && !selectedAccount,
             // Boxes ticked in an open delete question are not about these keys.
-            ...(selectedAccount && (deleteConfirmId ? NOTHING_CHECKED : checked)),
+            ...(selectedAccount
+              ? (deleteConfirmId ? NOTHING_CHECKED : checked)
+              : { orders_closed: !deleteConfirmId && checked.orders_closed }),
           }),
         });
 
@@ -211,7 +213,7 @@ export default function APIKeysPage() {
         const res = await fetch(`${API_BASE_URL}/api/exchange/${keyToDelete.account ? 'strategy-account' : 'configure'}`, {
           method: 'DELETE',
           headers: getAuthHeaders(true),
-          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account && checked) }),
+          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account ? checked : { orders_closed: checked.orders_closed }) }),
         });
         if (!res.ok) {
           // The message says what is still stored; the list then shows what the server uses now.
@@ -265,6 +267,20 @@ export default function APIKeysPage() {
     </div>
   );
 
+  // For the main keys: the kill switch cannot cancel with new keys what the old ones left open.
+  const ordersClosedCheck = (
+    <label className="mt-1 mb-1 flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
+      <input
+        type="checkbox"
+        checked={checked.orders_closed}
+        onChange={(e) => setChecked({ ...NOTHING_CHECKED, orders_closed: e.target.checked })}
+        className="mt-1 w-3 h-3"
+      />
+      I checked at the exchange that no order of the bots is open with the keys in use now (needed only when the server cannot see it)
+    </label>
+  );
+  const replacesMainKeys = !selectedAccount && apiKeys.some(k => k.exchange === selectedExchange && !k.account);
+
   return (
     <div className="h-full grid grid-cols-2 gap-2">
       {/* Left Column - Add API Key Form */}
@@ -285,7 +301,10 @@ export default function APIKeysPage() {
             <select
               id="key-exchange"
               value={selectedExchange}
-              onChange={(e) => setSelectedExchange(e.target.value)}
+              onChange={(e) => {
+                setSelectedExchange(e.target.value);
+                setChecked(NOTHING_CHECKED); // what was checked is about the exchange shown before
+              }}
               className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
             >
               {Object.entries(EXCHANGE_PROVIDERS).filter(([key]) => !selectedAccount || key === 'binance_th').map(([key, provider]) => (
@@ -306,6 +325,7 @@ export default function APIKeysPage() {
               value={selectedAccount}
               onChange={(e) => {
                 setSelectedAccount(e.target.value);
+                setChecked(NOTHING_CHECKED);
                 if (e.target.value) setSelectedExchange('binance_th');
               }}
               className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
@@ -320,6 +340,7 @@ export default function APIKeysPage() {
               </p>
             )}
             {selectedAccount === 'strategy' && !deleteConfirmId && checks}
+            {replacesMainKeys && !deleteConfirmId && ordersClosedCheck}
           </div>
 
           {/* Testnet Toggle */}
@@ -457,7 +478,7 @@ export default function APIKeysPage() {
                         The grid, DCA and trend bots will trade on the main account again. Stop them first.
                       </p>
                     )}
-                    {deleteConfirmId === key.id && key.account === 'strategy' && checks}
+                    {deleteConfirmId === key.id && (key.account === 'strategy' ? checks : ordersClosedCheck)}
                     <div className="text-xs text-gray-500 dark:text-gray-400">
                       Key: {key.apiKey.substring(0, 8)}...{key.apiKey.substring(-8)}
                     </div>

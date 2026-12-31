@@ -1488,7 +1488,7 @@ def register_routes(app: FastAPI):
         grid = get_real_grid_bot()
         use = await grid.account_change(orders_closed, coins_sold)
         for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
-            if bot._running:
+            if bot._running or bot._sending:
                 use["busy"].append(f"{name} is on")
             else:
                 # Not started here: what an earlier run saved was never read.

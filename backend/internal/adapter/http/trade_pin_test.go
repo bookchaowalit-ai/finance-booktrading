@@ -385,3 +385,42 @@ func TestTheExchangeStaysWhileStrategyBotsHaveTheirOwnAccountInUse(t *testing.T)
 		t.Fatalf("went to their own account with other coins: %s", got)
 	}
 }
+
+// The kill switch cannot cancel with new keys what the old ones left open.
+func TestMainKeysStayWhileOrdersMayBeOpen(t *testing.T) {
+	save := `{"provider":"bitkub","api_key":"next-one","api_secret":"dummy"}`
+	closed := strings.Replace(save, "}", `,"orders_closed":true}`, 1)
+	for name, c := range map[string]struct {
+		symbols []string
+		err     error
+		body    string
+		want    bool
+	}{
+		"nothing traded":       {nil, nil, save, true},
+		"orders not readable":  {[]string{"BTCTHB"}, nil, save, false}, // Bitkub lists none
+		"symbols not readable": {nil, errors.New("down"), save, false},
+		"the owner looked":     {[]string{"BTCTHB"}, nil, closed, true},
+		"the same key again":   {[]string{"BTCTHB"}, nil, strings.Replace(save, "next-one", "main-one", 1), true},
+	} {
+		m := pinTestHandler().manager
+		if err := m.ConfigureExchange("bitkub", "main-one", "dummy", false); err != nil {
+			t.Fatal(err)
+		}
+		before := m.AccountTag("bitkub")
+		h := NewExchangeHandler(m)
+		h.SetTradedSymbols(func(context.Context, string) ([]string, error) { return c.symbols, c.err })
+		rec := httptest.NewRecorder()
+		h.ConfigureExchange(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/configure", strings.NewReader(c.body)))
+		if got := rec.Code == http.StatusOK; got != c.want || !c.want && m.AccountTag("bitkub") != before {
+			t.Errorf("%s: save: %d %s", name, rec.Code, rec.Body)
+		}
+		if name == "the same key again" {
+			continue
+		}
+		rec = httptest.NewRecorder()
+		h.DeleteExchange(rec, httptest.NewRequest(http.MethodDelete, "/api/exchange/configure", strings.NewReader(c.body)))
+		if got := !m.HasKeys(config.ExchangeBitkub); got != c.want {
+			t.Errorf("%s: delete: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+}

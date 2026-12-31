@@ -729,3 +729,102 @@ async def test_an_account_split_during_the_kill_is_not_contained(monkeypatch):
     result = await bot.kill()
     assert result["contained"] is False
     assert any(f.get("reason") == "account_changed" for f in result["failed"])
+
+
+def _other_bot(monkeypatch, bot):
+    """A DCA bot that runs, with a fake backend of its own."""
+    from app.dca_bot import DCABot
+
+    dca = DCABot()
+    dca._running = True
+    dca._http = MagicMock(post=AsyncMock(return_value=_response(201)))
+    monkeypatch.setattr(type(bot), "_other_bots", staticmethod(lambda: [("dca", dca)]))
+    return dca
+
+
+ORDER = {"symbol": "BTCTHB", "side": "BUY", "quantity": 1, "price": 1}
+
+
+@pytest.mark.asyncio
+async def test_kill_halts_the_other_bots_before_the_drain(monkeypatch):
+    bot, posted = _bot(monkeypatch)
+    dca = _other_bot(monkeypatch, bot)
+    result = await bot.kill()
+    assert result["contained"] is True
+    assert dca._running is False
+    with pytest.raises(RuntimeError):
+        await dca._send_order("http://backend/api/trade/order", ORDER)
+    dca._http.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_kill_waits_for_an_order_the_other_bot_is_sending(monkeypatch):
+    bot, posted = _bot(monkeypatch)
+    dca = _other_bot(monkeypatch, bot)
+    release = asyncio.Event()
+
+    async def slow(url, json=None):
+        await release.wait()
+        return _response(201)
+
+    dca._http.post = slow
+    sending = asyncio.create_task(dca._send_order("http://backend/api/trade/order", ORDER))
+    await asyncio.sleep(0)
+    kill = asyncio.create_task(bot.kill())
+    await asyncio.sleep(0.05)
+    assert not [u for u, _ in posted if u.endswith("/api/trade/cancel-order")], "listed before the order was in"
+    release.set()
+    await sending
+    assert (await kill)["contained"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [httpx.ReadTimeout("late"), _response(502)])
+async def test_an_order_of_the_other_bot_without_an_answer_is_not_contained(monkeypatch, answer):
+    bot, _ = _bot(monkeypatch)
+    dca = _other_bot(monkeypatch, bot)
+    dca._http.post = AsyncMock(side_effect=[answer])
+    try:
+        await dca._send_order("http://backend/api/trade/order", ORDER)
+    except httpx.ReadTimeout:
+        pass
+    result = await bot.kill()
+    assert result["contained"] is False
+    assert any(f.get("reason") == "dca_uncertain" for f in result["failed"])
+    dca._unsure_orders[0]["at"] -= bot.UNCERTAIN_GRACE_SEC
+    assert (await bot.kill())["contained"] is True, "by now the drain would have listed it"
+
+
+@pytest.mark.asyncio
+async def test_other_bot_started_again_during_the_kill(monkeypatch):
+    bot, _ = _bot(monkeypatch)
+    dca = _other_bot(monkeypatch, bot)
+    dca.halt = lambda: None
+    result = await bot.kill()
+    assert result["contained"] is False
+    assert any(f.get("reason") == "dca_running" for f in result["failed"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("second", [
+    _response(200, {"orders": [], "account": "binance_th:new"}),
+    _response(502),
+])
+async def test_main_keys_changed_or_unread_during_the_kill_are_not_contained(monkeypatch, second):
+    """The drain itself saw one account only: the change came right before or after it."""
+    bot, _ = _bot(monkeypatch)
+    orig_get = bot._http.get.side_effect
+    asked = []
+
+    async def get(url, params=None):
+        if url.endswith("/api/trade/open-orders") and "account" not in params and "exchange" not in params:
+            asked.append(params)
+            if len(asked) == 2:
+                return second
+        return await orig_get(url, params=params)
+
+    bot._http.get = AsyncMock(side_effect=get)
+    result = await bot.kill()
+    assert len(asked) == 2
+    assert result["contained"] is False
+    assert any(f.get("reason") in ("account_changed", "account_unread") for f in result["failed"])

@@ -847,21 +847,9 @@ const unknownExchange = "unknown"
 // holds rows written there, and an operator may delete acknowledged ones);
 // without one, this process's own record.
 func (s *BotServiceImpl) tradedSymbolList(ctx context.Context) ([]string, []string, error) {
-	seen := map[model.TradedSymbol]bool{}
-	if store, ok := s.botStatusRepo.(repository.TradedSymbolStore); ok {
-		stored, err := store.ListTradedSymbols(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, ts := range stored {
-			seen[ts] = true
-		}
-	} else {
-		s.tradedMu.Lock()
-		for ts := range s.tradedSymbols {
-			seen[ts] = true
-		}
-		s.tradedMu.Unlock()
+	seen, err := s.tradedSet(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
 	symbols, exchanges := map[string]bool{}, map[string]bool{}
 	for ts := range seen {
@@ -873,6 +861,42 @@ func (s *BotServiceImpl) tradedSymbolList(ctx context.Context) ([]string, []stri
 		}
 	}
 	return sortedKeys(symbols), sortedKeys(exchanges), nil
+}
+
+// TradedSymbolsOn lists the symbols any bot traded on exchange, with those of
+// which the exchange was not recorded.
+func (s *BotServiceImpl) TradedSymbolsOn(ctx context.Context, exchange string) ([]string, error) {
+	seen, err := s.tradedSet(ctx)
+	if err != nil {
+		return nil, err
+	}
+	symbols := map[string]bool{}
+	for ts := range seen {
+		if ts.Exchange == exchange || ts.Exchange == "" {
+			symbols[ts.Symbol] = true
+		}
+	}
+	return sortedKeys(symbols), nil
+}
+
+func (s *BotServiceImpl) tradedSet(ctx context.Context) (map[model.TradedSymbol]bool, error) {
+	seen := map[model.TradedSymbol]bool{}
+	if store, ok := s.botStatusRepo.(repository.TradedSymbolStore); ok {
+		stored, err := store.ListTradedSymbols(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, ts := range stored {
+			seen[ts] = true
+		}
+	} else {
+		s.tradedMu.Lock()
+		for ts := range s.tradedSymbols {
+			seen[ts] = true
+		}
+		s.tradedMu.Unlock()
+	}
+	return seen, nil
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -1620,7 +1644,7 @@ func (s *BotServiceImpl) checkAutoPositions(ctx context.Context, orders *signalO
 			continue // cannot compute PnL against a zero/negative entry
 		}
 		ex := s.liveExchange(ctx, symbol, manager, client)
-		if !sameKeys(ex, pos.provider, pos.proof) {
+		if !sameKeys(ex, pos.provider, pos.proof) || pos.proof.ref == "" {
 			if !s.confirmAccount(ctx, symbol, pos.provider, &pos.proof, ex) {
 				continue
 			}
@@ -1833,6 +1857,8 @@ type gridBook struct {
 	exiting     string
 	stoppedBy   string
 	exitRetryAt time.Time
+	// lost are buys given up without an answer, see followLost.
+	lost []*gridPendingOrder
 
 	runID string
 	seq   int
@@ -1948,6 +1974,7 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 
 	before, _ := book.held()
 	s.gridStep(ctx, grid, book, currentPrice, ex)
+	s.followLostGrid(ctx, grid, book, ex)
 	if held, _ := book.held(); held > before+positionEpsilon && ctx.Err() == nil {
 		// currentPrice is from before that buy filled: judge it by a new one.
 		if price, err := fetchPriceOn(ctx, manager, client, book.holdingProvider(), grid.symbol); err == nil {

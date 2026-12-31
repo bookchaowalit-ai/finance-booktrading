@@ -41,6 +41,7 @@ type ExchangeManager struct {
 	// order is out; a change of either takes it before mu. After the change no
 	// order goes out with what was before.
 	sending sync.RWMutex
+	paused  bool // the main keys are being changed; guarded by sending
 }
 
 // Balance represents exchange balance
@@ -567,6 +568,9 @@ func (m *ExchangeManager) PlaceOrderWithClientIDOn(ctx context.Context, provider
 	if m.live != nil {
 		m.live.sending.RLock()
 		defer m.live.sending.RUnlock()
+		if m.live.paused {
+			return nil, fmt.Errorf("%w: they are being changed", ErrOtherKeys) // not sent
+		}
 	}
 	// Keys removed or replaced since the snapshot are not used for a new order.
 	if otherKeys || m.live != nil && m.live.savedKey(provider) != m.savedKey(provider) {
@@ -890,6 +894,36 @@ func (m *ExchangeManager) placeBinanceTHOrder(ctx context.Context, symbol string
 	}
 
 	return adapter.PlaceOrder(ctx, symbol, side, orderType, quantity, price, timeInForce)
+}
+
+// PauseOrders refuses every order with the main keys until resume is called. It
+// waits for the ones on their way, so none can land on an account that is being left.
+func (m *ExchangeManager) PauseOrders() (resume func()) {
+	set := func(paused bool) {
+		m.sending.Lock()
+		defer m.sending.Unlock()
+		m.paused = paused
+	}
+	set(true)
+	return func() { set(false) }
+}
+
+// SameMainKey reports whether these are the main keys in use on provider.
+func (m *ExchangeManager) SameMainKey(provider config.ExchangeProvider, name string, useTestnet bool) bool {
+	return m.HasKeys(provider) && m.AccountTag(string(provider)) == accountTag(name, useTestnet)
+}
+
+// OpenOrderCount is how many orders of symbol are open with the main keys.
+func (m *ExchangeManager) OpenOrderCount(ctx context.Context, provider config.ExchangeProvider, symbol string) (int, error) {
+	listed, err := m.GetOpenOrdersOn(ctx, provider, symbol)
+	if err != nil {
+		return 0, err
+	}
+	orders, ok := listed.([]Order)
+	if !ok {
+		return 0, fmt.Errorf("no list of orders on %s", provider)
+	}
+	return len(orders), nil
 }
 
 // GetOpenOrders gets all open orders for the current exchange

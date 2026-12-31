@@ -25,6 +25,7 @@ import httpx
 
 from app.go_bot_coins import held_by_go_bot, pinned
 from app.backend_auth import backend_event_hooks
+from app.stop_with_kill import StopsWithKill
 
 logger = logging.getLogger("trend_bot")
 
@@ -141,7 +142,7 @@ def _adx(highs: List[float], lows: List[float], closes: List[float], period: int
     return adx
 
 
-class TrendFollowingBot:
+class TrendFollowingBot(StopsWithKill):
     """Trend Following Bot — rides trends up and down."""
 
     def __init__(self):
@@ -310,9 +311,9 @@ class TrendFollowingBot:
             return
 
         try:
-            resp = await self._http.post(
+            resp = await self._send_order(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json=pinned({"symbol": cfg.symbol, "side": "BUY", "quantity": qty, "price": rounded_price}, account),
+                pinned({"symbol": cfg.symbol, "side": "BUY", "quantity": qty, "price": rounded_price}, account),
             )
             if resp.status_code == 201:
                 data = resp.json()
@@ -388,9 +389,9 @@ class TrendFollowingBot:
             return
 
         try:
-            resp = await self._http.post(
+            resp = await self._send_order(
                 f"{BACKEND_API_BASE}/api/trade/order",
-                json=pinned({"symbol": cfg.symbol, "side": "SELL", "quantity": qty, "price": rounded_price}, account),
+                pinned({"symbol": cfg.symbol, "side": "SELL", "quantity": qty, "price": rounded_price}, account),
             )
             if resp.status_code == 201:
                 data = resp.json()

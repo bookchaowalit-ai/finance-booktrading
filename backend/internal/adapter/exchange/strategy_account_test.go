@@ -336,3 +336,76 @@ func TestMainKeysCannotTouchTheStoredStrategyKeys(t *testing.T) {
 		t.Fatalf("delete: %v", err)
 	}
 }
+
+// strategyPair has a main and a strategy key; both accounts show address and balance.
+func strategyPair(t *testing.T, name string, mainBalance, mainAddress string) (*ExchangeManager, *int) {
+	t.Helper()
+	orders := 0
+	m := managerWith("main-" + name)
+	m.strategy.keys.use(string(th), &config.ExchangeAPIKey{APIKey: "strategy-" + name, APISecret: "dummy", Enabled: true})
+	serve := func(balance, address string) *BinanceTHAdapter {
+		return newTestTHAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost:
+				orders++
+				_, _ = w.Write([]byte(`{"symbol":"BTCTHB","orderId":7,"status":"NEW"}`))
+			case r.URL.Path == "/api/v1/openOrders":
+				_, _ = w.Write([]byte(`[{"symbol":"BTCTHB","orderId":7}]`))
+			default:
+				_, _ = w.Write([]byte(`{"balances":[{"asset":"THB","free":"` + balance + `","locked":"0"}],"address":"` + address + `"}`))
+			}
+		})
+	}
+	m.binanceTHAdapter = serve(mainBalance, mainAddress)
+	m.strategy.keys.binanceTHAdapter = serve("50", "addr-strategy")
+	return m, &orders
+}
+
+// Keys of the environment are compared before the strategy bots buy with theirs.
+func TestStrategyBotsBuyOnlyOnceTheAccountsAreToldApart(t *testing.T) {
+	ctx := context.Background()
+	send := func(m *ExchangeManager, side string) error {
+		_, err := m.PlaceForStrategy(ctx, th, m.strategy.keys.AccountTag(string(th)), "BTCTHB", side, 1, 100)
+		return err
+	}
+	m, orders := strategyPair(t, "same", "50", "addr-strategy")
+	if err := send(m, "BUY"); !errors.Is(err, errAccountsUnsure) || *orders != 0 {
+		t.Fatalf("bought on one account: orders=%d err=%v", *orders, err)
+	}
+	if err := send(m, "SELL"); err != nil || *orders != 1 {
+		t.Fatalf("a sell is held up: orders=%d err=%v", *orders, err)
+	}
+	m, orders = strategyPair(t, "two", "100", "addr-main")
+	if err := send(m, "BUY"); err != nil || *orders != 1 {
+		t.Fatalf("two accounts: orders=%d err=%v", *orders, err)
+	}
+}
+
+func TestNoOrderWhileTheMainKeysChange(t *testing.T) {
+	m, orders := strategyPair(t, "pause", "100", "addr-main")
+	ctx := context.Background()
+	if n, err := m.OpenOrderCount(ctx, th, "BTCTHB"); err != nil || n != 1 {
+		t.Fatalf("open orders: %d %v", n, err)
+	}
+	resume := m.PauseOrders()
+	_, main := m.Snapshot().PlaceOrderWithClientIDOn(ctx, th, "BTCTHB", "SELL", 1, 100, "grid-x-1")
+	_, strategy := m.PlaceForStrategy(ctx, th, m.strategy.keys.AccountTag(string(th)), "BTCTHB", "SELL", 1, 100)
+	if !errors.Is(main, ErrOtherKeys) || !errors.Is(strategy, ErrOtherKeys) || *orders != 0 {
+		t.Fatalf("sent=%d main=%v strategy=%v", *orders, main, strategy)
+	}
+	resume()
+	if _, err := m.Snapshot().PlaceOrderWithClientIDOn(ctx, th, "BTCTHB", "SELL", 1, 100, "grid-x-2"); err != nil || *orders != 1 {
+		t.Fatalf("resumed: %d %v", *orders, err)
+	}
+}
+
+func TestTwoKeysOfOneAccountHaveOneReference(t *testing.T) {
+	ref := func(name, address string) string {
+		m, _ := strategyPair(t, name, "100", address)
+		return m.AccountRef(context.Background(), th)
+	}
+	one, again, other := ref("ref1", "addr-a"), ref("ref2", "addr-a"), ref("ref3", "addr-b")
+	if one == "" || one != again || one == other || ref("ref4", "") != "" {
+		t.Fatalf("%q %q %q", one, again, other)
+	}
+}

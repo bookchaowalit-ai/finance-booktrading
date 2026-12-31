@@ -1011,7 +1011,8 @@ async def test_kill_drain_is_pinned_to_the_exchange_read_at_its_start(monkeypatc
     bot._http.get.side_effect = get
     await bot.kill()
 
-    trade_gets = [p for u, p in seen if "/api/trade/" in u]
+    # The first and last two ask which accounts are in use now, wherever that is.
+    trade_gets = [p for u, p in seen if "/api/trade/" in u][2:-2]
     assert trade_gets and all(p.get("exchange") == "binance_th" for p in trade_gets)
     cancels = [b for u, b in posted if u.endswith("/api/trade/cancel-order")]
     assert cancels and all(b.get("exchange") == "binance_th" for b in cancels)
