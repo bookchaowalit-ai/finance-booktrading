@@ -15,6 +15,8 @@ import { Key, Shield, CheckCircle, XCircle, Trash2, ExternalLink, Zap, Eye, EyeO
 interface StoredAPIKey {
   id: string;
   exchange: string;
+  /** 'strategy': keys only the grid, DCA and trend bots use. */
+  account?: string;
   apiKey: string;
   apiSecret: string;
   passphrase?: string;
@@ -30,6 +32,7 @@ export default function APIKeysPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(false);
   const [selectedExchange, setSelectedExchange] = useState('bitkub');
+  const [selectedAccount, setSelectedAccount] = useState('');
   const [formData, setFormData] = useState({
     apiKey: '',
     apiSecret: '',
@@ -78,7 +81,7 @@ export default function APIKeysPage() {
   // Save API keys to backend database
   const saveAPIKeys = async (keys: StoredAPIKey[]) => {
     try {
-      const keyToSave = keys.find(k => k.exchange === selectedExchange);
+      const keyToSave = keys.find(k => k.exchange === selectedExchange && (k.account ?? '') === selectedAccount);
 
       if (keyToSave) {
         const response = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
@@ -89,12 +92,15 @@ export default function APIKeysPage() {
             api_key: keyToSave.apiKey,
             api_secret: keyToSave.apiSecret,
             use_testnet: keyToSave.testnet,
+            ...(selectedAccount && { account: selectedAccount }),
           }),
         });
 
         if (response.ok) {
           setApiKeys(keys);
-          success('API credentials saved to backend successfully!');
+          const saved = await response.json().catch(() => null);
+          if (saved?.warning) info(saved.warning);
+          else success('API credentials saved to backend successfully!');
         } else {
           const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
           error(errorData.error || 'Failed to save API keys to backend');
@@ -125,11 +131,12 @@ export default function APIKeysPage() {
     }
 
     // Check if exchange already exists
-    const existingIndex = apiKeys.findIndex(k => k.exchange === selectedExchange);
+    const existingIndex = apiKeys.findIndex(k => k.exchange === selectedExchange && (k.account ?? '') === selectedAccount);
 
     const newKey: StoredAPIKey = {
       id: `key_${Date.now()}`,
       exchange: selectedExchange,
+      account: selectedAccount || undefined,
       apiKey: formData.apiKey,
       apiSecret: formData.apiSecret,
       passphrase: formData.passphrase || undefined,
@@ -199,7 +206,7 @@ export default function APIKeysPage() {
         const res = await fetch(`${API_BASE_URL}/api/exchange/configure`, {
           method: 'DELETE',
           headers: getAuthHeaders(true),
-          body: JSON.stringify({ provider: keyToDelete.exchange }),
+          body: JSON.stringify({ provider: keyToDelete.exchange, ...(keyToDelete.account && { account: keyToDelete.account }) }),
         });
         if (!res.ok) {
           // The message says what is still stored; the list then shows what the server uses now.
@@ -261,6 +268,28 @@ export default function APIKeysPage() {
                 </option>
               ))}
             </select>
+          </div>
+
+          {/* Which bots use the keys */}
+          <div>
+            <label htmlFor="key-account" className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
+              Used by
+            </label>
+            <select
+              id="key-account"
+              value={selectedAccount}
+              onChange={(e) => setSelectedAccount(e.target.value)}
+              className="w-full px-2 py-1 text-xs bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md"
+            >
+              <option value="">Main bot (and every bot without its own keys)</option>
+              <option value="strategy">Grid, DCA and trend bots only</option>
+            </select>
+            {selectedAccount === 'strategy' && (
+              <p role="note" className="mt-1 text-xs text-yellow-700 dark:text-yellow-400">
+                Use the keys of a separate account or sub-account. First stop these bots, cancel their open orders
+                and settle or move the coins they hold: they will not see the main account any more.
+              </p>
+            )}
           </div>
 
           {/* Testnet Toggle */}
@@ -337,6 +366,11 @@ export default function APIKeysPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold">{provider.name}</span>
                         {provider.thaiExchange && <span>🇹🇭</span>}
+                        {key.account === 'strategy' && (
+                          <span className="text-xs bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 px-1 rounded">
+                            Grid, DCA, trend
+                          </span>
+                        )}
                         {key.testnet && (
                           <span className="text-xs bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 px-1 rounded">
                             Testnet
@@ -380,6 +414,11 @@ export default function APIKeysPage() {
                         )}
                       </div>
                     </div>
+                    {deleteConfirmId === key.id && key.account === 'strategy' && (
+                      <p role="alert" className="mb-1 text-xs text-red-600 dark:text-red-400">
+                        The grid, DCA and trend bots will trade on the main account again. Stop them first.
+                      </p>
+                    )}
                     <div className="text-xs text-gray-500 dark:text-gray-400">
                       Key: {key.apiKey.substring(0, 8)}...{key.apiKey.substring(-8)}
                     </div>

@@ -26,7 +26,7 @@ def pinned(order: dict, account: str | None) -> dict:
     return {**order, "account": account} if account else order
 
 
-async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.0, buying: bool = True, account: str | None = None) -> float:
+async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.0, buying: bool = True, account: str | None = None, separate: bool = False) -> float:
     """How much of the free ``base_asset`` is the Go bot's; infinity when not known, so
     that the caller sells nothing now. ``buying`` counts what its open buys may
     still bring. Read the balances BEFORE this: a buy that
@@ -34,7 +34,10 @@ async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.
 
     ``locked`` is what the same balance read shows as locked: a sell of the Go
     bot has its coins there, until the exchange ends that order. ``account`` is
-    the account of that read (exchange:keys)."""
+    the account of that read (exchange:keys); ``separate`` says that the backend
+    proved it is not the Go bot's, so none of these coins are."""
+    if separate:
+        return 0.0
     try:
         resp = await http.get(f"{backend}/api/bot/status")
         if resp.status_code != 200:

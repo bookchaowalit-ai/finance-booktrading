@@ -1429,10 +1429,13 @@ class RealGridBot:
                     listed_at = time.time()
                     try:
                         resp = await client.get(
-                            f"{BACKEND_API_BASE}/api/trade/open-orders", params=self._pin_exchange({"symbol": symbol})
+                            f"{BACKEND_API_BASE}/api/trade/open-orders", params=self._pin_exchange({"symbol": symbol, "all": "1"})
                         )
                         resp.raise_for_status()
-                        orders = resp.json().get("orders") or []
+                        listed = resp.json()
+                        orders = listed.get("orders") or []
+                        # Orders on the Go bot's own account, when it has one.
+                        elsewhere = {str(oid) for oid in listed.get("other_account") or []}
                     except Exception as e:
                         logger.error("Kill: open orders for %s unavailable: %s", symbol, e)
                         result["failed"].append({"symbol": symbol, "orderId": None})
@@ -1445,7 +1448,7 @@ class RealGridBot:
                     ]
                     for order in orders:
                         order_id = order.get("orderId")
-                        of_go_bot = str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES)
+                        of_go_bot = str(order_id) in elsewhere or str(order.get("clientOrderId") or "").startswith(GO_BOT_ORDER_PREFIXES)
                         if of_go_bot:
                             self._untrack_go_order(symbol, str(order_id))
                             self._go_cancels[(symbol, str(order_id))] = order.get("side", "")
@@ -3335,6 +3338,7 @@ class RealGridBot:
             if resp.status_code == 200:
                 data = resp.json()
                 self._account = data.get("account")
+                self._separate = data.get("separate") is True
                 self._locked = {b["currency"]: float(b.get("locked") or 0) for b in data.get("balances", [])}
                 return {b["currency"]: float(b["free"]) for b in data.get("balances", [])}
         except Exception as e:
@@ -3375,7 +3379,7 @@ class RealGridBot:
         self._order_account[symbol] = getattr(self, "_account", None)
         available = balances.get(base_asset, 0.0)
         if available >= qty:
-            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot, account=self._order_account[symbol])
+            held = await held_by_go_bot(self._http, BACKEND_API_BASE, base_asset, getattr(self, "_locked", {}).get(base_asset, 0.0), buying=not own_lot, account=self._order_account[symbol], separate=getattr(self, "_separate", False))
             if not (own_lot and math.isinf(held)):
                 available -= held
         if available < qty:

@@ -179,7 +179,7 @@ func TestPlaceOrderRefusesMalformedSymbol(t *testing.T) {
 // An order sized by the balance of another account or exchange is not sent.
 func TestPlaceOrderKeepsToTheAccountOfTheBalance(t *testing.T) {
 	h := pinTestHandler()
-	now := h.account(h.manager.GetCurrentProvider())
+	now := accountName(h.manager.GetCurrentProvider(), h.manager)
 	for account, sent := range map[string]bool{now: true, "": true, "bitkub:ab12cd": false, now + "x": false} {
 		recorded := false
 		h.SetTradedSymbolRecorder(func(context.Context, string, string) error { recorded = true; return nil })
@@ -188,5 +188,67 @@ func TestPlaceOrderKeepsToTheAccountOfTheBalance(t *testing.T) {
 		if recorded != sent || !sent && rec.Code != http.StatusConflict {
 			t.Errorf("%q: got on=%v code=%d, want on=%v", account, recorded, rec.Code, sent)
 		}
+	}
+}
+
+// With keys of their own for the strategy bots, an order sized by the main
+// account's balance is refused, and the other way round.
+func TestStrategyOrdersGoToTheirOwnAccount(t *testing.T) {
+	h := pinTestHandler()
+	main := accountName(config.ExchangeBinanceTH, h.manager)
+	if _, err := h.manager.ConfigureStrategyAccount(context.Background(), "binance_th", "strategy-key", "dummy", false); err != nil {
+		t.Fatal(err)
+	}
+	account, own, err := h.manager.StrategyAccount(context.Background(), config.ExchangeBinanceTH)
+	if err != nil || !own {
+		t.Fatalf("own=%v err=%v", own, err)
+	}
+	h.SetTradedSymbolRecorder(func(context.Context, string, string) error { return errors.New("stop here") })
+	for name, wantRecord := range map[string]bool{main: false, accountName(config.ExchangeBinanceTH, account): true} {
+		rec := httptest.NewRecorder()
+		h.PlaceOrder(rec, httptest.NewRequest(http.MethodPost, "/api/trade/order", strings.NewReader(`{"symbol":"BTCTHB","side":"SELL","quantity":1,"price":100,"account":"`+name+`"}`)))
+		if got := strings.Contains(errorOf(t, rec), "not recorded"); got != wantRecord || rec.Code != http.StatusConflict {
+			t.Errorf("%q: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestOrdersOfBothAccountsAreListedOnce(t *testing.T) {
+	all, other, err := mergeOrders([]exchange.Order{{OrderID: 1}, {OrderID: 2}}, []exchange.Order{{OrderID: 2}, {OrderID: 3}})
+	if err != nil || len(all) != 3 || len(other) != 1 || other[0] != 3 {
+		t.Fatalf("got %v %v %v", all, other, err)
+	}
+	if _, _, err := mergeOrders([]exchange.Order{}, "?"); err == nil {
+		t.Fatal("a list that cannot be read must not pass as empty")
+	}
+}
+
+func TestExchangeKeysAreSavedForTheNamedBots(t *testing.T) {
+	m := pinTestHandler().manager
+	h := NewExchangeHandler(m)
+	save := func(method, body string) int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/api/exchange/configure", strings.NewReader(body))
+		if method == http.MethodDelete {
+			h.DeleteExchange(rec, req)
+		} else {
+			h.ConfigureExchange(rec, req)
+		}
+		return rec.Code
+	}
+	if code := save(http.MethodPost, `{"provider":"binance_th","api_key":"strategy-key","api_secret":"dummy","account":"strategy"}`); code != http.StatusOK {
+		t.Fatalf("got %d", code)
+	}
+	if m.HasKeys(config.ExchangeBinanceTH) {
+		t.Fatal("the strategy bots' keys became the main ones")
+	}
+	if code := save(http.MethodPost, `{"provider":"binance_th","api_key":"some-key","api_secret":"dummy","account":"typo"}`); code != http.StatusBadRequest || m.HasKeys(config.ExchangeBinanceTH) {
+		t.Fatalf("unknown account: got %d", code)
+	}
+	if code := save(http.MethodDelete, `{"provider":"binance_th","account":"strategy"}`); code != http.StatusOK {
+		t.Fatalf("got %d", code)
+	}
+	if _, own, _ := m.StrategyAccount(context.Background(), config.ExchangeBinanceTH); own {
+		t.Fatal("deleted keys are still used")
 	}
 }

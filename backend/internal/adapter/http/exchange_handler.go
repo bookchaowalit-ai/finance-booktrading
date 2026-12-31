@@ -2,6 +2,7 @@ package http
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -93,6 +94,7 @@ type ConfigureExchangeRequest struct {
 	APIKey     string `json:"api_key"`
 	APISecret  string `json:"api_secret"`
 	UseTestnet bool   `json:"use_testnet"`
+	Account    string `json:"account"` // "strategy": keys of their own for the strategy bots
 }
 
 // SetExchange sets the active exchange provider
@@ -176,7 +178,20 @@ func (h *ExchangeHandler) ConfigureExchange(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Configure the exchange in the manager
-	if err := h.manager.ConfigureExchange(req.Provider, req.APIKey, req.APISecret, req.UseTestnet); err != nil {
+	var (
+		warning string
+		err     error
+	)
+	switch req.Account {
+	case "":
+		err = h.manager.ConfigureExchange(req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
+	case "strategy":
+		warning, err = h.manager.ConfigureStrategyAccount(r.Context(), req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
+	default:
+		err = fmt.Errorf("unknown account %q", req.Account)
+	}
+	h.invalidateCache()
+	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{
@@ -190,6 +205,7 @@ func (h *ExchangeHandler) ConfigureExchange(w http.ResponseWriter, r *http.Reque
 	json.NewEncoder(w).Encode(map[string]string{
 		"status":   "success",
 		"provider": req.Provider,
+		"warning":  warning,
 	})
 }
 
@@ -207,6 +223,7 @@ func (h *ExchangeHandler) DeleteExchange(w http.ResponseWriter, r *http.Request)
 	// Read provider from request body
 	var req struct {
 		Provider string `json:"provider"`
+		Account  string `json:"account"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -228,7 +245,17 @@ func (h *ExchangeHandler) DeleteExchange(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Delete from the manager
-	if err := h.manager.DeleteExchange(req.Provider); err != nil {
+	var err error
+	switch req.Account {
+	case "":
+		err = h.manager.DeleteExchange(req.Provider)
+	case "strategy":
+		err = h.manager.DeleteStrategyAccount(r.Context(), req.Provider)
+	default:
+		err = fmt.Errorf("unknown account %q", req.Account)
+	}
+	h.invalidateCache()
+	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{
@@ -325,14 +352,22 @@ func (h *ExchangeHandler) GetAllBalances(w http.ResponseWriter, r *http.Request)
 
 		// On a copy: a bot must never see another provider selected.
 		source := h.manager.Snapshot()
-		err := source.SetCurrentProvider(exchangeProvider)
+		name := key.Exchange
+		var err error
+		if key.Account != "" {
+			name += " (" + key.Account + ")"
+			source, _, err = h.manager.StrategyAccount(ctx, exchangeProvider)
+		}
+		if err == nil {
+			err = source.SetCurrentProvider(exchangeProvider)
+		}
 		if err == nil {
 			balances, err = source.GetBalances(ctx)
 		}
 
 		if err != nil {
 			logger.Warn("Failed to fetch balances from exchange", "exchange", key.Exchange, "error", err)
-			allBalances[key.Exchange] = map[string]interface{}{
+			allBalances[name] = map[string]interface{}{
 				"connected": false,
 				"error":     err.Error(),
 				"balances":  []exchange.Balance{},
@@ -352,7 +387,7 @@ func (h *ExchangeHandler) GetAllBalances(w http.ResponseWriter, r *http.Request)
 			}
 		}
 
-		allBalances[key.Exchange] = map[string]interface{}{
+		allBalances[name] = map[string]interface{}{
 			"connected":    true,
 			"balances":     balances,
 			"totalTHB":     exchangeTotalTHB,

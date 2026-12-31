@@ -73,3 +73,17 @@ def test_grid_remembers_the_account_of_each_symbols_balance():
     bot._http = _http(200, {"account": "binance_th:ab12cd", "balances": [{"currency": "BTC", "free": 5, "locked": 0}]})
     assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0)) is True
     assert bot._order_account["BTCTHB"] == "binance_th:ab12cd"
+
+
+def test_no_coin_is_the_go_bots_on_a_separate_account():
+    # Its status is not even read: a backend hiccup must not stop these bots.
+    assert asyncio.run(held_by_go_bot(_http(500, {}), "http://backend", "BTC", separate=True)) == 0.0
+
+
+def test_grid_sells_freely_only_when_the_account_is_proven_separate():
+    balances = {"account": "binance_th:ab12cd", "balances": [{"currency": "BTC", "free": 1, "locked": 0}]}
+    status = {"exchange": "binance_th", "held_coins": [{"symbol": "BTCTHB", "exchange": "binance_th", "quantity": 1.0}]}
+    for separate, sells in ((True, True), (False, False), (None, False)):
+        bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
+        bot._http = _http(200, {**status, **balances, "separate": separate})
+        assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0)) is sells

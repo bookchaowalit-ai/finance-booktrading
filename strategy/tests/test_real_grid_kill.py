@@ -644,3 +644,31 @@ async def test_unreported_go_cancels_survive_a_restart():
     restarted.set_redis(store)
     await restarted._load_go_cancels()
     assert restarted._go_cancels == {("BTCTHB", "11"): "BUY"}
+
+
+@pytest.mark.asyncio
+async def test_kill_cancels_on_the_go_bots_own_account_without_booking_it(monkeypatch):
+    """The Go bot trades on another account: its orders are cancelled too, but
+    their fills are not the grid's."""
+    bot, posted = _bot(monkeypatch)
+    orig_get = bot._http.get.side_effect
+    asked = []
+
+    async def get(url, params=None):
+        if url.endswith("/api/trade/open-orders"):
+            asked.append(params.get("all"))
+            if params["symbol"] == "BTCTHB":
+                order = {"orderId": 77, "side": "SELL", "price": "2100000", "status": "NEW", "origQty": "1"}
+                return _response(200, {"orders": [order], "other_account": [77]})
+            return _response(200, {"orders": []})
+        return await orig_get(url, params=params)
+
+    bot._http.get = AsyncMock(side_effect=get)
+    bot._resolve_side = AsyncMock(side_effect=AssertionError("booked as the grid's"))
+    for state in bot.states.values():
+        state.active_buys.clear()
+        state.active_sells.clear()
+    result = await bot.kill()
+    assert set(asked) == {"1"}
+    assert [b["orderId"] for u, b in posted if u.endswith("/api/trade/cancel-order")] == [77]
+    assert result["cancelled"] == 1
