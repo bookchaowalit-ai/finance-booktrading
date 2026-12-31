@@ -26,6 +26,9 @@ interface StoredAPIKey {
   lastUsedAt?: string;
 }
 
+// What the owner confirms about the strategy bots, for one change of their keys.
+const NOTHING_CHECKED = { coins_moved: false, coins_sold: false, orders_closed: false };
+
 export default function APIKeysPage() {
   const { success, error, info } = useToast();
   const [apiKeys, setApiKeys] = useState<StoredAPIKey[]>([]);
@@ -33,7 +36,7 @@ export default function APIKeysPage() {
   const [authError, setAuthError] = useState(false);
   const [selectedExchange, setSelectedExchange] = useState('bitkub');
   const [selectedAccount, setSelectedAccount] = useState('');
-  const [checked, setChecked] = useState({ coins_moved: false, orders_closed: false });
+  const [checked, setChecked] = useState(NOTHING_CHECKED);
   const [formData, setFormData] = useState({
     apiKey: '',
     apiSecret: '',
@@ -92,7 +95,7 @@ export default function APIKeysPage() {
             provider: selectedExchange,
             api_key: keyToSave.apiKey,
             api_secret: keyToSave.apiSecret,
-            use_testnet: keyToSave.testnet,
+            use_testnet: keyToSave.testnet && !selectedAccount,
             ...(selectedAccount && checked),
           }),
         });
@@ -139,7 +142,7 @@ export default function APIKeysPage() {
       apiKey: formData.apiKey,
       apiSecret: formData.apiSecret,
       passphrase: formData.passphrase || undefined,
-      testnet: formData.testnet,
+      testnet: formData.testnet && !selectedAccount,
       isActive: true,
       createdAt: new Date().toISOString(),
     };
@@ -153,7 +156,7 @@ export default function APIKeysPage() {
 
     // Save to backend first, then localStorage
     saveAPIKeys(updatedKeys);
-    setChecked({ coins_moved: false, orders_closed: false });
+    setChecked(NOTHING_CHECKED);
     setFormData({ apiKey: '', apiSecret: '', passphrase: '', testnet: false });
   };
 
@@ -200,7 +203,7 @@ export default function APIKeysPage() {
   const handleDeleteKey = async (keyId: string) => {
     const keyToDelete = apiKeys.find(k => k.id === keyId);
 
-    setChecked({ coins_moved: false, orders_closed: false });
+    setChecked(NOTHING_CHECKED);
     try {
       // Delete from backend first
       if (keyToDelete) {
@@ -245,7 +248,8 @@ export default function APIKeysPage() {
     <div className="mt-1 space-y-1">
       {([
         ['coins_moved', 'I moved the coins these bots hold to the account they will use now'],
-        ['orders_closed', 'I checked at the exchange that these bots have no open orders'],
+        ['coins_sold', 'I sold the coins these bots held: they forget them'],
+        ['orders_closed', 'I checked at the exchange: these bots have no open orders and the unsure ones did not fill'],
       ] as const).map(([name, text]) => (
         <label key={name} className="flex items-start gap-2 text-xs text-gray-600 dark:text-gray-400">
           <input
@@ -321,7 +325,8 @@ export default function APIKeysPage() {
             <label className="text-xs text-gray-600 dark:text-gray-400">Testnet</label>
             <input
               type="checkbox"
-              checked={formData.testnet}
+              checked={formData.testnet && !selectedAccount}
+              disabled={!!selectedAccount}
               onChange={(e) => setFormData({ ...formData, testnet: e.target.checked })}
               className="w-3 h-3"
             />
@@ -419,7 +424,10 @@ export default function APIKeysPage() {
                               Yes
                             </button>
                             <button
-                              onClick={() => setDeleteConfirmId(null)}
+                              onClick={() => {
+                                setChecked(NOTHING_CHECKED);
+                                setDeleteConfirmId(null);
+                              }}
                               className="text-xs text-gray-500 hover:text-gray-700"
                               aria-label="Cancel delete"
                             >
@@ -429,7 +437,7 @@ export default function APIKeysPage() {
                         ) : (
                           <button
                             onClick={() => {
-                              setChecked({ coins_moved: false, orders_closed: false });
+                              setChecked(NOTHING_CHECKED);
                               setDeleteConfirmId(key.id);
                             }}
                             className="text-red-600 hover:text-red-700"

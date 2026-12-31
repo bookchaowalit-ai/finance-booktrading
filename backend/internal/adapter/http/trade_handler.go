@@ -207,11 +207,17 @@ func (h *TradeHandler) GetBalances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	provider := h.manager.GetCurrentProvider()
-	account, own, err := h.manager.StrategyAccount(r.Context(), provider)
+	var (
+		provider = h.manager.GetCurrentProvider()
+		account  *exchange.ExchangeManager
+		own      bool
+		err      error
+	)
 	if r.URL.Query().Get("account") == mainAccount { // to look at, not to trade on
-		account, own, err = h.manager.Snapshot(), false, nil
+		account = h.manager.Snapshot()
 		provider = account.GetCurrentProvider()
+	} else {
+		account, own, err = h.manager.StrategyAccount(r.Context(), provider)
 	}
 	var balances []exchange.Balance
 	if err == nil {
@@ -470,8 +476,14 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	account, own, err := h.manager.StrategyAccount(r.Context(), provider)
-	if r.URL.Query().Get("account") == mainAccount {
+	ctx, cancel := r.Context(), func() {}
+	main := r.URL.Query().Get("account") == mainAccount
+	if main { // unread strategy keys must not hold up the kill switch here
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+	}
+	account, own, err := h.manager.StrategyAccount(ctx, provider)
+	cancel()
+	if main {
 		if err == nil && !own {
 			// One account for all bots: the list without a name has them all.
 			writeJSON(w, http.StatusOK, map[string]any{"symbol": symbol, "orders": []exchange.Order{}, "own_account": false})
@@ -494,6 +506,7 @@ func (h *TradeHandler) GetOpenOrders(w http.ResponseWriter, r *http.Request) {
 		"symbol":      symbol,
 		"orders":      orders,
 		"own_account": own,
+		"account":     accountName(provider, account),
 	})
 }
 

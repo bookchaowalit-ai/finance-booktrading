@@ -91,28 +91,37 @@ def test_grid_sells_freely_only_when_the_account_is_proven_separate():
         assert asyncio.run(bot._can_place_sell("BTCTHB", 1.0)) is sells
 
 
-def test_account_change_names_what_is_in_the_way():
+def _still_grid():
     bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
     bot.states["BTCTHB"] = state = RealGridState(symbol="BTCTHB")
-    assert bot.account_change()["busy"] == ["grid is on"]
     bot._enabled = False
-    assert len(bot.account_change()["orders"]) == 1, "no kill has confirmed that every order is closed"
+    return bot, state
+
+
+def test_account_change_names_what_is_in_the_way():
+    bot, state = _still_grid()
+    ask = lambda: asyncio.run(bot.account_change())
+    assert len(ask()["orders"]) == 1, "no kill has confirmed that every order is closed"
     bot._last_kill_contained = True
-    assert bot.account_change() == {"busy": [], "orders": [], "holding": []}
+    assert ask() == {"busy": [], "orders": [], "holding": []}
     state.filled_buy_prices[100] = 0
-    assert bot.account_change() == {"busy": [], "orders": [], "holding": ["grid BTCTHB"]}
+    assert ask() == {"busy": [], "orders": [], "holding": ["grid BTCTHB"]}
     state.active_sells[110] = "5"
     bot._uncertain_submissions.append({"symbol": "BTCTHB", "side": "BUY", "price": 1.0, "at": 0})
-    assert len(bot.account_change()["orders"]) == 2
+    assert len(ask()["orders"]) == 2
 
 
-def test_grid_cannot_start_while_its_account_changes():
-    bot = RealGridBot(configs=[RealGridConfig(symbol="BTCTHB", order_size=1.0)])
-    bot.account_change()
-    assert bot.enable() is True, "a refused change locks nothing"
-    bot._enabled, bot._last_kill_contained = False, True
-    bot.account_change()
-    assert bot.enable() is False
-    bot._account_change_until = 0.0
-    assert bot.enable() is True
-    assert bot._last_kill_contained is False
+def test_what_the_owner_settled_is_not_traded_on_the_next_account():
+    bot, state = _still_grid()
+    state.filled_buy_prices[100] = 0
+    state.lot_qty[100] = 0.5
+    state.stop_loss_orders[100] = 90.0
+    state.active_sells[110] = "5"
+    bot._uncertain_submissions.append({"symbol": "BTCTHB", "side": "BUY", "price": 1.0, "at": 0})
+    bot._enabled = True
+    asyncio.run(bot.account_change(orders_closed=True, coins_sold=True))
+    assert state.active_sells and state.filled_buy_prices, "nothing is forgotten under a running grid"
+    bot._enabled = False
+    assert asyncio.run(bot.account_change(orders_closed=True)) == {"busy": [], "orders": [], "holding": ["grid BTCTHB"]}
+    assert asyncio.run(bot.account_change(coins_sold=True)) == {"busy": [], "orders": [], "holding": []}
+    assert not (state.lot_qty or state.stop_loss_orders)

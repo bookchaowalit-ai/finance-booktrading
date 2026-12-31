@@ -1476,18 +1476,27 @@ def register_routes(app: FastAPI):
     @auth_required
     async def strategy_account_change(request: Request):
         """Asked by the backend before it changes the keys of these bots' account:
-        what they still have there. Keeps the grid from starting for 90 seconds."""
+        what they still have there. ``orders_closed`` and ``coins_sold`` in the body
+        are the owner's word on what is settled at the exchange already."""
         from app.dca_bot import get_dca_bot
         from app.real_grid_bot import get_real_grid_bot
         from app.trend_bot import get_trend_bot
 
-        use = get_real_grid_bot().account_change()
+        body = await request.json()
+        orders_closed, coins_sold = body.get("orders_closed") is True, body.get("coins_sold") is True
+        use = await get_real_grid_bot().account_change(orders_closed, coins_sold)
         for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
             if bot._running:
                 use["busy"].append(f"{name} is on")
             for symbol, state in bot.states.items():
                 held = state.position_base if name == "trend" else state.total_bought_base - state.total_sold_base
-                if held > 1e-9:
+                if held > 1e-9 and coins_sold and not use["busy"]:
+                    if name == "trend":
+                        state.position_base = state.position_cost_thb = state.entry_price = 0.0
+                    else:
+                        state.total_sold_base = state.total_bought_base
+                    await bot._save_state(symbol)
+                elif held > 1e-9:
                     use["holding"].append(f"{name} {symbol}")
         return use
 
@@ -1751,12 +1760,14 @@ def register_routes(app: FastAPI):
         open_orders = []
         try:
             async with _httpx.AsyncClient(timeout=10.0, event_hooks=backend_event_hooks()) as client:
-                resp = await client.get(
-                    f"{BACKEND_API_BASE}/api/trade/open-orders",
-                    params={"symbol": symbol},
-                )
-                if resp.status_code == 200:
-                    open_orders = resp.json().get("orders", [])
+                # The second list is empty when all bots share one account.
+                for account in ({}, {"account": "main"}):
+                    resp = await client.get(
+                        f"{BACKEND_API_BASE}/api/trade/open-orders",
+                        params={"symbol": symbol, **account},
+                    )
+                    if resp.status_code == 200:
+                        open_orders += resp.json().get("orders") or []
         except Exception:
             pass
 

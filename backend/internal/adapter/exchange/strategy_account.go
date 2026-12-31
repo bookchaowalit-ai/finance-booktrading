@@ -30,6 +30,7 @@ type strategyAccount struct {
 	loaded bool // the stored keys were read
 	proven map[string]bool
 	tried  map[string]time.Time
+	paused bool // the account is being changed; guarded by keys.sending
 }
 
 func newStrategyAccount(dbRepo *database.APIKeyRepository) *strategyAccount {
@@ -121,6 +122,22 @@ var (
 	errAccountsUnsure = errors.New("nothing changed: it cannot be shown that this is another account than the main bot's. Both keys must be able to read their balance, and at least one account must hold something")
 )
 
+// PauseStrategyOrders refuses the strategy bots' orders until resume is called.
+// It waits for the ones on their way, so none can land on an account that is
+// being left, not even from a bot that restarts meanwhile.
+func (m *ExchangeManager) PauseStrategyOrders() (resume func()) {
+	if m.strategy == nil {
+		return func() {}
+	}
+	set := func(paused bool) {
+		m.strategy.keys.sending.Lock()
+		defer m.strategy.keys.sending.Unlock()
+		m.strategy.paused = paused
+	}
+	set(true)
+	return func() { set(false) }
+}
+
 // PlaceForStrategy sends an order of a strategy bot on the account named by tag,
 // or not at all: no change of keys can come between the check and the order.
 func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.ExchangeProvider, tag, symbol, side string, quantity, price float64) (any, error) {
@@ -129,6 +146,9 @@ func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.
 	if m.strategy != nil {
 		m.strategy.keys.sending.RLock()
 		defer m.strategy.keys.sending.RUnlock()
+		if m.strategy.paused {
+			return nil, fmt.Errorf("%w: the account is being changed", ErrOtherKeys) // not sent
+		}
 	}
 	account, _, err := m.StrategyAccount(ctx, provider)
 	if err != nil {
@@ -256,17 +276,20 @@ func (m *ExchangeManager) ConfigureStrategyAccount(ctx context.Context, provider
 	return m.strategy.keys.ConfigureExchange(provider, apiKey, apiSecret, false)
 }
 
-// CheckMainKeys refuses main keys of the account the strategy bots have for
-// themselves.
+// CheckMainKeys refuses main keys that are not shown to be of another account
+// than the one the strategy bots have for themselves.
 func (m *ExchangeManager) CheckMainKeys(ctx context.Context, provider, apiKey, apiSecret string, useTestnet bool) error {
 	name := config.ExchangeProvider(provider)
 	strategy, own, err := m.StrategyAccount(ctx, name)
 	if err != nil || !own {
 		return err
 	}
-	if strategy.savedKey(name).APIKey == apiKey ||
-		errors.Is(differentAccounts(ctx, strategy.GetBalances, trialAccount(name, apiKey, apiSecret, useTestnet).GetBalances), errSameAccount) {
-		return errors.New("these keys belong to the account of the strategy bots: use the main bot's own account")
+	err = errSameAccount
+	if strategy.savedKey(name).APIKey != apiKey {
+		err = differentAccounts(ctx, strategy.GetBalances, trialAccount(name, apiKey, apiSecret, useTestnet).GetBalances)
+	}
+	if err != nil {
+		return fmt.Errorf("the strategy bots have an account of their own; use other keys here, or delete theirs first: %w", err)
 	}
 	return nil
 }

@@ -40,6 +40,6 @@ it('deletes only the keys of the strategy bots, after a warning', async () => {
   fireEvent.click(screen.getByLabelText(/I moved the coins/));
   fireEvent.click(screen.getByLabelText('Confirm delete'));
   await waitFor(() => expect(calls).toEqual([
-    { method: 'DELETE', path: 'strategy-account', body: { provider: 'binance_th', coins_moved: true, orders_closed: false } },
+    { method: 'DELETE', path: 'strategy-account', body: { provider: 'binance_th', coins_moved: true, coins_sold: false, orders_closed: false } },
   ]));
 });

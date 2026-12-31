@@ -94,6 +94,26 @@ func TestTheStrategyBotsKeysAreNotTakenForTheMainBot(t *testing.T) {
 	if err := m.CheckMainKeys(context.Background(), string(th), "strategy-key", "dummy", false); err == nil {
 		t.Fatal("both on one account")
 	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := m.CheckMainKeys(ctx, string(th), "new-key", "dummy", false); !errors.Is(err, errAccountsUnsure) {
+		t.Fatalf("not shown to be another account: %v", err)
+	}
+}
+
+func TestNoStrategyOrderWhileTheAccountChanges(t *testing.T) {
+	m := managerWith("main-key")
+	tag := m.AccountTag(string(th))
+	resume := m.PauseStrategyOrders()
+	if _, err := m.PlaceForStrategy(context.Background(), th, tag, "BTCTHB", "SELL", 1, 100); !errors.Is(err, ErrOtherKeys) {
+		t.Fatalf("paused: %v", err)
+	}
+	resume()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // no request leaves the test
+	if _, err := m.PlaceForStrategy(ctx, th, tag, "BTCTHB", "SELL", 1, 100); errors.Is(err, ErrOtherKeys) {
+		t.Fatalf("resumed: %v", err)
+	}
 }
 
 func TestAccountsAreToldApartByTheirBalances(t *testing.T) {

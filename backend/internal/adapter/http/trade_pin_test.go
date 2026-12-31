@@ -272,7 +272,7 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	}
 	refused := func(name, body string, use StrategyUse, err error) {
 		t.Helper()
-		h.SetStrategyUse(func(context.Context) (StrategyUse, error) { return use, err })
+		h.SetStrategyUse(func(context.Context, OwnerChecked) (StrategyUse, error) { return use, err })
 		if code, answer := del(body); code != http.StatusBadRequest || !own() {
 			t.Errorf("%s: %d %s, own=%v", name, code, answer, own())
 		}
@@ -307,7 +307,7 @@ func TestTheStrategyServiceMustAnswerInFull(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(body))
 		}))
-		if _, err := AskStrategyUse(srv.URL, "")(context.Background()); (err == nil) != ok {
+		if _, err := AskStrategyUse(srv.URL, "")(context.Background(), OwnerChecked{}); (err == nil) != ok {
 			t.Errorf("%s: %v", body, err)
 		}
 		srv.Close()

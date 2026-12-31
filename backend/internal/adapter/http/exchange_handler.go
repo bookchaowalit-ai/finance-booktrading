@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,8 +26,8 @@ type ExchangeHandler struct {
 
 	// strategyUse asks the strategy service what its bots still have on their
 	// account; nil refuses every change of it.
-	strategyUse func(ctx context.Context) (StrategyUse, error)
-	moving      sync.Mutex // one change of that account at a time
+	strategyUse func(ctx context.Context, checked OwnerChecked) (StrategyUse, error)
+	moving      sync.Mutex // one change of keys at a time
 }
 
 // StrategyUse is what stands in the way of moving the strategy bots to
@@ -38,19 +39,30 @@ type StrategyUse struct {
 }
 
 // SetStrategyUse sets how the strategy service is asked.
-func (h *ExchangeHandler) SetStrategyUse(ask func(ctx context.Context) (StrategyUse, error)) {
+func (h *ExchangeHandler) SetStrategyUse(ask func(ctx context.Context, checked OwnerChecked) (StrategyUse, error)) {
 	h.strategyUse = ask
 }
 
-// AskStrategyUse asks the strategy service at baseURL. The question also keeps the
-// bots from being started for the next 90 seconds, longer than moveTimeout.
-func AskStrategyUse(baseURL, serviceToken string) func(ctx context.Context) (StrategyUse, error) {
+// OwnerChecked is what the owner saw at the exchange. The bots forget the orders
+// and coins it settles: kept, they would be traded on the other account.
+type OwnerChecked struct {
+	OrdersClosed bool `json:"orders_closed"` // no order of these bots is open, and the unsure ones did not fill
+	CoinsSold    bool `json:"coins_sold"`    // the coins these bots held are sold
+}
+
+// AskStrategyUse asks the strategy service at baseURL.
+func AskStrategyUse(baseURL, serviceToken string) func(ctx context.Context, checked OwnerChecked) (StrategyUse, error) {
 	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
-	return func(ctx context.Context) (use StrategyUse, err error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/real-grid/account-change", nil)
+	return func(ctx context.Context, checked OwnerChecked) (use StrategyUse, err error) {
+		body, err := json.Marshal(checked)
 		if err != nil {
 			return use, err
 		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/real-grid/account-change", bytes.NewReader(body))
+		if err != nil {
+			return use, err
+		}
+		req.Header.Set("Content-Type", "application/json")
 		if serviceToken != "" {
 			req.Header.Set("Authorization", "Bearer "+serviceToken)
 		}
@@ -82,12 +94,13 @@ const moveTimeout = 60 * time.Second
 
 // StrategyAccountRequest changes the keys only the strategy bots use.
 type StrategyAccountRequest struct {
-	Provider  string `json:"provider"`
-	APIKey    string `json:"api_key"`
-	APISecret string `json:"api_secret"`
-	// What the owner checked at the exchange, for this change only.
-	CoinsMoved   bool `json:"coins_moved"`   // the coins these bots hold are on the account they get
-	OrdersClosed bool `json:"orders_closed"` // no order of theirs is open there
+	Provider   string `json:"provider"`
+	APIKey     string `json:"api_key"`
+	APISecret  string `json:"api_secret"`
+	UseTestnet bool   `json:"use_testnet"`
+	// What the owner says, for this change only.
+	CoinsMoved bool `json:"coins_moved"` // the coins these bots hold are on the account they get
+	OwnerChecked
 }
 
 // mayMoveStrategy refuses to change the strategy bots' account under a bot that
@@ -97,18 +110,18 @@ func (h *ExchangeHandler) mayMoveStrategy(ctx context.Context, req StrategyAccou
 	if h.strategyUse == nil {
 		return errors.New("the strategy service cannot be asked whether its bots stand still")
 	}
-	use, err := h.strategyUse(ctx)
+	use, err := h.strategyUse(ctx, req.OwnerChecked)
 	if err != nil {
 		return fmt.Errorf("nothing changed: the strategy service does not say whether its bots stand still: %w", err)
 	}
 	if len(use.Busy) > 0 {
 		return fmt.Errorf("nothing changed: stop the grid, DCA and trend bots with the kill switch first (%s)", strings.Join(use.Busy, ", "))
 	}
-	if len(use.Orders) > 0 && !req.OrdersClosed {
+	if len(use.Orders) > 0 {
 		return fmt.Errorf("nothing changed: orders of these bots may still be open (%s). Use the kill switch again, or check at the exchange that none is open and confirm that", strings.Join(use.Orders, ", "))
 	}
 	if len(use.Holding) > 0 && !req.CoinsMoved {
-		return fmt.Errorf("nothing changed: these bots still count on coins (%s). Sell them, or move them to the other account and confirm that", strings.Join(use.Holding, ", "))
+		return fmt.Errorf("nothing changed: these bots still count on coins (%s). Sell them or move them to the other account, and confirm which", strings.Join(use.Holding, ", "))
 	}
 	return nil
 }
@@ -129,8 +142,13 @@ func (h *ExchangeHandler) StrategyAccount(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The full API key and secret are required"})
 		return
 	}
+	if req.UseTestnet {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "The strategy bots' own account has no testnet: these keys would trade real money"})
+		return
+	}
 	h.moving.Lock()
 	defer h.moving.Unlock()
+	defer h.manager.PauseStrategyOrders()()
 	ctx, cancel := context.WithTimeout(r.Context(), moveTimeout)
 	defer cancel()
 	ready := func(ctx context.Context) error { return h.mayMoveStrategy(ctx, req) }
@@ -305,6 +323,8 @@ func (h *ExchangeHandler) ConfigureExchange(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Configure the exchange in the manager
+	h.moving.Lock()
+	defer h.moving.Unlock()
 	err := h.manager.CheckMainKeys(r.Context(), req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
 	if err == nil {
 		err = h.manager.ConfigureExchange(req.Provider, req.APIKey, req.APISecret, req.UseTestnet)
@@ -362,6 +382,8 @@ func (h *ExchangeHandler) DeleteExchange(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Delete from the manager
+	h.moving.Lock()
+	defer h.moving.Unlock()
 	err := h.manager.DeleteExchange(req.Provider)
 	h.invalidateCache()
 	if err != nil {
