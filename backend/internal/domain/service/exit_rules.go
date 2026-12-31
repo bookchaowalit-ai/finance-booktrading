@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"trading-bot-system/backend/internal/adapter/exchange"
@@ -225,7 +226,7 @@ func (s *BotServiceImpl) useAccount(ctx context.Context, symbol string, order *g
 // without a position). A miss means that the order history lacks the order too
 // (see exchange.findInHistory). The account balance is not asked: the owner and
 // the strategy trade the same coins there, so it says nothing of one order.
-func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof) (gridOrderReport, error) {
+func (s *BotServiceImpl) lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gridPendingOrder, proof *buyProof) (gridOrderReport, error) {
 	report, err := ex.lookup(ctx, order.provider, order.clientOrderID, order.submittedAt)
 	if errors.Is(err, exchange.ErrOtherKeys) && proof != nil && proof.account != "" && sameKeys(ex, order.provider, *proof) {
 		report, err = gridOrderReport{state: gridOrderNotFound}, nil
@@ -233,10 +234,80 @@ func lookupOrder(ctx context.Context, ex gridExchange, symbol string, order *gri
 	if err == nil && report.state == gridOrderNotFound && order.seen() && !noExitRules(order.provider) {
 		return report, errNotFoundNow
 	}
-	if err == nil && report.state == gridOrderNotFound && order.sellsOnce() {
-		return report, errSaleUnsure
+	if unsureSale(order, report, err) {
+		return s.askAboutSale(symbol, order)
+	}
+	if err == nil {
+		s.saleSettled(order.clientOrderID)
 	}
 	return report, err
+}
+
+// unsureSale reports whether the answer to a lookup leaves open if a sale that
+// got no answer went through.
+func unsureSale(order *gridPendingOrder, report gridOrderReport, err error) bool {
+	return order.sellsOnce() && !order.seen() &&
+		(err == nil && report.state == gridOrderNotFound || errors.Is(err, exchange.ErrMayBeRenamed))
+}
+
+// askAboutSale answers for a sale the exchange does not show: with the user's
+// word once there is one, else it puts the question into the status.
+func (s *BotServiceImpl) askAboutSale(symbol string, order *gridPendingOrder) (gridOrderReport, error) {
+	s.saleMu.Lock()
+	defer s.saleMu.Unlock()
+	if sold, ok := s.saleAnswers[order.clientOrderID]; ok {
+		delete(s.saleAnswers, order.clientOrderID)
+		logger.Warn("Sale settled by the user's word", "symbol", symbol, "clientOrderId", order.clientOrderID, "sold", sold)
+		if sold {
+			return gridOrderReport{state: gridOrderFilled, executedQty: order.quantity}, nil
+		}
+		return gridOrderReport{state: gridOrderDone}, nil
+	}
+	if s.unsureSales == nil {
+		s.unsureSales = map[string]model.UnsureSale{}
+	}
+	s.unsureSales[order.clientOrderID] = model.UnsureSale{Symbol: symbol, ClientOrderID: order.clientOrderID,
+		Exchange: order.provider, Quantity: order.quantity, SubmittedAt: order.submittedAt}
+	return gridOrderReport{state: gridOrderNotFound}, errSaleUnsure
+}
+
+func (s *BotServiceImpl) saleSettled(clientOrderID string) {
+	s.saleMu.Lock()
+	defer s.saleMu.Unlock()
+	delete(s.unsureSales, clientOrderID)
+	delete(s.saleAnswers, clientOrderID)
+}
+
+// AnswerSale implements input.BotHandler. The loop applies the answer when its
+// next lookup still does not find the order. An order sent just now may still
+// arrive, so nobody can answer for it yet.
+func (s *BotServiceImpl) AnswerSale(clientOrderID string, sold bool) error {
+	s.saleMu.Lock()
+	defer s.saleMu.Unlock()
+	sale, ok := s.unsureSales[clientOrderID]
+	if !ok || time.Since(sale.SubmittedAt) < gridUnknownGrace {
+		return input.ErrSaleNotAsked
+	}
+	if s.saleAnswers == nil {
+		s.saleAnswers = map[string]bool{}
+	}
+	s.saleAnswers[clientOrderID] = sold
+	delete(s.unsureSales, clientOrderID)
+	return nil
+}
+
+// salesToAnswer lists what AnswerSale takes now.
+func (s *BotServiceImpl) salesToAnswer() []model.UnsureSale {
+	s.saleMu.Lock()
+	defer s.saleMu.Unlock()
+	var sales []model.UnsureSale
+	for _, sale := range s.unsureSales {
+		if time.Since(sale.SubmittedAt) >= gridUnknownGrace {
+			sales = append(sales, sale)
+		}
+	}
+	slices.SortFunc(sales, func(a, b model.UnsureSale) int { return strings.Compare(a.ClientOrderID, b.ClientOrderID) })
+	return sales
 }
 
 // sellsOnce reports whether a miss never clears the order. After a sale that got
@@ -250,7 +321,7 @@ func (o *gridPendingOrder) sellsOnce() bool {
 // sent again it could sell other coins of the account, so only the user can say
 // that it did not happen.
 var errSaleUnsure = errors.New("the sale got no answer and the exchange does not show it; it is not sent again. " +
-	"Check it on the exchange: if the coins are still there nothing protects them, so sell them there and stop the bot")
+	"Until you say on the dashboard whether it was sold, nothing protects those coins")
 
 // errNotFoundNow: how much of the order filled is not known, and a guess could
 // sell coins of the owner. It is asked again, and stays open until then.

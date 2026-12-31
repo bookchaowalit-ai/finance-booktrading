@@ -244,7 +244,7 @@ func (s *BotServiceImpl) reconcileSignalOrder(ctx context.Context, book *signalO
 		proof = &known
 	}
 	s.runningMu.RUnlock()
-	report, err := lookupOrder(lookupCtx, ex, symbol, order, proof)
+	report, err := s.lookupOrder(lookupCtx, ex, symbol, order, proof)
 	cancel()
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count

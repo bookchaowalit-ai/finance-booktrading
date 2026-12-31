@@ -712,27 +712,70 @@ func TestATriggeredExitIsStoredBeforeTheSale(t *testing.T) {
 	}
 }
 
-// Nor does a restart, or a stop after an ordinary sell, sell the coins again.
-func TestALostSaleIsNeverFollowedByAnother(t *testing.T) {
-	ex := newExitExchange()
-	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
+// After a sale without an answer, a stop or an ordinary one, only the user's
+// word goes on: also after a restart.
+func TestALostSaleWaitsForTheUsersWord(t *testing.T) {
 	for _, exit := range []bool{true, false} {
-		svc := storeService(&positionStoreRepo{}, ex)
-		order := &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: exit, unknown: true, cancelUnsure: true, quantity: 1, price: 140, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
-		states := map[stateKey]storedState{{model.BotModeGrid, testGrid.symbol}: {Quantity: 1, Cost: 100, Pending: storeOrder(order)}}
-		if _, _, _, err := svc.splitStates(context.Background(), states, model.BotModeGrid, testGrid.symbol, nil); !errors.Is(err, input.ErrOrderUnread) {
-			t.Fatalf("exit=%v err=%v", exit, err)
+		for _, sold := range []bool{true, false} {
+			for _, lookupErr := range []error{nil, exchange.ErrMayBeRenamed} {
+				ex := newExitExchange()
+				ex.status["s"], ex.lookupErr = gridOrderReport{state: gridOrderNotFound}, lookupErr
+				svc := storeService(&positionStoreRepo{}, ex)
+				order := &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: exit, unknown: true, cancelUnsure: true, quantity: 1, price: 140, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+				states := map[stateKey]storedState{{model.BotModeGrid, testGrid.symbol}: {Quantity: 1, Cost: 100, Pending: storeOrder(order)}}
+				mine, _, follow, err := svc.splitStates(context.Background(), states, model.BotModeGrid, testGrid.symbol, nil)
+				if err != nil || !follow["s"] || mine[testGrid.symbol].Pending == nil {
+					t.Fatalf("start: follow=%v err=%v", follow, err)
+				}
+				book := newGridBook(testGrid)
+				now := time.Now()
+				book.now = func() time.Time { return now }
+				book.position, book.cost, book.provider, book.rule, book.pending = 1, 100, "binance", stopAt(5), order
+				step := func() {
+					now = now.Add(gridUnknownGrace)
+					svc.gridStep(context.Background(), testGrid, book, 80, ex)
+				}
+				for i := 0; i < 5; i++ {
+					step()
+				}
+				if len(ex.sells()) != 0 || book.pending != order || len(svc.salesToAnswer()) != 1 {
+					t.Fatalf("sells=%v asked=%v", ex.sells(), svc.salesToAnswer())
+				}
+				if err := svc.AnswerSale("other", sold); !errors.Is(err, input.ErrSaleNotAsked) {
+					t.Fatalf("err=%v", err)
+				}
+				if err := svc.AnswerSale("s", sold); err != nil {
+					t.Fatal(err)
+				}
+				step()
+				ex.lookupErr = nil
+				step()
+				want := 1 // the stop goes on
+				if sold {
+					want = 0
+				}
+				if len(ex.sells()) != want || book.position != 0 || len(svc.salesToAnswer()) != 0 {
+					t.Fatalf("exit=%v sold=%v sells=%v position=%v", exit, sold, ex.sells(), book.position)
+				}
+			}
 		}
-		book := newGridBook(testGrid)
-		now := time.Now()
-		book.now = func() time.Time { return now }
-		book.position, book.cost, book.provider, book.rule, book.pending = 1, 100, "binance", stopAt(5), order
-		for i := 0; i < 5; i++ {
-			now = now.Add(gridUnknownGrace)
-			svc.gridStep(context.Background(), testGrid, book, 80, ex)
-		}
-		if len(ex.sells()) != 0 || book.pending != order {
-			t.Fatalf("exit=%v sells=%v", exit, ex.sells())
-		}
+	}
+}
+
+// What the exchange shows counts more than what the user said.
+func TestTheExchangeOverrulesTheUsersWord(t *testing.T) {
+	ex := newExitExchange()
+	svc, _ := newSignalTestService(model.BotModeGrid)
+	order := &gridPendingOrder{clientOrderID: "s", side: "SELL", exit: true, unknown: true, quantity: 1, provider: "binance", submittedAt: time.Now().Add(-time.Hour)}
+	ex.status["s"] = gridOrderReport{state: gridOrderNotFound}
+	if _, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil); !errors.Is(err, errSaleUnsure) {
+		t.Fatalf("err=%v", err)
+	}
+	if err := svc.AnswerSale("s", false); err != nil {
+		t.Fatal(err)
+	}
+	ex.status["s"] = gridOrderReport{state: gridOrderFilled, executedQty: 1}
+	if report, err := svc.lookupOrder(context.Background(), ex, "BTCUSDT", order, nil); err != nil || report.state != gridOrderFilled {
+		t.Fatalf("report=%+v err=%v", report, err)
 	}
 }

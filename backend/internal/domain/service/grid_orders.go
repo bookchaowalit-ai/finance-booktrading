@@ -394,7 +394,7 @@ func (s *BotServiceImpl) reconcileGridOrder(ctx context.Context, grid gridParams
 	if ctx.Err() != nil {
 		return ""
 	}
-	report, err := lookupOrder(ctx, ex, grid.symbol, order, book.heldProof())
+	report, err := s.lookupOrder(ctx, ex, grid.symbol, order, book.heldProof())
 	if err != nil {
 		order.missingSince = time.Time{} // only answers in a row count
 		level, msg := "warning", "lookup failed, will retry"

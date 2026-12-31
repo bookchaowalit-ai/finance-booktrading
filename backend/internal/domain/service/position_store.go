@@ -421,8 +421,8 @@ func (s *BotServiceImpl) findable(ctx context.Context, symbol string, st storedS
 	}
 	if err == nil && report.state == gridOrderNotFound && o.seen() {
 		err = errNotFoundNow
-	} else if err == nil && report.state == gridOrderNotFound && o.sellsOnce() {
-		err = errSaleUnsure
+	} else if unsureSale(o, report, err) {
+		return true, nil // the run asks the user
 	}
 	return err == nil && report.state != gridOrderNotFound, err
 }

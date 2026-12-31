@@ -97,6 +97,19 @@ Authorization: Bearer <token>
 
 **Response:** `200 OK`
 
+### Answer for a sale the exchange does not show
+```http
+POST /api/bot/sale-answer
+Content-Type: application/json
+Authorization: Bearer <token>
+
+{ "clientOrderId": "grid-ab12-3-9f0c", "sold": false }
+```
+
+The bot status lists such sales in `unsure_sales`. `sold: true` books the whole
+sale, `false` lets the bot sell those coins again. **Response:** `200 OK`, or `409`
+when the bot does not wait for an answer about that order.
+
 ### Get Bot Status
 ```http
 GET /api/bot/status

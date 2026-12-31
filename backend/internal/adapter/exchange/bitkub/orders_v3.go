@@ -54,6 +54,9 @@ const codeServerError = 90
 // historyPageSize is how many history rows one lookup reads.
 const historyPageSize = 100
 
+// historyMaxPages bounds how far back one lookup reads.
+const historyMaxPages = 20
+
 // clockSkew widens the lookup window around the submission time.
 const clockSkew = 5 * time.Second
 
@@ -112,6 +115,18 @@ type OrderState struct {
 type v3Envelope struct {
 	Error  int             `json:"error"`
 	Result json.RawMessage `json:"result"`
+	// Pagination is set by keyset-paged endpoints.
+	Pagination struct {
+		Cursor  string `json:"cursor"`
+		HasNext bool   `json:"has_next"`
+	} `json:"pagination"`
+}
+
+type historyRow struct {
+	OrderID  flexString `json:"order_id"`
+	Side     string     `json:"side"`
+	ClientID *string    `json:"client_id"`
+	TS       int64      `json:"ts"`
 }
 
 // v3Do sends one signed v3 request. query is for GET, body for POST. It
@@ -157,19 +172,49 @@ func (c *Client) v3Do(ctx context.Context, method, path string, query url.Values
 
 // v3Get performs a signed read and decodes a successful result into out.
 func (c *Client) v3Get(ctx context.Context, path string, query url.Values, out any) error {
+	_, err := c.v3GetPage(ctx, path, query, out)
+	return err
+}
+
+// v3GetPage is v3Get that also returns the envelope, for its pagination.
+func (c *Client) v3GetPage(ctx context.Context, path string, query url.Values, out any) (env v3Envelope, err error) {
 	status, raw, err := c.v3Do(ctx, http.MethodGet, path, query, nil)
 	if err != nil {
-		return fmt.Errorf("bitkub %s: %w", path, err)
+		return env, fmt.Errorf("bitkub %s: %w", path, err)
 	}
-	var env v3Envelope
 	if status != http.StatusOK || json.Unmarshal(raw, &env) != nil {
-		return fmt.Errorf("bitkub %s: HTTP %d: %s", path, status, truncate(raw))
+		return env, fmt.Errorf("bitkub %s: HTTP %d: %s", path, status, truncate(raw))
 	}
 	if env.Error != 0 {
-		return fmt.Errorf("bitkub %s: error %d", path, env.Error)
+		return env, fmt.Errorf("bitkub %s: error %d", path, env.Error)
 	}
 	if err := json.Unmarshal(env.Result, out); err != nil {
-		return fmt.Errorf("bitkub %s: parse result: %w", path, err)
+		return env, fmt.Errorf("bitkub %s: parse result: %w", path, err)
+	}
+	return env, nil
+}
+
+// findOlder reads the history page by page for the order placed with clientID;
+// nil when it is on none of the pages that could be read. It only ever finds an
+// order: that it is missing proves nothing.
+func (c *Client) findOlder(ctx context.Context, sym, clientID string) *historyRow {
+	cursor := "e30=" // {}: from the start
+	for page := 0; page < historyMaxPages; page++ {
+		var rows []historyRow
+		q := url.Values{"sym": {sym}, "lmt": {strconv.Itoa(historyPageSize)}, "pagination_type": {"keyset"}, "cursor": {cursor}}
+		env, err := c.v3GetPage(ctx, "/api/v3/market/my-order-history", q, &rows)
+		if err != nil {
+			return nil
+		}
+		for i := range rows {
+			if rows[i].ClientID != nil && *rows[i].ClientID == clientID {
+				return &rows[i]
+			}
+		}
+		if !env.Pagination.HasNext || env.Pagination.Cursor == "" || env.Pagination.Cursor == cursor {
+			return nil
+		}
+		cursor = env.Pagination.Cursor
 	}
 	return nil
 }
@@ -304,8 +349,8 @@ func (c *Client) CancelOrderV3(ctx context.Context, symbol, id, side string) err
 // Bitkub cannot query by client ID directly, so absence is only proved
 // indirectly: it returns ErrNotFound when the order is not open and no fill
 // on the symbol since `since` is unattributed. When an open order or fill in
-// that window carries no client ID, or the history page is full of rows
-// newer than `since`, it returns ErrAmbiguous and the caller must keep the
+// that window carries no client ID, or the first history page is full of
+// rows newer than `since` and the older pages do not show it, it returns ErrAmbiguous and the caller must keep the
 // order pending.
 func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID string, since time.Time) (*OrderState, error) {
 	if clientID == "" {
@@ -333,12 +378,7 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		}
 	}
 
-	var history []struct {
-		OrderID  flexString `json:"order_id"`
-		Side     string     `json:"side"`
-		ClientID *string    `json:"client_id"`
-		TS       int64      `json:"ts"`
-	}
+	var history []historyRow
 	hq := url.Values{"sym": sym["sym"], "lmt": {strconv.Itoa(historyPageSize)}}
 	if err := c.v3Get(ctx, "/api/v3/market/my-order-history", hq, &history); err != nil {
 		return nil, err
@@ -356,6 +396,9 @@ func (c *Client) FindOrderByClientID(ctx context.Context, symbol, clientID strin
 		}
 	}
 	if recent >= historyPageSize {
+		if h := c.findOlder(ctx, sym.Get("sym"), clientID); h != nil {
+			return c.stateWithClientID(ctx, symbol, string(h.OrderID), h.Side, clientID)
+		}
 		ambiguous = true
 	}
 	if ambiguous {

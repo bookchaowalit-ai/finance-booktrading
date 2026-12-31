@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"trading-bot-system/backend/internal/domain/model"
@@ -13,7 +14,13 @@ import (
 type stoppedBot struct{}
 
 func (stoppedBot) Start(context.Context, *input.BotStartParams) error { return nil }
-func (stoppedBot) Stop(context.Context) error                         { return input.ErrBotNotRunning }
+func (stoppedBot) AnswerSale(id string, sold bool) error {
+	if id != "s" || !sold {
+		return input.ErrSaleNotAsked
+	}
+	return nil
+}
+func (stoppedBot) Stop(context.Context) error { return input.ErrBotNotRunning }
 func (stoppedBot) GetStatus(context.Context) (*model.BotStatus, error) {
 	return &model.BotStatus{}, nil
 }
@@ -30,6 +37,21 @@ func TestStopWhenNotRunningIsConflict(t *testing.T) {
 		h(rec, httptest.NewRequest(http.MethodPost, path, nil))
 		if rec.Code != http.StatusConflict {
 			t.Errorf("%s: got %d, want 409", path, rec.Code)
+		}
+	}
+}
+
+func TestAnswerSale(t *testing.T) {
+	for body, want := range map[string]int{
+		`{"clientOrderId":"s","sold":true}`:  http.StatusOK,
+		`{"clientOrderId":"s","sold":false}`: http.StatusConflict, // the fake does not ask that
+		`{"clientOrderId":"s"}`:              http.StatusBadRequest,
+		`{"sold":true}`:                      http.StatusBadRequest,
+	} {
+		rec := httptest.NewRecorder()
+		NewBotHandler(stoppedBot{}).AnswerSale(rec, httptest.NewRequest(http.MethodPost, "/api/bot/sale-answer", strings.NewReader(body)))
+		if rec.Code != want {
+			t.Errorf("%s: got %d, want %d", body, rec.Code, want)
 		}
 	}
 }
