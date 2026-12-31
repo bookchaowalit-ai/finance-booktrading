@@ -35,6 +35,7 @@ export default function APIKeysPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(false);
   const [selectedExchange, setSelectedExchange] = useState('bitkub');
+  const [refusedFor, setRefusedFor] = useState(''); // exchange whose main keys the server did not replace
   const [selectedAccount, setSelectedAccount] = useState('');
   const [checked, setChecked] = useState(NOTHING_CHECKED);
   const [formData, setFormData] = useState({
@@ -109,6 +110,7 @@ export default function APIKeysPage() {
         } else {
           const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
           error(errorData.error || 'Failed to save API keys to backend');
+          if (!selectedAccount) setRefusedFor(selectedExchange);
         }
       }
     } catch {
@@ -279,7 +281,9 @@ export default function APIKeysPage() {
       I checked at the exchange that no order of the bots is open with the keys in use now (needed only when the server cannot see it)
     </label>
   );
-  const replacesMainKeys = !selectedAccount && apiKeys.some(k => k.exchange === selectedExchange && !k.account);
+  // Keys of the server's environment are not in the list: ask once it refused.
+  const replacesMainKeys = !selectedAccount
+    && (refusedFor === selectedExchange || apiKeys.some(k => k.exchange === selectedExchange && !k.account));
 
   return (
     <div className="h-full grid grid-cols-2 gap-2">

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"trading-bot-system/backend/internal/adapter/database"
 	"trading-bot-system/backend/internal/config"
@@ -407,5 +408,22 @@ func TestTwoKeysOfOneAccountHaveOneReference(t *testing.T) {
 	one, again, other := ref("ref1", "addr-a"), ref("ref2", "addr-a"), ref("ref3", "addr-b")
 	if one == "" || one != again || one == other || ref("ref4", "") != "" {
 		t.Fatalf("%q %q %q", one, again, other)
+	}
+}
+
+func TestAnOrderWithoutAnAnswerMayStillAppear(t *testing.T) {
+	m, _ := strategyPair(t, "unsure", "100", "addr-main")
+	_, _ = m.Snapshot().PlaceOrderWithClientIDOn(context.Background(), th, "BTCTHB", "SELL", 1, 100, "grid-u-1")
+	if m.OrderMayAppear(th) {
+		t.Fatal("this one was answered")
+	}
+	m.binanceTHAdapter = newTestTHAdapter(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+	_, err := m.Snapshot().PlaceOrderWithClientIDOn(context.Background(), th, "BTCTHB", "SELL", 1, 100, "grid-u-2")
+	if !IsOrderStateUnknown(err) || !m.OrderMayAppear(th) || m.OrderMayAppear(config.ExchangeBitkub) {
+		t.Fatalf("err=%v", err)
+	}
+	m.unsureAt.Store(th, time.Now().Add(-unsureGrace))
+	if m.OrderMayAppear(th) {
+		t.Fatal("by now the list shows it")
 	}
 }

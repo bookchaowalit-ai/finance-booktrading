@@ -1472,7 +1472,13 @@ class RealGridBot:
         from app.dca_bot import get_dca_bot
         from app.trend_bot import get_trend_bot
 
-        return [("dca", get_dca_bot()), ("trend", get_trend_bot())]
+        bots = []
+        for name, get in (("dca", get_dca_bot), ("trend", get_trend_bot)):
+            try:
+                bots.append((name, get()))
+            except Exception as e:  # its settings are wrong: it was never made, so it trades nothing
+                logger.error("Kill: there is no %s bot: %s", name, e)
+        return bots
 
     async def _accounts_in_use(self, client) -> Optional[tuple]:
         """The names of these bots' account and of the main one, None when they
@@ -1527,6 +1533,16 @@ class RealGridBot:
             except Exception as e:
                 logger.error("Kill: Go bot stop failed: %s", e)
 
+            # Before the symbols are read: an order on its way may add one.
+            others_settled = True
+            for name, bot in others:
+                if not await bot.orders_sent(self.INFLIGHT_WAIT_SEC):
+                    logger.error("Kill: an order of the %s bot is still in flight", name)
+                    others_settled = False
+                for order in bot.unsure_orders(self.UNCERTAIN_GRACE_SEC):
+                    logger.error("Kill: order of the %s bot, outcome unknown: %s", name, order)
+                    result["failed"].append({"symbol": order["symbol"], "orderId": None, "reason": f"{name}_uncertain"})
+
             # Stop and status run before the tick lock so a slow tick cannot
             # delay halting the Go bot; only the drain waits for the tick.
             # Read after the stop: Go keeps the run's traded symbols after Stop,
@@ -1571,16 +1587,9 @@ class RealGridBot:
                 result["failed"].append({"symbol": None, "orderId": None, "reason": "go_status"})
             # Placements already past their _enabled check finish (or bail at
             # the pre-submit recheck) before the drain lists open orders.
-            result["inflight_settled"] = await self._wait_inflight_orders()
+            result["inflight_settled"] = await self._wait_inflight_orders() and others_settled
             if not result["inflight_settled"]:
                 logger.error("Kill: order placement still in flight after %.0fs", self.INFLIGHT_WAIT_SEC)
-            for name, bot in others:
-                if not await bot.orders_sent(self.INFLIGHT_WAIT_SEC):
-                    logger.error("Kill: an order of the %s bot is still in flight", name)
-                    result["inflight_settled"] = False
-                for order in bot.unsure_orders(self.UNCERTAIN_GRACE_SEC):
-                    logger.error("Kill: order of the %s bot, outcome unknown: %s", name, order)
-                    result["failed"].append({"symbol": order["symbol"], "orderId": None, "reason": f"{name}_uncertain"})
             before = await accounts_before  # known before the first list is read
 
             async with self._tick_lock:

@@ -44,7 +44,13 @@ func (h *ExchangeHandler) SetTradedSymbols(list func(ctx context.Context, exchan
 // with them, or while that cannot be read: the kill switch could never cancel
 // those again. The owner can look at the exchange and say that none is.
 func (h *ExchangeHandler) mayLeaveMainKeys(ctx context.Context, provider config.ExchangeProvider, ordersClosed bool) error {
-	if ordersClosed || !h.manager.HasKeys(provider) {
+	if !h.manager.HasKeys(provider) {
+		return nil
+	}
+	if h.manager.OrderMayAppear(provider) { // nor can the owner see it yet
+		return errors.New("nothing changed: an order sent a moment ago with the keys in use got no answer and may still open. Try again in a minute")
+	}
+	if ordersClosed {
 		return nil
 	}
 	const confirm = "Cancel them, or check at the exchange that no order of the bots is open and confirm that"

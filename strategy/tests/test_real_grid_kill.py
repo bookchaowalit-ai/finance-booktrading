@@ -828,3 +828,46 @@ async def test_main_keys_changed_or_unread_during_the_kill_are_not_contained(mon
     assert len(asked) == 2
     assert result["contained"] is False
     assert any(f.get("reason") in ("account_changed", "account_unread") for f in result["failed"])
+
+
+@pytest.mark.asyncio
+async def test_symbols_are_read_after_the_other_bots_orders_are_in(monkeypatch):
+    bot, posted = _bot(monkeypatch)
+    dca = _other_bot(monkeypatch, bot)
+    seen = []
+    orig_get = bot._http.get.side_effect
+
+    async def get(url, params=None):
+        if url.endswith("/api/bot/status"):
+            seen.append(dca._sending)
+        return await orig_get(url, params=params)
+
+    bot._http.get = AsyncMock(side_effect=get)
+    release = asyncio.Event()
+
+    async def slow(url, json=None):
+        await release.wait()
+        return _response(201)
+
+    dca._http.post = slow
+    sending = asyncio.create_task(dca._send_order("http://backend/api/trade/order", ORDER))
+    await asyncio.sleep(0)
+    kill = asyncio.create_task(bot.kill())
+    await asyncio.sleep(0.05)
+    release.set()
+    await sending
+    await kill
+    assert seen and not any(seen)
+
+
+@pytest.mark.asyncio
+async def test_kill_goes_on_without_a_bot_that_cannot_be_made(monkeypatch):
+    def broken():
+        raise ValueError("bad DCA_INTERVAL_SEC")
+
+    monkeypatch.setattr("app.dca_bot.get_dca_bot", broken)
+    bot, posted = _bot(monkeypatch)
+    result = await bot.kill()
+    assert result["go_bot_stopped"] is True
+    assert result["contained"] is True
+    assert bot._containing == 0

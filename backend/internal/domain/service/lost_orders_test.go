@@ -167,3 +167,17 @@ func TestNewKeysOfTheSameAccountAreProvenByIt(t *testing.T) {
 		}
 	}
 }
+
+// The fill of a buy that is still open elsewhere will be the position.
+func TestALostAutoBuyWaitsForAnOpenBuyElsewhere(t *testing.T) {
+	ex := newExitExchange()
+	ex.status["b"] = gridOrderReport{state: gridOrderDone, executedQty: 0.4}
+	svc, _ := newSignalTestService(model.BotModeAuto)
+	orders := newSignalOrderBook()
+	orders.lost["BTCUSDT"] = []*gridPendingOrder{lostBuy(time.Now())}
+	orders.pending["BTCUSDT"] = &gridPendingOrder{clientOrderID: "c", side: "BUY", quantity: 1, provider: "binance_th"}
+	svc.followLostAuto(context.Background(), orders, "BTCUSDT", ex)
+	if svc.positions["BTCUSDT"] != nil || len(orders.lost["BTCUSDT"]) != 1 {
+		t.Fatalf("position=%+v", svc.positions["BTCUSDT"])
+	}
+}

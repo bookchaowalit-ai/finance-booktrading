@@ -117,6 +117,9 @@ func (s *BotServiceImpl) followLostGrid(ctx context.Context, grid gridParams, bo
 
 func (s *BotServiceImpl) followLostAuto(ctx context.Context, orders *signalOrderBook, symbol string, ex gridExchange) {
 	held, provider, proof := false, "", (*buyProof)(nil)
+	if p := orders.pending[symbol]; p != nil && p.side == "BUY" {
+		provider = p.provider // its fill makes the position
+	}
 	s.runningMu.RLock()
 	if pos := s.positions[symbol]; pos != nil {
 		known := pos.proof

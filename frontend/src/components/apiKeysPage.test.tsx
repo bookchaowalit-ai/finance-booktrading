@@ -62,3 +62,14 @@ it('asks about open orders before main keys are replaced or deleted', async () =
   await waitFor(() => expect(calls).toHaveLength(2));
   expect(calls[1]).toEqual({ method: 'DELETE', path: 'configure', body: { provider: 'binance_th', orders_closed: false } });
 });
+
+it('asks about open orders once the server refused to replace keys that are not in the list', async () => {
+  show();
+  await screen.findByText('Grid, DCA, trend');
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'nothing changed' }), { status: 409 })));
+  expect(screen.queryByLabelText(/no order of the bots is open/)).toBeNull();
+  fireEvent.change(screen.getByPlaceholderText('Enter API key'), { target: { value: 'dummy-value-1' } });
+  fireEvent.change(screen.getByPlaceholderText('Enter API secret'), { target: { value: 'dummy-value-2' } });
+  fireEvent.submit(screen.getByPlaceholderText('Enter API key').closest('form')!);
+  expect(await screen.findByLabelText(/no order of the bots is open/)).toBeTruthy();
+});
