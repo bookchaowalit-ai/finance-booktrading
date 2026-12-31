@@ -184,9 +184,13 @@ func (m *ExchangeManager) PlaceForStrategy(ctx context.Context, provider config.
 			return nil, fmt.Errorf("%w: the account is being changed", ErrOtherKeys) // not sent
 		}
 	}
-	account, _, err := m.StrategyAccount(ctx, provider)
+	account, own, err := m.StrategyAccount(ctx, provider)
 	if err != nil {
 		return nil, err
+	}
+	if own && account.AccountTag(string(provider)) == m.AccountTag(string(provider)) {
+		// Keys from the environment are not compared before they are used.
+		return nil, fmt.Errorf("not sent, the main bot now has the strategy bots' keys: %w", errSameAccount)
 	}
 	if account.AccountTag(string(provider)) != tag {
 		return nil, ErrOtherKeys // not sent

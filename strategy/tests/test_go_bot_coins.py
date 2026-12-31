@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from app.go_bot_coins import held_by_go_bot, pinned
+from app.go_bot_coins import held_by_go_bot, left_positions, pinned
 from app.real_grid_bot import RealGridBot, RealGridConfig, RealGridState
 
 HELD = {
@@ -167,6 +167,30 @@ def test_coins_of_a_symbol_no_longer_traded_are_not_forgotten():
     assert left == {"filled_buy_prices": {}, "active_sells": {}, "cumulative_pnl": 7}
     bot._redis.keys = AsyncMock(side_effect=ConnectionError("down"))
     assert asyncio.run(bot.account_change())["busy"]
+
+
+@pytest.mark.parametrize("bot, saved", [
+    ("trend", {b"position_base": b"0.5"}),
+    ("dca", {"total_bought_base": "0.5", "total_sold_base": "0.1"}),
+])
+def test_dca_and_trend_coins_of_a_symbol_no_longer_traded(bot, saved):
+    redis = MagicMock(keys=AsyncMock(return_value=[f"{bot}_bot:ETHTHB:state"]), hset=AsyncMock())
+    redis.hgetall = AsyncMock(return_value=saved)
+    assert asyncio.run(left_positions(redis, bot, {"ETHTHB"}, False)) == []
+    assert asyncio.run(left_positions(redis, bot, set(), False)) == [f"{bot} ETHTHB (no longer traded)"]
+    redis.hset.assert_not_called()
+    assert asyncio.run(left_positions(redis, bot, set(), True)) == []
+    redis.hset.assert_called_once()
+    assert asyncio.run(left_positions(None, bot, set(), False)) == []
+
+
+def test_the_grid_stays_off_while_its_account_is_changed(monkeypatch):
+    bot, _ = _still_grid()
+    monkeypatch.setattr("app.real_grid_bot.get_risk_manager", lambda: MagicMock(state=MagicMock(halted=False)))
+    asyncio.run(bot.account_change(orders_closed=True))
+    assert bot.enable() is False and asyncio.run(bot.force_restart()) is False
+    bot._moving_until = 0.0
+    assert bot.enable() is True
 
 
 def test_a_grid_that_has_not_started_does_not_answer_for_its_lots():

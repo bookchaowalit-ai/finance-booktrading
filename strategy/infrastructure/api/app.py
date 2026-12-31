@@ -1479,6 +1479,7 @@ def register_routes(app: FastAPI):
         what they still have there. ``orders_closed`` and ``coins_sold`` in the body
         are the owner's word on what is settled at the exchange already."""
         from app.dca_bot import get_dca_bot
+        from app.go_bot_coins import left_positions
         from app.real_grid_bot import get_real_grid_bot
         from app.trend_bot import get_trend_bot
 
@@ -1495,6 +1496,11 @@ def register_routes(app: FastAPI):
                 if not await bot._load_states():
                     use["busy"].append(f"{name}: saved coins not read")
                     continue
+            try:
+                use["holding"] += await left_positions(grid._redis, name.lower(), set(bot.states), coins_sold and not use["busy"])
+            except Exception as e:
+                logger.warning("Saved %s positions not read: %s", name, e)
+                use["busy"].append(f"{name}: saved coins of symbols no longer traded not read")
             for symbol, state in bot.states.items():
                 held = state.position_base if name == "trend" else state.total_bought_base - state.total_sold_base
                 if held > 1e-9 and coins_sold and not use["busy"]:
@@ -1551,7 +1557,7 @@ def register_routes(app: FastAPI):
         if not bot.enable():
             raise HTTPException(
                 status_code=409,
-                detail="Risk manager is halted: reset it with POST /api/risk/reset first",
+                detail="Risk manager is halted: reset it with POST /api/risk/reset first. Right after a kill or a change of the bots' account, wait a minute and try again",
             )
         return {"status": "enabled", "message": "Real trading resumed"}
 

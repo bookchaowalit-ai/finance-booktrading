@@ -177,6 +177,15 @@ func TestStoredMainKeysReplaceThoseOfTheEnvironment(t *testing.T) {
 	}
 }
 
+// Main keys of the environment can become the strategy bots' own with a restart.
+func TestNoStrategyOrderWithTheMainBotsKeys(t *testing.T) {
+	m := managerWith("main-key")
+	m.strategy.keys.use(string(th), m.apiKeys[string(th)])
+	if _, err := m.PlaceForStrategy(context.Background(), th, m.AccountTag(string(th)), "BTCTHB", "SELL", 1, 100); !errors.Is(err, errSameAccount) {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestNoStrategyOrderWhileTheAccountChanges(t *testing.T) {
 	m := managerWith("main-key")
 	tag := m.AccountTag(string(th))

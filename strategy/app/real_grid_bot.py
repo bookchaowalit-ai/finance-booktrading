@@ -741,7 +741,17 @@ class RealGridBot:
                 orders.append(f"grid {symbol}: open orders")
             if state.filled_buy_prices or state.buy_fill_prices:
                 holding.append(f"grid {symbol}")
+        if not busy and not orders:
+            self._moving_until = time.monotonic() + self.MOVE_SEC
         return {"busy": busy, "orders": orders, "holding": holding}
+
+    # The backend changes the account right after a clean answer. Until that is
+    # over the grid neither starts nor reads orders: they would be the old account's.
+    MOVE_SEC = 40.0
+    _moving_until = 0.0
+
+    def _account_moving(self) -> bool:
+        return time.monotonic() < self._moving_until
 
     async def _left_symbols(self, orders_closed: bool, coins_sold: bool) -> tuple:
         """Orders and coins saved for symbols that are not configured any more: once
@@ -793,6 +803,9 @@ class RealGridBot:
         """
         if self._containment_running():
             logger.warning("Real Grid Bot enable refused: kill containment still running")
+            return False
+        if self._account_moving():
+            logger.warning("Real Grid Bot enable refused: its account is being changed, try again in a minute")
             return False
         risk = get_risk_manager()
         if risk.state.halted:
@@ -3978,6 +3991,9 @@ class RealGridBot:
         This is a recovery mechanism for when the bot gets stuck.
         Returns True if restart was successful.
         """
+        if self._account_moving():
+            logger.warning("Force restart refused: the account is being changed, try again in a minute")
+            return False
         logger.warning("Force restarting Real Grid Bot")
         self._resyncing = True  # no change of account meanwhile
         try:

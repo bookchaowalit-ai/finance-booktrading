@@ -56,3 +56,30 @@ async def held_by_go_bot(http, backend: str, base_asset: str, locked: float = 0.
     except Exception as e:
         logger.warning("Coins of the Go bot not known, no %s is sold now: %s", base_asset, e)
         return math.inf
+
+
+async def left_positions(redis, bot: str, traded: set, sold: bool) -> list:
+    """Coins the ``dca`` or ``trend`` bot saved for symbols it no longer trades:
+    once a symbol is added again the bot goes on with them, on the next account.
+    ``sold`` is the owner's word that they are gone."""
+    holding = []
+    for key in (await redis.keys(f"{bot}_bot:*:state")) if redis else []:
+        symbol = (key.decode() if isinstance(key, bytes) else key).split(":")[1]
+        if symbol in traded:
+            continue
+        saved = {
+            (k.decode() if isinstance(k, bytes) else k): (v.decode() if isinstance(v, bytes) else v)
+            for k, v in (await redis.hgetall(key)).items()
+        }
+        if bot == "trend":
+            held, gone = float(saved.get("position_base", 0)), {"position_base": "0.0", "position_cost_thb": "0.0", "entry_price": "0.0"}
+        else:
+            bought = saved.get("total_bought_base", "0")
+            held, gone = float(bought) - float(saved.get("total_sold_base", 0)), {"total_sold_base": bought}
+        if held <= 1e-9:
+            continue
+        if sold:
+            await redis.hset(key, mapping=gone)
+        else:
+            holding.append(f"{bot} {symbol} (no longer traded)")
+    return holding

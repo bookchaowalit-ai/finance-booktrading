@@ -195,13 +195,12 @@ func (h *ExchangeHandler) StrategyAccount(w http.ResponseWriter, r *http.Request
 		}
 		return h.mayMoveStrategy(ctx, req)
 	}
-	err = ready(ctx)
-	if err == nil {
-		if r.Method == http.MethodPost {
-			err = h.manager.ConfigureStrategyAccount(ctx, req.Provider, req.APIKey, req.APISecret, ready)
-		} else {
-			err = h.manager.DeleteStrategyAccount(ctx, req.Provider)
-		}
+	if r.Method == http.MethodPost {
+		// It asks when the new keys are found good: the bots forget what the
+		// owner settled, so not for keys that are refused.
+		err = h.manager.ConfigureStrategyAccount(ctx, req.Provider, req.APIKey, req.APISecret, ready)
+	} else if err = ready(ctx); err == nil {
+		err = h.manager.DeleteStrategyAccount(ctx, req.Provider)
 	}
 	h.invalidateCache()
 	if err != nil {

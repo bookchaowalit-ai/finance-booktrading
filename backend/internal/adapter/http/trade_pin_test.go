@@ -308,12 +308,17 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	refused("running", moved, StrategyUse{Busy: []string{"grid is on"}}, nil)
 	refused("open orders", moved, StrategyUse{Orders: []string{"grid BTCTHB: open orders"}}, nil)
 	refused("holding coins", plain, StrategyUse{Holding: []string{"grid BTCTHB"}}, nil)
+	told := false
+	h.SetStrategyUse(func(context.Context, OwnerChecked) (StrategyUse, error) { told = true; return StrategyUse{}, nil })
 	if code := func() int {
 		rec := httptest.NewRecorder()
 		h.StrategyAccount(rec, httptest.NewRequest(http.MethodPost, "/api/exchange/strategy-account", strings.NewReader(`{"provider":"binance_th","api_key":"new-key","api_secret":"dummy","orders_closed":true}`)))
 		return rec.Code
 	}(); code != http.StatusBadRequest {
-		t.Errorf("replaced while holding coins: %d", code)
+		t.Errorf("keys that cannot be checked were saved: %d", code)
+	}
+	if told {
+		t.Error("the bots were told to forget before the keys were found good")
 	}
 	asked := false
 	h.SetStrategyUse(func(context.Context, OwnerChecked) (StrategyUse, error) { asked = true; return StrategyUse{}, nil })
