@@ -292,6 +292,19 @@ func TestStrategyKeysChangeOnlyWhileTheBotsStandStill(t *testing.T) {
 	}(); code != http.StatusBadRequest {
 		t.Errorf("replaced while holding coins: %d", code)
 	}
+	asked := false
+	h.SetStrategyUse(func(context.Context, OwnerChecked) (StrategyUse, error) { asked = true; return StrategyUse{}, nil })
+	if code, _ := del(strings.Replace(moved, "binance_th", "bitkub", 1)); code != http.StatusBadRequest || asked {
+		t.Errorf("another exchange: %d, bots told to forget: %v", code, asked)
+	}
+	rec := httptest.NewRecorder()
+	h.DeleteExchange(rec, httptest.NewRequest(http.MethodDelete, "/api/exchange/configure", strings.NewReader(plain)))
+	if rec.Code != http.StatusBadRequest || !m.HasKeys(config.ExchangeBinanceTH) {
+		t.Errorf("main keys deleted under a separate strategy account: %d", rec.Code)
+	}
+	h.SetStrategyUse(func(context.Context, OwnerChecked) (StrategyUse, error) {
+		return StrategyUse{Holding: []string{"grid BTCTHB"}}, nil
+	})
 	if code, answer := del(moved); code != http.StatusOK || own() {
 		t.Errorf("coins moved: %d %s", code, answer)
 	}

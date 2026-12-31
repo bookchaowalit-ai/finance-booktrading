@@ -167,13 +167,22 @@ func (h *ExchangeHandler) StrategyAccount(w http.ResponseWriter, r *http.Request
 	defer h.manager.PauseStrategyOrders()()
 	ctx, cancel := context.WithTimeout(r.Context(), moveTimeout)
 	defer cancel()
+	// Before the bots are told what the owner settled: they forget it for good.
+	_, own, err := h.manager.StrategyAccount(ctx, config.ExchangeProvider(req.Provider))
+	if err == nil && (req.Provider != string(config.ExchangeBinanceTH) || (r.Method == http.MethodDelete && !own)) {
+		err = errors.New("nothing changed: the strategy bots have no account of their own on this exchange")
+	}
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	ready := func(ctx context.Context) error {
 		if !req.OrdersClosed { // what the bots remember is not enough here: an answer may have been lost
 			return errors.New("nothing changed: check at the exchange that these bots have no open orders, and confirm that")
 		}
 		return h.mayMoveStrategy(ctx, req)
 	}
-	err := ready(ctx)
+	err = ready(ctx)
 	if err == nil {
 		if r.Method == http.MethodPost {
 			err = h.manager.ConfigureStrategyAccount(ctx, req.Provider, req.APIKey, req.APISecret, ready)
@@ -412,7 +421,15 @@ func (h *ExchangeHandler) DeleteExchange(w http.ResponseWriter, r *http.Request)
 	// Delete from the manager
 	h.moving.Lock()
 	defer h.moving.Unlock()
-	err := h.manager.DeleteExchange(req.Provider)
+	// Without them a restart takes the main keys of the environment, which nobody
+	// compared with the strategy bots' account.
+	_, own, err := h.manager.StrategyAccount(r.Context(), config.ExchangeProvider(req.Provider))
+	if err == nil && own {
+		err = errors.New("nothing deleted: the strategy bots have an account of their own here. Replace the main keys, or delete the strategy bots' keys first")
+	}
+	if err == nil {
+		err = h.manager.DeleteExchange(req.Provider)
+	}
 	h.invalidateCache()
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
