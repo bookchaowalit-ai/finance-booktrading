@@ -1976,7 +1976,8 @@ func (s *BotServiceImpl) executeGridTrading(ctx context.Context, grid gridParams
 	before, _ := book.held()
 	// With nothing held or open, a late fill may be the very buy the grid would send
 	// now: look first. Otherwise the exit rule of what is held goes first.
-	first := before <= positionEpsilon && book.pending == nil
+	// (An exit that is done is cleared by gridStep: it is not for a late fill.)
+	first := before <= positionEpsilon && book.pending == nil && book.exiting == ""
 	if first {
 		s.followLostGrid(ctx, grid, book, ex)
 	}

@@ -894,5 +894,9 @@ async def test_a_bot_is_mid_trade_until_its_loop_saved_the_order(monkeypatch):
     await dca._send_order("http://backend/api/trade/order", ORDER)
     dca.halt()
     assert dca.mid_trade is True
-    dca._unsaved -= {"BTCTHB"}  # what the loop does after its save
+    dca._save_state = AsyncMock(return_value=False)
+    await dca.save_unsaved()
+    assert dca.mid_trade is True
+    dca._save_state = AsyncMock(return_value=True)
+    await dca.save_unsaved()
     assert dca.mid_trade is False

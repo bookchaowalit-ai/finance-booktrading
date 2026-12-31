@@ -47,6 +47,14 @@ class StopsWithKill:
         """The loop may still change and save its books."""
         return bool(self._running or self._sending or self._unsaved)
 
+    async def save_unsaved(self) -> None:
+        """Save what a stopped loop could not. The books in memory are right."""
+        if self._running or self._sending:
+            return
+        for symbol in self._unsaved:
+            if await self._save_state(symbol):
+                self._unsaved -= {symbol}
+
     async def orders_sent(self, timeout: float) -> bool:
         """Wait until no order is on its way. False on timeout."""
         deadline = time.monotonic() + timeout

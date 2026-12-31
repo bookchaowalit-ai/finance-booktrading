@@ -1488,6 +1488,7 @@ def register_routes(app: FastAPI):
         grid = get_real_grid_bot()
         use = await grid.account_change(orders_closed, coins_sold)
         for name, bot in (("DCA", get_dca_bot()), ("trend", get_trend_bot())):
+            await bot.save_unsaved()
             mid_trade = bot.mid_trade  # its own loop saves what the order did
             if mid_trade:
                 use["busy"].append(f"{name} is on")
